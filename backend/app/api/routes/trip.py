@@ -14,9 +14,11 @@ from app.services.storage_service import (
     list_saved_itineraries,
     save_itinerary,
 )
-from app.services.trip_service import edit_trip_itinerary, generate_trip_itinerary
-
-
+from app.services.trip_service import (
+    edit_trip_itinerary,
+    generate_agent_trip_itinerary,
+    generate_trip_itinerary,
+)
 router = APIRouter(prefix="/trip", tags=["trip"])
 
 
@@ -30,6 +32,11 @@ def list_trips() -> TripListResponse:
 def generate_trip(request: TripRequest) -> Itinerary:
     """Generate structured itinerary."""
     return generate_trip_itinerary(request)
+
+@router.post("/agent/generate", response_model=Itinerary)
+def generate_trip_with_agent(request: TripRequest) -> Itinerary:
+    """Generate structured itinerary using the tool-calling AI agent."""
+    return generate_agent_trip_itinerary(request)
 
 
 @router.post("/edit", response_model=Itinerary)

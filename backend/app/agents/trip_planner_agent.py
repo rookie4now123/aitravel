@@ -1,29 +1,65 @@
 from __future__ import annotations
 
 import json
+import logging
+from typing import TypeVar
 
 from pydantic import BaseModel, Field
 
 from app.agents.tools.rag_tool import get_destination_guide_context
 from app.core.config import (
+    GOOGLE_CLOUD_LOCATION,
+    GOOGLE_CLOUD_PROJECT,
     LLM_API_KEY,
-    LLM_BASE_URL,
     LLM_MAX_RETRIES,
     LLM_MODEL,
     LLM_TIMEOUT_SECONDS,
+    LLM_USE_VERTEXAI,
 )
 from app.schemas.trip import DayPlan, TripEditRequest, TripRequest
+
+
+logger = logging.getLogger(__name__)
+T = TypeVar("T", bound=BaseModel)
 
 
 class PlannerDayDraft(BaseModel):
     """Structured draft for a single day returned by the LLM."""
 
     day_index: int = Field(..., ge=1)
-    theme: str = Field(..., description="Short theme for the day, e.g., 'Relaxing Beach Day' or 'Cultural Exploration'.")
+    theme: str = Field(..., description="Short theme for the day, e.g., 'Historic Old Town Walk' or 'Art & Riverside Sunset'.")
     spot_name: str = Field(..., description="Name of the main attraction for the day")
     spot_description: str = Field(..., description="Brief reason for recommending the attraction")
+    ticket_cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic attraction entry fee in USD per person (0 for free squares, old towns, parks, or viewpoints)",
+    )
     meal_name: str = Field(..., description="Name of the meal or restaurant for the day")
     meal_notes: str = Field(..., description="Brief notes about the meal")
+    meal_cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic meal cost in USD per person for this city and restaurant",
+    )
+    hotel_name: str | None = Field(
+        default=None,
+        description="Recommended real hotel or neighborhood stay name matching the requested hotel_level",
+    )
+    hotel_cost_per_night: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic nightly room rate in USD (per room, not per person) for this city and hotel_level",
+    )
+    transport_mode: str | None = Field(
+        default=None,
+        description="Best local transport mode for the day, e.g., 'walking', 'tram', 'metro', 'bus', or 'taxi'",
+    )
+    transport_cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic daily local transport cost in USD per person (0 for walking)",
+    )
     daily_note: str = Field(..., description="A brief planning note for the day")
 
 
@@ -41,8 +77,27 @@ class DayEditDraft(BaseModel):
     theme: str = Field(..., description="Edited theme for the day")
     spot_name: str = Field(..., description="Edited name of the main attraction for the day")
     spot_description: str = Field(..., description="Edited description of the attraction")
+    spot_estimated_cost: float | None = Field(
+        default=None,
+        ge=0,
+        description="Updated realistic total ticket cost in USD for the traveling group (0 if free)",
+    )
     meal_name: str = Field(..., description="Edited name of the meal or restaurant for the day")
     meal_notes: str = Field(..., description="Edited notes about the meal")
+    meal_estimated_cost: float | None = Field(
+        default=None,
+        ge=0,
+        description="Updated realistic total meal cost in USD for the traveling group",
+    )
+    transport_mode: str | None = Field(
+        default=None,
+        description="Updated local transport mode, e.g., 'walking', 'tram', 'metro', 'bus', or 'taxi'",
+    )
+    transport_estimated_cost: float | None = Field(
+        default=None,
+        ge=0,
+        description="Updated realistic total local transport cost in USD for the traveling group",
+    )
     daily_note: str = Field(..., description="Edited planning note for the day")
 
 
@@ -58,12 +113,24 @@ def _normalize_day_edit_payload(payload: dict) -> dict:
         first_spot = spots[0] or {}
         normalized.setdefault("spot_name", first_spot.get("name", ""))
         normalized.setdefault("spot_description", first_spot.get("description", ""))
+        if "estimated_cost" in first_spot:
+            normalized.setdefault("spot_estimated_cost", first_spot.get("estimated_cost"))
 
     meals = payload.get("meals")
     if isinstance(meals, list) and meals:
         first_meal = meals[0] or {}
         normalized.setdefault("meal_name", first_meal.get("name", ""))
         normalized.setdefault("meal_notes", first_meal.get("notes", ""))
+        if "estimated_cost" in first_meal:
+            normalized.setdefault("meal_estimated_cost", first_meal.get("estimated_cost"))
+
+    transport = payload.get("transport")
+    if isinstance(transport, list) and transport:
+        first_transport = transport[0] or {}
+        if "mode" in first_transport:
+            normalized.setdefault("transport_mode", first_transport.get("mode"))
+        if "estimated_cost" in first_transport:
+            normalized.setdefault("transport_estimated_cost", first_transport.get("estimated_cost"))
 
     notes = payload.get("notes")
     if isinstance(notes, list) and notes:
@@ -94,16 +161,6 @@ def _extract_json_object(raw_text: str) -> str | None:
     return text[start_index : end_index + 1]
 
 
-def _extract_raw_text(response: object) -> str:
-    raw_text = getattr(response, "content", "")
-    if isinstance(raw_text, list):
-        return "".join(
-            item.get("text", "") if isinstance(item, dict) else str(item)
-            for item in raw_text
-        )
-    return str(raw_text)
-
-
 def collect_trip_context(
     destination: str,
     preferences: list[str] | None = None,
@@ -121,24 +178,108 @@ def collect_trip_context(
     )
 
 
-def _build_chat_llm():
-    """Create ChatGoogleGenerativeAI instance."""
+def _build_genai_client():
+    """
+    Create a google-genai Client configured for GCP Vertex AI (using ADC, no API key required)
+    or Gemini Developer API (if GOOGLE_GENAI_USE_VERTEXAI=false and LLM_API_KEY is set).
+    """
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError:
+        logger.warning("google-genai package is not installed; falling back to rule-based planner.")
+        return None
+
+    # HttpOptions.timeout is specified in milliseconds.
+    http_options = types.HttpOptions(timeout=LLM_TIMEOUT_SECONDS * 1000)
+
+    if LLM_USE_VERTEXAI:
+        if not GOOGLE_CLOUD_PROJECT:
+            logger.warning("GOOGLE_CLOUD_PROJECT is not set for Vertex AI.")
+            return None
+        return genai.Client(
+            vertexai=True,
+            project=GOOGLE_CLOUD_PROJECT,
+            location=GOOGLE_CLOUD_LOCATION or "global",
+            http_options=http_options,
+        )
+
     if not LLM_API_KEY:
         return None
 
-    try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-    except ImportError:
+    return genai.Client(
+        api_key=LLM_API_KEY,
+        http_options=http_options,
+    )
+
+
+def _generate_structured(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    response_model: type[T],
+    normalizer=None,
+) -> T | None:
+    """Invoke Gemini via google-genai with native Pydantic response_schema and retries."""
+    client = _build_genai_client()
+    if client is None:
         return None
 
-    return ChatGoogleGenerativeAI(
-        model=LLM_MODEL,
+    from google.genai import types
+
+    config = types.GenerateContentConfig(
+        system_instruction=system_prompt,
         temperature=0.3,
-        api_key=LLM_API_KEY,
-        base_url=LLM_BASE_URL or None,
-        timeout=LLM_TIMEOUT_SECONDS,
-        max_retries=LLM_MAX_RETRIES,
+        response_mime_type="application/json",
+        response_schema=response_model,
     )
+
+    attempts = max(LLM_MAX_RETRIES, 0) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            logger.info(
+                "Invoking Gemini model=%s (vertexai=%s, project=%s, location=%s, attempt=%d/%d)",
+                LLM_MODEL,
+                LLM_USE_VERTEXAI,
+                GOOGLE_CLOUD_PROJECT,
+                GOOGLE_CLOUD_LOCATION,
+                attempt,
+                attempts,
+            )
+            response = client.models.generate_content(
+                model=LLM_MODEL,
+                contents=user_prompt,
+                config=config,
+            )
+
+            parsed = getattr(response, "parsed", None)
+            if isinstance(parsed, response_model):
+                return parsed
+            if parsed is not None:
+                payload = parsed if isinstance(parsed, dict) else parsed.model_dump()
+                if normalizer is not None:
+                    payload = normalizer(payload)
+                return response_model.model_validate(payload)
+
+            raw_text = getattr(response, "text", "") or ""
+            json_text = _extract_json_object(raw_text)
+            if json_text is None:
+                raise ValueError(f"Model returned no parseable JSON. Preview: {raw_text[:300]}")
+
+            payload = json.loads(json_text)
+            if normalizer is not None and isinstance(payload, dict):
+                payload = normalizer(payload)
+            return response_model.model_validate(payload)
+        except Exception as exc:
+            logger.warning(
+                "Gemini structured invocation failed (attempt %d/%d): %s: %s",
+                attempt,
+                attempts,
+                type(exc).__name__,
+                exc,
+            )
+
+    return None
 
 
 def generate_planner_draft(
@@ -146,25 +287,19 @@ def generate_planner_draft(
     rag_contexts: list[str],
     day_count: int,
 ) -> PlannerDraft | None:
-    """
-    Generate structured trip draft using LangChain `.with_structured_output`.
-    Falls back to manual JSON extraction if schema-constrained invocation fails,
-    and returns None if model invocation is unavailable so trip_service can fall back.
-    """
-    llm = _build_chat_llm()
-    if llm is None:
-        return None
-
+    """Generate a structured trip draft with realistic unit costs via Vertex AI / Gemini."""
     guide_context = "\n\n".join(rag_contexts) if rag_contexts else "No local context"
 
     system_prompt = (
-        "You are a travel planning assistant. "
-        "Please generate a concise structured travel draft in Europe. "
-        "Follow the user's destination, budget, pace, and local guide context. "
-        "If the user explicitly states specific requests in the additional notes—such as wanting to see "
-        "the sunset, not wanting to wake up early, preferring less spice, or taking photos—prioritize "
-        "incorporating these requests into the specific attractions or daily plans for a particular day "
-        "rather than only writing general tips."
+        "You are an expert European travel planning assistant. "
+        "Generate a concise, realistic structured travel draft in Europe following the user's destination, "
+        "budget, traveler count, pace, hotel level, and local guide context. "
+        "Provide realistic USD unit prices for the specific destination city—do not invent arbitrary prices. "
+        "Use 0 for free public squares, old towns, parks, beaches, and viewpoints. "
+        "Recommend real, well-known hotels (or realistic neighborhood boutique hotels) and practical local "
+        "transport modes (walking, tram, metro, bus, or taxi) appropriate for the city. "
+        "If the user explicitly states specific requests in Additional Notes (e.g., watching the sunset, "
+        "sleeping in, photography, dietary limits), incorporate them directly into the daily attractions and notes."
     )
 
     human_prompt = f"""
@@ -173,7 +308,7 @@ Start Date: {request.start_date.isoformat()}
 End Date: {request.end_date.isoformat()}
 Day Count: {day_count}
 Travelers: {request.travelers}
-Budget: {request.budget}
+Total Target Budget (USD): {request.budget}
 Preferences: {', '.join(request.preferences) if request.preferences else 'No special preferences'}
 Pace: {request.pace or 'Moderate'}
 Dietary Preferences: {', '.join(request.dietary_preferences) if request.dietary_preferences else 'None'}
@@ -184,58 +319,32 @@ Local Guide Context:
 {guide_context}
 
 Requirements:
-1. Output an overall summary.
-2. Output the daily draft for {day_count} days.
-3. One main attraction, one meal recommendation, and one daily note for each day.
-4. Keep tips concise and practical.
-5. day_index must be sequentially numbered from 1 to {day_count}.
+1. Output an overall summary and concise, practical travel tips.
+2. Output the daily draft for exactly {day_count} days, with day_index sequentially numbered from 1 to {day_count}.
+3. For each day, include one main attraction, one meal recommendation, a real hotel suggestion matching {request.hotel_level or 'Comfortable'}, a practical transport_mode, and one daily_note.
+4. Provide realistic USD unit estimates for {request.destination}:
+   - ticket_cost_per_person (0 if free)
+   - meal_cost_per_person
+   - hotel_cost_per_night (per room per night; keep the same hotel across consecutive nights if sensible)
+   - transport_cost_per_person (0 if walking)
+5. Try to keep the total trip realistic for {request.travelers} traveler(s) within the ${request.budget:.0f} budget when possible, without fabricating unrealistically cheap prices.
 6. Specific requests in Additional Notes (such as watching the sunset or sleeping in) must be reflected directly in the days section, not just in tips.
-7. If the plan includes watching the sunset, the spot_name for that day should be a location suitable for watching the sunset and consistent with the daily_note.
-8. Every day's arrangement should follow the requested pace, avoiding overcrowding or overly early departures when relaxed.
-9. Dining recommendations should prioritize restaurants or dishes that appeared in the Local Guide Context.
+7. Dining recommendations should prioritize restaurants or dishes that appeared in the Local Guide Context.
 """
 
-    messages = [
-        ("system", system_prompt),
-        ("human", human_prompt),
-    ]
-
-    print("[trip_planner_agent] Invoking LLM with structured output...")
-    print(f"[trip_planner_agent] model = {LLM_MODEL}")
-    print(f"[trip_planner_agent] base_url = {LLM_BASE_URL or '<DEFAULT>'}")
-
-    result: PlannerDraft | None = None
-    try:
-        structured_llm = llm.with_structured_output(PlannerDraft)
-        raw_result = structured_llm.invoke(messages)
-        result = (
-            raw_result
-            if isinstance(raw_result, PlannerDraft)
-            else PlannerDraft.model_validate(raw_result)
-        )
-    except Exception as exc:
-        print(
-            "[trip_planner_agent] Structured output invocation failed, trying raw JSON fallback: "
-            f"{type(exc).__name__}: {exc}"
-        )
-        try:
-            response = llm.invoke(messages)
-            json_text = _extract_json_object(_extract_raw_text(response))
-            if json_text is not None:
-                result = PlannerDraft.model_validate(json.loads(json_text))
-        except Exception as fallback_exc:
-            print(
-                f"[trip_planner_agent] Fallback LLM invocation failed: {type(fallback_exc).__name__}: {fallback_exc}"
-            )
-            return None
-
+    result = _generate_structured(
+        system_prompt=system_prompt,
+        user_prompt=human_prompt,
+        response_model=PlannerDraft,
+    )
     if result is None:
         return None
 
     if len(result.days) != day_count:
-        print(
-            "[trip_planner_agent] Structured result day count mismatch, "
-            f"expected={day_count}, actual={len(result.days)}"
+        logger.warning(
+            "Structured result day count mismatch: expected=%d, actual=%d",
+            day_count,
+            len(result.days),
         )
         return None
 
@@ -246,19 +355,14 @@ def generate_day_edit_draft(
     request: TripEditRequest,
     target_day: DayPlan,
 ) -> DayEditDraft | None:
-    """
-    Use LLM structured output to generate a single-day edit draft; return None if it fails.
-    """
-    llm = _build_chat_llm()
-    if llm is None:
-        return None
-
+    """Use Vertex AI / Gemini structured output to generate a single-day edit draft."""
     current_day_payload = {
         "day_index": target_day.day_index,
         "date": target_day.date.isoformat() if target_day.date else None,
         "theme": target_day.theme,
         "spots": [spot.model_dump(mode="json") for spot in target_day.spots],
         "meals": [meal.model_dump(mode="json") for meal in target_day.meals],
+        "transport": [t.model_dump(mode="json") for t in target_day.transport],
         "notes": list(target_day.notes),
     }
 
@@ -267,7 +371,8 @@ def generate_day_edit_draft(
     system_prompt = (
         "You are a travel itinerary editing assistant. "
         "According to the user's editing instructions, rewrite only the core arrangements for the target day. "
-        "Keep the edited result aligned with the itinerary's city, budget, and relaxed style."
+        "Keep the edited result aligned with the itinerary's city, budget scale, and style, and update "
+        "the estimated costs in USD (for the same traveling group size as the existing itinerary) and transport_mode realistically."
     )
 
     human_prompt = f"""
@@ -284,42 +389,13 @@ Constraints to preserve: {', '.join(request.preserve_constraints) if request.pre
 Requirements:
 1. Only output the edited result for the target day.
 2. If the user requests a "more relaxed" or "less crowded" experience, reduce fixed attraction pressure and make notes natural.
-3. Maintain the original itinerary's city, style, dining tone, and budget structure.
+3. Update spot_estimated_cost (0 if switching to a free spot/viewpoint), meal_estimated_cost, transport_mode, and transport_estimated_cost realistically for the city and group.
+4. Maintain the original itinerary's city, style, dining tone, and budget structure.
 """
 
-    messages = [
-        ("system", system_prompt),
-        ("human", human_prompt),
-    ]
-
-    print("[trip_planner_agent] Invoking LLM for structured day edit...")
-    print(f"[trip_planner_agent] model = {LLM_MODEL}")
-    print(f"[trip_planner_agent] base_url = {LLM_BASE_URL or '<DEFAULT>'}")
-
-    try:
-        structured_llm = llm.with_structured_output(DayEditDraft)
-        raw_result = structured_llm.invoke(messages)
-        return (
-            raw_result
-            if isinstance(raw_result, DayEditDraft)
-            else DayEditDraft.model_validate(raw_result)
-        )
-    except Exception as exc:
-        print(
-            "[trip_planner_agent] Structured day edit failed, trying raw JSON fallback: "
-            f"{type(exc).__name__}: {exc}"
-        )
-        try:
-            response = llm.invoke(messages)
-            json_text = _extract_json_object(_extract_raw_text(response))
-            if json_text is None:
-                return None
-            payload = json.loads(json_text)
-            if not isinstance(payload, dict):
-                raise ValueError("Single day edit result is not a JSON object.")
-            return DayEditDraft.model_validate(_normalize_day_edit_payload(payload))
-        except Exception as fallback_exc:
-            print(
-                f"[trip_planner_agent] Single day edit fallback failed: {type(fallback_exc).__name__}: {fallback_exc}"
-            )
-            return None
+    return _generate_structured(
+        system_prompt=system_prompt,
+        user_prompt=human_prompt,
+        response_model=DayEditDraft,
+        normalizer=_normalize_day_edit_payload,
+    )

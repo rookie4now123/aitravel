@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from datetime import date as DateType, timedelta
+import math
 import re
 import unicodedata
 from uuid import uuid4
 
+from app.agents.travel_agent import run_travel_planner_agent
 from app.agents.trip_planner_agent import (
+    PlannerDraft,
     collect_trip_context,
     generate_day_edit_draft,
     generate_planner_draft,
@@ -89,7 +92,7 @@ def _build_demo_spot_names(destination: str, rag_contexts: list[str], day_count:
 
 
 def _stable_bucket(text: str, modulo: int) -> int:
-    """Generate a stable bucket value based on the text for deterministic price variation."""
+    """Generate a stable bucket value based on the text for deterministic fallback price variation."""
     return sum(ord(char) for char in text) % modulo if modulo > 0 else 0
 
 
@@ -116,31 +119,31 @@ def _prorate_amounts(total: float, weights: list[float]) -> list[float]:
     return [round(value / 100, 2) for value in base_cents]
 
 
-def _estimate_ticket_cost(spot_name: str, description: str | None = None) -> float:
-    """Estimate ticket costs based on spot keywords."""
+def _estimate_ticket_cost_per_person(spot_name: str, description: str | None = None) -> float:
+    """Fallback per-person ticket cost estimate based on spot keywords."""
     text = f"{spot_name} {description or ''}".lower()
     bucket = _stable_bucket(text, 4)
 
     if any(
         keyword in text
-        for keyword in ("old city", "old town", "park", "square", "promenade", "beach", "quarter")
+        for keyword in ("old city", "old town", "market square", "square", "park", "promenade", "beach", "quarter", "free")
     ):
-        return [0.0, 15.0, 25.0, 35.0][bucket]
+        return 0.0
     if any(
         keyword in text
         for keyword in ("cathedral", "church", "museum", "gallery", "palace", "castle", "ruins")
     ):
-        return round(45.0 + (bucket * 15.0), 2)
+        return round(18.0 + (bucket * 6.0), 2)
     if any(
         keyword in text
         for keyword in ("cableway", "cable car", "boat tour", "cruise", "performance", "tower")
     ):
-        return round(80.0 + (bucket * 20.0), 2)
-    return round(30.0 + (bucket * 10.0), 2)
+        return round(35.0 + (bucket * 10.0), 2)
+    return round(15.0 + (bucket * 5.0), 2)
 
 
 def _build_hotel_weights(day_count: int, start_date: DateType) -> list[float]:
-    """Make hotel costs vary slightly based on weekends and stay pattern."""
+    """Make fallback hotel costs vary slightly based on weekends and stay pattern."""
     weights: list[float] = []
     for index in range(day_count):
         current_date = start_date + timedelta(days=index)
@@ -156,7 +159,7 @@ def _build_hotel_weights(day_count: int, start_date: DateType) -> list[float]:
 
 
 def _build_meal_weights(day_count: int, preferences: list[str]) -> list[float]:
-    """Increase meal budget for users who prefer local cuisine."""
+    """Increase fallback meal budget for users who prefer local cuisine."""
     foodie_bonus = (
         0.12
         if any(p.strip().lower() in ("food", "foodie", "cuisine", "gourmet") for p in preferences)
@@ -169,7 +172,7 @@ def _build_meal_weights(day_count: int, preferences: list[str]) -> list[float]:
 
 
 def _build_transport_weights(day_count: int, pace: str | None) -> list[float]:
-    """Adjust transport budget slightly based on travel pace and first/last days."""
+    """Adjust fallback transport budget slightly based on travel pace and first/last days."""
     pace_val = (pace or "").strip().lower()
     if pace_val in ("compact", "tight", "fast"):
         pace_bonus = 0.12
@@ -185,7 +188,7 @@ def _build_transport_weights(day_count: int, pace: str | None) -> list[float]:
 
 
 def _apply_route_based_transport_costs(itinerary: Itinerary) -> None:
-    """If route distances are available, adjust transport costs and durations accordingly."""
+    """If route distances are available from Maps API, adjust transport costs and durations."""
     for day in itinerary.days:
         for transport in day.transport:
             if transport.estimated_minutes is not None:
@@ -195,7 +198,7 @@ def _apply_route_based_transport_costs(itinerary: Itinerary) -> None:
                 continue
 
             mode_l = (transport.mode or "").lower()
-            if any(k in mode_l for k in ("bus", "tram", "metro", "subway")):
+            if any(k in mode_l for k in ("bus", "tram", "metro", "subway", "transit")):
                 cost = max(2.0, 2.0 + (transport.distance_km * 0.25))
             elif "walk" in mode_l:
                 cost = 0.0
@@ -207,8 +210,11 @@ def _apply_route_based_transport_costs(itinerary: Itinerary) -> None:
             transport.estimated_cost = round(cost, 2)
 
 
-def _refresh_budget_breakdown(itinerary: Itinerary, request_budget: float | None = None) -> Itinerary:
-    """Recalculate the total budget from individual line items."""
+def _refresh_budget_breakdown(itinerary: Itinerary) -> Itinerary:
+    """
+    Deterministic Python accounting: sum all daily line items so category totals
+    and estimated_budget always match with 100% precision.
+    """
     _apply_route_based_transport_costs(itinerary)
 
     transport_total = round(
@@ -228,13 +234,9 @@ def _refresh_budget_breakdown(itinerary: Itinerary, request_budget: float | None
         2,
     )
 
-    subtotal = transport_total + hotel_total + meal_total + ticket_total
-    if request_budget is not None:
-        other_total = round(max(0.0, min(request_budget * 0.12, request_budget - subtotal)), 2)
-    else:
-        other_total = round(max(subtotal * 0.06, 0.0), 2)
+    other_total = 0.0
+    total = round(transport_total + hotel_total + meal_total + ticket_total + other_total, 2)
 
-    total = round(subtotal + other_total, 2)
     itinerary.budget_breakdown = BudgetBreakdown(
         transport=transport_total,
         hotel=hotel_total,
@@ -250,33 +252,47 @@ def _refresh_budget_breakdown(itinerary: Itinerary, request_budget: float | None
 def _maybe_enrich_itinerary_with_map_data(
     itinerary: Itinerary,
     city: str | None = None,
-    request_budget: float | None = None,
 ) -> Itinerary:
-    """Optionally enrich the itinerary with map/route data, then refresh the budget."""
+    """Optionally enrich the itinerary with map/route data, then refresh exact budget totals."""
     if ENABLE_GOOGLE_MAPS_ENRICHMENT:
         try:
             itinerary = enrich_itinerary_with_map_data(itinerary, city=city)
         except Exception:
             pass
 
-    return _refresh_budget_breakdown(itinerary, request_budget=request_budget)
+    return _refresh_budget_breakdown(itinerary)
 
 
-def generate_trip_itinerary(request: TripRequest) -> Itinerary:
-    """Generate a complete itinerary and produce a realistic budget estimate."""
-    day_count = max((request.end_date - request.start_date).days + 1, 1)
+def _default_duration_for_mode(mode: str) -> str:
+    mode_l = mode.lower()
+    if "walk" in mode_l:
+        return "20 minutes"
+    if any(k in mode_l for k in ("tram", "metro", "subway", "bus", "transit")):
+        return "25 minutes"
+    return "20 minutes"
 
-    rag_contexts = collect_trip_context(
-        destination=request.destination,
-        preferences=request.preferences,
-        pace=request.pace,
-        special_notes=request.special_notes,
-    )
-    llm_draft = generate_planner_draft(request, rag_contexts, day_count)
+
+def _assemble_itinerary_from_draft(
+    request: TripRequest,
+    rag_contexts: list[str],
+    llm_draft: PlannerDraft | None,
+    day_count: int,
+    extra_source_notes: list[str] | None = None,
+) -> Itinerary:
+    """Assemble a complete Itinerary with Hybrid Budget & Logistics accounting."""
+    travelers = max(request.travelers, 1)
+    rooms = max(math.ceil(travelers / 2), 1)
     fallback_spot_names = _build_demo_spot_names(request.destination, rag_contexts, day_count)
 
+    pace_val = (request.pace or "").strip().lower()
+    if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
+        pace_multiplier = 0.85
+    elif pace_val in ("compact", "tight", "fast"):
+        pace_multiplier = 0.96
+    else:
+        pace_multiplier = 0.90
+
     raw_days: list[dict[str, object]] = []
-    ticket_costs: list[float] = []
     for index in range(day_count):
         day_number = index + 1
         current_date = request.start_date + timedelta(days=index)
@@ -306,7 +322,34 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
             if llm_day is not None
             else "Today is planned as a relaxed day; adjust durations based on energy and weather."
         )
-        ticket_cost = _estimate_ticket_cost(spot_name, spot_description)
+
+        fallback_ticket = round(
+            _estimate_ticket_cost_per_person(spot_name, spot_description) * travelers,
+            2,
+        )
+        llm_ticket = (
+            round(llm_day.ticket_cost_per_person * travelers, 2)
+            if llm_day is not None and getattr(llm_day, "ticket_cost_per_person", None) is not None
+            else None
+        )
+        llm_meal = (
+            round(llm_day.meal_cost_per_person * travelers, 2)
+            if llm_day is not None and getattr(llm_day, "meal_cost_per_person", None) is not None
+            else None
+        )
+        llm_hotel = (
+            round(llm_day.hotel_cost_per_night * rooms, 2)
+            if llm_day is not None and getattr(llm_day, "hotel_cost_per_night", None) is not None
+            else None
+        )
+        llm_transport = (
+            round(llm_day.transport_cost_per_person * travelers, 2)
+            if llm_day is not None and getattr(llm_day, "transport_cost_per_person", None) is not None
+            else None
+        )
+
+        hotel_name_val = getattr(llm_day, "hotel_name", None) if llm_day is not None else None
+        transport_mode_val = getattr(llm_day, "transport_mode", None) if llm_day is not None else None
 
         raw_days.append(
             {
@@ -318,23 +361,22 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
                 "meal_name": meal_name,
                 "meal_note": meal_note,
                 "daily_note": daily_note,
-                "ticket_cost": ticket_cost,
+                "ticket_cost": llm_ticket if llm_ticket is not None else fallback_ticket,
+                "llm_meal_cost": llm_meal,
+                "llm_hotel_cost": llm_hotel,
+                "llm_transport_cost": llm_transport,
+                "hotel_name": hotel_name_val.strip() if hotel_name_val and hotel_name_val.strip() else None,
+                "transport_mode": (
+                    transport_mode_val.strip().lower()
+                    if transport_mode_val and transport_mode_val.strip()
+                    else "public transit"
+                ),
             }
         )
-        ticket_costs.append(ticket_cost)
 
-    ticket_total = round(sum(ticket_costs), 2)
-    pace_val = (request.pace or "").strip().lower()
-    if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
-        pace_multiplier = 0.78
-    elif pace_val in ("compact", "tight", "fast"):
-        pace_multiplier = 0.92
-    else:
-        pace_multiplier = 0.85
-
+    ticket_sum = round(sum(float(d["ticket_cost"]) for d in raw_days), 2)
     target_total = request.budget * pace_multiplier
-    other_budget = round(request.budget * (0.05 + min(day_count, 4) * 0.01), 2)
-    allocatable_budget = max(target_total - ticket_total - other_budget, request.budget * 0.45)
+    allocatable_budget = max(target_total - ticket_sum, request.budget * 0.50)
 
     hotel_level = request.hotel_level or "Comfort"
     hl = hotel_level.strip().lower()
@@ -355,26 +397,47 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
     transport_ratio = max(0.12, 1 - hotel_ratio - meal_ratio)
     ratio_sum = hotel_ratio + meal_ratio + transport_ratio
 
-    hotel_total = allocatable_budget * hotel_ratio / ratio_sum
-    meal_total = allocatable_budget * meal_ratio / ratio_sum
-    transport_total = allocatable_budget * transport_ratio / ratio_sum
-
-    daily_hotel_costs = _prorate_amounts(
-        hotel_total,
+    fallback_daily_hotels = _prorate_amounts(
+        allocatable_budget * hotel_ratio / ratio_sum,
         _build_hotel_weights(day_count, request.start_date),
     )
-    daily_meal_costs = _prorate_amounts(
-        meal_total,
+    fallback_daily_meals = _prorate_amounts(
+        allocatable_budget * meal_ratio / ratio_sum,
         _build_meal_weights(day_count, request.preferences),
     )
-    daily_transport_costs = _prorate_amounts(
-        transport_total,
+    fallback_daily_transports = _prorate_amounts(
+        allocatable_budget * transport_ratio / ratio_sum,
         _build_transport_weights(day_count, request.pace),
     )
 
     days: list[DayPlan] = []
+    used_llm_pricing = False
     for index, raw_day in enumerate(raw_days):
         spot_name = str(raw_day["spot_name"])
+        hotel_name = str(raw_day["hotel_name"] or f"{request.destination} {hotel_level} accommodation {index + 1}")
+        transport_mode = str(raw_day["transport_mode"])
+
+        meal_cost = (
+            float(raw_day["llm_meal_cost"])
+            if raw_day["llm_meal_cost"] is not None
+            else fallback_daily_meals[index]
+        )
+        hotel_cost = (
+            float(raw_day["llm_hotel_cost"])
+            if raw_day["llm_hotel_cost"] is not None
+            else fallback_daily_hotels[index]
+        )
+        transport_cost = (
+            float(raw_day["llm_transport_cost"])
+            if raw_day["llm_transport_cost"] is not None
+            else fallback_daily_transports[index]
+        )
+        if any(
+            raw_day[key] is not None
+            for key in ("llm_meal_cost", "llm_hotel_cost", "llm_transport_cost")
+        ):
+            used_llm_pricing = True
+
         day_plan = DayPlan(
             day_index=int(raw_day["day_index"]),
             date=raw_day["date"],
@@ -393,23 +456,23 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
                 MealItem(
                     name=str(raw_day["meal_name"]),
                     meal_type="lunch",
-                    estimated_cost=daily_meal_costs[index],
+                    estimated_cost=meal_cost,
                     notes=str(raw_day["meal_note"]),
                 )
             ],
             hotel=HotelItem(
-                name=f"{request.destination} {hotel_level} accommodation {index + 1}",
+                name=hotel_name,
                 level=hotel_level,
-                estimated_cost=daily_hotel_costs[index],
+                estimated_cost=hotel_cost,
                 location=f"{request.destination} downtown",
             ),
             transport=[
                 TransportItem(
-                    mode="taxi",
-                    from_place=f"Starting point in {request.destination}",
+                    mode=transport_mode,
+                    from_place=hotel_name,
                     to_place=spot_name,
-                    estimated_cost=daily_transport_costs[index],
-                    duration="30 minutes",
+                    estimated_cost=transport_cost,
+                    duration=_default_duration_for_mode(transport_mode),
                 )
             ],
             notes=[
@@ -420,22 +483,25 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
         days.append(day_plan)
 
     preference_text = ", ".join(request.preferences) if request.preferences else "standard travel experience"
-    source_notes = [
-        "Itinerary is assembled by trip_service.py.",
-    ]
+    source_notes = ["Itinerary is assembled by trip_service.py."]
+    if extra_source_notes:
+        source_notes.extend(extra_source_notes)
     source_notes.extend(rag_contexts[:2])
 
     tips = (
-        llm_draft.tips
+        list(llm_draft.tips)
         if llm_draft is not None and llm_draft.tips
         else [
             f"Prepare rain gear or a light jacket based on real-time weather in {request.destination}.",
             "Older streets, ecological corridors, and stone paths are best explored at a leisurely pace—choose comfortable, non-slip footwear.",
         ]
     )
-    if any(("riding" in (context or "").lower()) or any(k in (context or "").lower() for k in ("cycle", "cycling", "bike")) for context in rag_contexts):
+    if any(
+        ("riding" in (context or "").lower())
+        or any(k in (context or "").lower() for k in ("cycle", "cycling", "bike"))
+        for context in rag_contexts
+    ):
         tips.append("Local guides mention nearby cycling routes suitable for riding; consider as a backup for day 2 or 3.")
-    tips = _clean_user_tips(tips, request.destination)
 
     summary = (
         llm_draft.summary
@@ -450,13 +516,59 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
         days=days,
         estimated_budget=0.0,
         budget_breakdown=BudgetBreakdown(),
-        tips=tips,
+        tips=_clean_user_tips(tips, request.destination),
         source_notes=source_notes,
     )
-    return _maybe_enrich_itinerary_with_map_data(
+    itinerary = _maybe_enrich_itinerary_with_map_data(
         itinerary,
         city=request.destination,
-        request_budget=request.budget,
+    )
+
+    if used_llm_pricing and request.budget > 0 and itinerary.estimated_budget > request.budget:
+        overrun = round(itinerary.estimated_budget - request.budget, 2)
+        itinerary.tips.append(
+            f"Budget alert: realistic estimated cost (${itinerary.estimated_budget:.2f}) for {travelers} "
+            f"traveler(s) in {request.destination} is ${overrun:.2f} above your ${request.budget:.2f} target. "
+            "Consider economy lodging, public transit, or free landmarks to stay under budget."
+        )
+
+    return itinerary
+
+
+def generate_trip_itinerary(request: TripRequest) -> Itinerary:
+    """Workflow endpoint service: single-shot structured draft via trip_planner_agent.py."""
+    day_count = max((request.end_date - request.start_date).days + 1, 1)
+    rag_contexts = collect_trip_context(
+        destination=request.destination,
+        preferences=request.preferences,
+        pace=request.pace,
+        special_notes=request.special_notes,
+    )
+    llm_draft = generate_planner_draft(request, rag_contexts, day_count)
+    return _assemble_itinerary_from_draft(
+        request=request,
+        rag_contexts=rag_contexts,
+        llm_draft=llm_draft,
+        day_count=day_count,
+    )
+
+
+def generate_agent_trip_itinerary(request: TripRequest) -> Itinerary:
+    """Agent endpoint service: real tool-calling agent via travel_agent.py."""
+    day_count = max((request.end_date - request.start_date).days + 1, 1)
+    rag_contexts = collect_trip_context(
+        destination=request.destination,
+        preferences=request.preferences,
+        pace=request.pace,
+        special_notes=request.special_notes,
+    )
+    llm_draft, agent_notes = run_travel_planner_agent(request, rag_contexts, day_count)
+    return _assemble_itinerary_from_draft(
+        request=request,
+        rag_contexts=rag_contexts,
+        llm_draft=llm_draft,
+        day_count=day_count,
+        extra_source_notes=agent_notes,
     )
 
 
@@ -495,14 +607,31 @@ def edit_trip_itinerary(request: TripEditRequest) -> Itinerary:
             if target_day.spots:
                 target_day.spots[0].name = day_edit_draft.spot_name
                 target_day.spots[0].description = day_edit_draft.spot_description
-                target_day.spots[0].estimated_cost = _estimate_ticket_cost(
-                    day_edit_draft.spot_name,
-                    day_edit_draft.spot_description,
+                target_day.spots[0].estimated_cost = (
+                    round(day_edit_draft.spot_estimated_cost, 2)
+                    if getattr(day_edit_draft, "spot_estimated_cost", None) is not None
+                    else _estimate_ticket_cost_per_person(
+                        day_edit_draft.spot_name,
+                        day_edit_draft.spot_description,
+                    )
                 )
                 _clear_spot_geo_fields(target_day.spots[0])
             if target_day.meals:
                 target_day.meals[0].name = day_edit_draft.meal_name
                 target_day.meals[0].notes = day_edit_draft.meal_notes
+                if getattr(day_edit_draft, "meal_estimated_cost", None) is not None:
+                    target_day.meals[0].estimated_cost = round(day_edit_draft.meal_estimated_cost, 2)
+            if target_day.transport:
+                if getattr(day_edit_draft, "transport_mode", None):
+                    mode = day_edit_draft.transport_mode.strip().lower()
+                    target_day.transport[0].mode = mode
+                    target_day.transport[0].duration = _default_duration_for_mode(mode)
+                if getattr(day_edit_draft, "transport_estimated_cost", None) is not None:
+                    target_day.transport[0].estimated_cost = round(day_edit_draft.transport_estimated_cost, 2)
+                if target_day.spots:
+                    target_day.transport[0].to_place = target_day.spots[0].name
+                    target_day.transport[0].distance_km = None
+                    target_day.transport[0].estimated_minutes = None
 
             if target_day.notes:
                 target_day.notes[-1] = day_edit_draft.daily_note
@@ -510,13 +639,13 @@ def edit_trip_itinerary(request: TripEditRequest) -> Itinerary:
                 target_day.notes.append(day_edit_draft.daily_note)
         else:
             inst_l = (request.user_instruction or "").lower()
-            if any(k in inst_l for k in ("relax", "relaxed", "leisure")):
+            if any(k in inst_l for k in ("relax", "relaxed", "leisure", "easier")):
                 target_day.theme = f"{target_day.theme} (adjusted to be more relaxed)"
                 target_day.notes.append("Pace adjusted to be more relaxed per user request.")
 
             if any(
                 k in inst_l
-                for k in ("no arrangement", "no arrangements", "no plan", "free activity", "free time")
+                for k in ("no arrangement", "no arrangements", "no plan", "free activity", "free time", "fewer fixed")
             ) and target_day.spots:
                 target_day.spots[0].name = "Free activity / Flexible schedule"
                 target_day.spots[0].description = "Per user request, reduced fixed attractions and preserved more free time."
@@ -534,13 +663,7 @@ def edit_trip_itinerary(request: TripEditRequest) -> Itinerary:
         "Updated target dates per your edits; please reconfirm transportation, weather, and attraction opening times before departure."
     )
 
-    reference_budget = (
-        updated_itinerary.estimated_budget
-        or updated_itinerary.budget_breakdown.total
-        or None
-    )
     return _maybe_enrich_itinerary_with_map_data(
         updated_itinerary,
         city=updated_itinerary.destination,
-        request_budget=reference_budget,
     )
