@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+import unicodedata
 import re
 import sqlite3
 from contextlib import closing
@@ -231,3 +231,93 @@ def search_guide_chunks(query: str, top_k: int = 3) -> list[dict[str, str]]:
     if sqlite_results:
         return sqlite_results
     return _search_guide_chunks_by_keywords(query=query, top_k=top_k)
+
+# Add at bottom of app/rag/sqlite_store.py:
+def _fold_text(value: str) -> str:
+    """Fold Unicode diacritics (including Polish ł/Ł) to lowercase ASCII for reliable city matching."""
+    replaced = value.replace("ł", "l").replace("Ł", "L")
+    return (
+        unicodedata.normalize("NFKD", replaced)
+        .encode("ascii", "ignore")
+        .decode("ascii")
+        .lower()
+        .strip()
+    )
+
+
+def _load_all_indexed_chunks() -> list[dict[str, str]]:
+    """Read all chunks from SQLite if indexed, otherwise fall back to loading Markdown files."""
+    if RAG_SQLITE_DB_PATH.exists():
+        try:
+            with closing(_connect()) as connection:
+                _ensure_schema(connection)
+                rows = connection.execute(
+                    "SELECT source, title, text FROM guide_chunks"
+                ).fetchall()
+                if rows:
+                    return [
+                        {
+                            "source": str(row["source"]),
+                            "title": str(row["title"]),
+                            "text": str(row["text"]),
+                        }
+                        for row in rows
+                    ]
+        except sqlite3.Error:
+            pass
+
+    return [
+        {"source": c["source"], "title": c["title"], "text": c["text"]}
+        for c in load_guide_chunks()
+    ]
+
+
+def search_guide_chunks_for_city(
+    city: str,
+    topic: str = "",
+    top_k: int = 5,
+) -> list[dict[str, str]]:
+    """
+    Strictly retrieve local guide chunks that belong to `city` (zero cross-city leakage).
+    Matches city against file source name or section title (diacritic-insensitive),
+    then ranks matching chunks by `topic` relevance.
+    """
+    folded_city = _fold_text(city)
+    if not folded_city:
+        return []
+
+    all_chunks = _load_all_indexed_chunks()
+    city_chunks = [
+        chunk
+        for chunk in all_chunks
+        if folded_city in _fold_text(chunk["source"])
+        or folded_city in _fold_text(chunk["title"])
+    ]
+    if not city_chunks:
+        return []
+
+    topic_keywords = [_fold_text(kw) for kw in _extract_keywords(topic) if _fold_text(kw)]
+    scored: list[tuple[int, int, dict[str, str]]] = []
+
+    for index, chunk in enumerate(city_chunks):
+        title_folded = _fold_text(chunk["title"])
+        text_folded = _fold_text(chunk["text"])
+        score = 0
+
+        if title_folded in ("document start", "initial chunk"):
+            score -= 5
+
+        for kw in topic_keywords:
+            if kw in title_folded:
+                score += 4
+            if kw in text_folded:
+                score += 1
+
+        # Slight boost for core itinerary/attraction/food sections when topic is broad
+        if any(term in title_folded for term in ("attraction", "spot", "itinerary", "food", "eat", "highlight")):
+            score += 1
+
+        scored.append((score, -index, chunk))
+
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [chunk for _, _, chunk in scored[:top_k]]

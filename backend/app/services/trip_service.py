@@ -562,7 +562,7 @@ def generate_agent_trip_itinerary(request: TripRequest) -> Itinerary:
         pace=request.pace,
         special_notes=request.special_notes,
     )
-    llm_draft, agent_notes = run_travel_planner_agent(request, rag_contexts, day_count)
+    llm_draft, agent_notes = run_travel_planner_agent(request, day_count)
     return _assemble_itinerary_from_draft(
         request=request,
         rag_contexts=rag_contexts,
