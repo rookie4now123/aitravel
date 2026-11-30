@@ -13,7 +13,7 @@ from app.schemas.chat import (
     ChatMessageItem,
     TripSlots,
 )
-from app.schemas.trip import MAX_TRIP_DAYS, TripEditRequest, TripRequest
+from app.schemas.trip import MAX_TRIP_DAYS, TripEditRequest, TripRequest, DestinationStop
 from app.services.chat_storage_service import (
     ChatSessionState,
     get_chat_session,
@@ -46,8 +46,27 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
     """Merge newly extracted fields from this turn into the session's accumulated slots."""
     updated = slots.model_copy(deep=True)
 
-    if analysis.destination and analysis.destination.strip():
+    if analysis.origin and analysis.origin.strip():
+        updated.origin = analysis.origin.strip()
+
+    if analysis.destinations:
+        cleaned_stops = [
+            DestinationStop(city=s.city.strip(), days=s.days)
+            for s in analysis.destinations
+            if s.city and s.city.strip()
+        ]
+        if cleaned_stops:
+            updated.destinations = cleaned_stops
+            updated.destination = " → ".join(s.city for s in cleaned_stops)
+    elif analysis.destination and analysis.destination.strip():
         updated.destination = analysis.destination.strip()
+        updated.destinations = [DestinationStop(city=updated.destination)]
+
+    if analysis.return_to_origin is not None:
+        updated.return_to_origin = analysis.return_to_origin
+    if analysis.intercity_transport is not None:
+        updated.intercity_transport = analysis.intercity_transport
+
     if analysis.start_date and analysis.start_date.strip():
         updated.start_date = analysis.start_date.strip()
     if analysis.end_date and analysis.end_date.strip():
@@ -55,13 +74,22 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
     if analysis.duration_days is not None:
         updated.duration_days = analysis.duration_days
 
-    # Auto-derive end_date if we have start_date + duration_days but no end_date
-    if updated.start_date and not updated.end_date and updated.duration_days:
-        try:
-            start_dt = DateType.fromisoformat(updated.start_date)
-            updated.end_date = (start_dt + timedelta(days=updated.duration_days - 1)).isoformat()
-        except ValueError:
-            pass
+    # Auto-derive end_date if we have start_date + duration (or sum of all per-city days)
+    if updated.start_date and not updated.end_date:
+        inferred_days = updated.duration_days
+        if (
+            inferred_days is None
+            and updated.destinations
+            and all(s.days is not None for s in updated.destinations)
+        ):
+            inferred_days = sum(int(s.days) for s in updated.destinations if s.days is not None)
+
+        if inferred_days and inferred_days >= 1:
+            try:
+                start_dt = DateType.fromisoformat(updated.start_date)
+                updated.end_date = (start_dt + timedelta(days=inferred_days - 1)).isoformat()
+            except ValueError:
+                pass
 
     if analysis.travelers is not None:
         updated.travelers = analysis.travelers

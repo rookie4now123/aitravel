@@ -6,7 +6,7 @@ import re
 import unicodedata
 from uuid import uuid4
 
-from app.agents.travel_agent import EventCallback, run_travel_planner_agent
+from app.agents.travel_agent import AgentPlannerDraft, EventCallback, run_travel_planner_agent
 from app.agents.trip_planner_agent import (
     PlannerDraft,
     collect_trip_context,
@@ -22,6 +22,7 @@ from app.schemas.trip import (
     MealItem,
     SpotItem,
     TransportItem,
+    TravelLeg,
     TripEditRequest,
     TripRequest,
 )
@@ -31,7 +32,11 @@ from app.services.memory_service import (
     extract_and_save_memories_from_trip,
     retrieve_relevant_memories,
 )
-
+from app.services.intercity_service import (
+    build_intercity_booking_url,
+    estimate_intercity_route,
+    geocode_city_global,
+)
 TECHNICAL_TIP_PHRASES = (
     "llm",
     "rag",
@@ -216,15 +221,15 @@ def _apply_route_based_transport_costs(itinerary: Itinerary) -> None:
 
 def _refresh_budget_breakdown(itinerary: Itinerary) -> Itinerary:
     """
-    Deterministic Python accounting: sum all daily line items so category totals
-    and estimated_budget always match with 100% precision.
+    Deterministic Python accounting: sum all daily line items + inter-city legs
+    so category totals and estimated_budget always match with 100% precision.
     """
     _apply_route_based_transport_costs(itinerary)
 
-    transport_total = round(
-        sum(item.estimated_cost for day in itinerary.days for item in day.transport),
-        2,
-    )
+    local_transport_total = sum(item.estimated_cost for day in itinerary.days for item in day.transport)
+    intercity_transport_total = sum(leg.estimated_cost for leg in itinerary.intercity_legs)
+    transport_total = round(local_transport_total + intercity_transport_total, 2)
+
     hotel_total = round(
         sum(day.hotel.estimated_cost for day in itinerary.days if day.hotel is not None),
         2,
@@ -252,6 +257,71 @@ def _refresh_budget_breakdown(itinerary: Itinerary) -> Itinerary:
     itinerary.estimated_budget = total
     return itinerary
 
+def _build_intercity_legs(
+    request: TripRequest,
+    llm_draft: PlannerDraft | AgentPlannerDraft | None,
+    day_count: int,
+    travelers: int,
+) -> list[TravelLeg]:
+    """Assemble door-to-door inter-city legs with exact group costs, coordinates, and booking links."""
+    draft_legs = getattr(llm_draft, "intercity_legs", None) or []
+    legs: list[TravelLeg] = []
+
+    if draft_legs:
+        for leg in draft_legs:
+            g_from = geocode_city_global(leg.from_city)
+            g_to = geocode_city_global(leg.to_city)
+            group_cost = round(float(leg.cost_per_person or 0.0) * travelers, 2)
+            legs.append(
+                TravelLeg(
+                    from_city=leg.from_city,
+                    to_city=leg.to_city,
+                    mode=(leg.mode or "flight").strip().lower(),
+                    departure_day=leg.departure_day,
+                    estimated_distance_km=leg.estimated_distance_km,
+                    estimated_duration_hours=leg.estimated_duration_hours,
+                    estimated_cost=group_cost,
+                    from_latitude=g_from["latitude"] if g_from else None,
+                    from_longitude=g_from["longitude"] if g_from else None,
+                    to_latitude=g_to["latitude"] if g_to else None,
+                    to_longitude=g_to["longitude"] if g_to else None,
+                    booking_url=build_intercity_booking_url(leg.from_city, leg.to_city, leg.mode),
+                    notes=leg.notes or None,
+                )
+            )
+        return legs
+
+    # Deterministic fallback legs if LLM was offline on a multi-city / origin trip
+    stops = [s.city for s in request.destinations]
+    chain = ([request.origin, *stops] + ([request.origin] if request.return_to_origin else [])) if request.origin else stops
+    if len(chain) < 2:
+        return []
+
+    leg_count = len(chain) - 1
+    for i in range(leg_count):
+        a, b = chain[i], chain[i + 1]
+        if a.strip().lower() == b.strip().lower():
+            continue
+        est = estimate_intercity_route(a, b, preferred_mode=request.intercity_transport)
+        dep_day = 1 if i == 0 else (day_count if i == leg_count - 1 else max(1, min(day_count, round((i / leg_count) * day_count) + 1)))
+        legs.append(
+            TravelLeg(
+                from_city=est["from_city"],
+                to_city=est["to_city"],
+                mode=est["recommended_mode"],
+                departure_day=dep_day,
+                estimated_distance_km=est["estimated_distance_km"],
+                estimated_duration_hours=est["estimated_duration_hours"],
+                estimated_cost=round(float(est["estimated_cost_per_person_usd"]) * travelers, 2),
+                from_latitude=est["from_latitude"],
+                from_longitude=est["from_longitude"],
+                to_latitude=est["to_latitude"],
+                to_longitude=est["to_longitude"],
+                booking_url=est["booking_url"],
+                notes="; ".join(est["warnings"]) if est["warnings"] else f"Estimated {est['recommended_mode']} leg",
+            )
+        )
+    return legs
 
 def _maybe_enrich_itinerary_with_map_data(
     itinerary: Itinerary,
@@ -276,22 +346,60 @@ def _default_duration_for_mode(mode: str) -> str:
     return "20 minutes"
 
 
+def _expand_fallback_day_cities(request: TripRequest, day_count: int) -> list[str]:
+    """Build a per-day city list respecting explicit `stop.days` and splitting remaining days evenly."""
+    stops = request.destinations or []
+    if not stops:
+        return [request.destination] * day_count
+
+    specified_total = sum(s.days for s in stops if s.days is not None)
+    unspecified_stops = [s for s in stops if s.days is None]
+    remaining_days = max(day_count - specified_total, 0)
+
+    # Distribute remaining days across stops that didn't specify exact days
+    auto_alloc: dict[int, int] = {}
+    if unspecified_stops:
+        base = remaining_days // len(unspecified_stops)
+        extra = remaining_days % len(unspecified_stops)
+        unspec_idx = 0
+        for idx, stop in enumerate(stops):
+            if stop.days is None:
+                auto_alloc[idx] = max(1, base + (1 if unspec_idx < extra else 0)) if remaining_days > 0 else 0
+                unspec_idx += 1
+
+    day_cities: list[str] = []
+    for idx, stop in enumerate(stops):
+        count = stop.days if stop.days is not None else auto_alloc.get(idx, 0)
+        day_cities.extend([stop.city] * count)
+
+    while len(day_cities) < day_count:
+        day_cities.append(stops[-1].city)
+
+    return day_cities[:day_count]
+
+
 def _assemble_itinerary_from_draft(
     request: TripRequest,
     rag_contexts: list[str],
-    llm_draft: PlannerDraft | None,
+    llm_draft: PlannerDraft | AgentPlannerDraft | None,
     day_count: int,
     extra_source_notes: list[str] | None = None,
 ) -> Itinerary:
-    """Assemble a complete Itinerary with Hybrid Budget & Logistics accounting."""
+    """Assemble a complete single-city or multi-city Itinerary with Hybrid Budget & Logistics accounting."""
     travelers = max(request.travelers, 1)
     rooms = max(math.ceil(travelers / 2), 1)
+    stop_cities = [s.city for s in request.destinations] or [request.destination]
+    fallback_day_cities = _expand_fallback_day_cities(request, day_count)
     fallback_spot_names = _build_demo_spot_names(request.destination, rag_contexts, day_count)
+
+    # Build inter-city legs first so fallback budget allocation accounts for flights/trains/cars/vessels
+    intercity_legs = _build_intercity_legs(request, llm_draft, day_count, travelers)
+    intercity_sum = round(sum(leg.estimated_cost for leg in intercity_legs), 2)
 
     pace_val = (request.pace or "").strip().lower()
     if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
         pace_multiplier = 0.85
-    elif pace_val in ("compact", "tight", "fast", "fast-paced"):
+    elif pace_val in ("compact", "tight", "fast"):
         pace_multiplier = 0.96
     else:
         pace_multiplier = 0.90
@@ -304,18 +412,32 @@ def _assemble_itinerary_from_draft(
         if llm_draft is not None:
             llm_day = next((item for item in llm_draft.days if item.day_index == day_number), None)
 
-        spot_name = llm_day.spot_name if llm_day is not None else fallback_spot_names[index]
+        day_city = (getattr(llm_day, "city", None) or "").strip() or fallback_day_cities[index]
+
+        spot_name = (
+            llm_day.spot_name
+            if llm_day is not None
+            else (
+                f"{day_city} recommended attractions {day_number}"
+                if len(stop_cities) > 1
+                else fallback_spot_names[index]
+            )
+        )
         theme = (
             llm_day.theme
             if llm_day is not None
-            else f"{request.destination} Day {day_number} - relaxed tour"
+            else f"{day_city} Day {day_number} - relaxed tour"
         )
         spot_description = (
             llm_day.spot_description
             if llm_day is not None
             else "Arranged based on local guides and travel preferences; suitable for a relaxed half-day visit."
         )
-        meal_name = llm_day.meal_name if llm_day is not None else f"{request.destination} local cuisine suggestion {day_number}"
+        meal_name = (
+            llm_day.meal_name
+            if llm_day is not None
+            else f"{day_city} local cuisine suggestion {day_number}"
+        )
         meal_note = (
             llm_day.meal_notes
             if llm_day is not None
@@ -359,6 +481,7 @@ def _assemble_itinerary_from_draft(
             {
                 "day_index": day_number,
                 "date": current_date,
+                "city": day_city,
                 "theme": theme,
                 "spot_name": spot_name,
                 "spot_description": spot_description,
@@ -380,7 +503,7 @@ def _assemble_itinerary_from_draft(
 
     ticket_sum = round(sum(float(d["ticket_cost"]) for d in raw_days), 2)
     target_total = request.budget * pace_multiplier
-    allocatable_budget = max(target_total - ticket_sum, request.budget * 0.50)
+    allocatable_budget = max(target_total - ticket_sum - intercity_sum, request.budget * 0.35)
 
     hotel_level = request.hotel_level or "Comfort"
     hl = hotel_level.strip().lower()
@@ -398,7 +521,7 @@ def _assemble_itinerary_from_draft(
         if any(p.strip().lower() in ("food", "foodie", "cuisine", "gourmet") for p in request.preferences)
         else 0.22
     )
-    transport_ratio = max(0.12, 1 - hotel_ratio - meal_ratio)
+    transport_ratio = max(0.10, 1 - hotel_ratio - meal_ratio)
     ratio_sum = hotel_ratio + meal_ratio + transport_ratio
 
     fallback_daily_hotels = _prorate_amounts(
@@ -417,8 +540,9 @@ def _assemble_itinerary_from_draft(
     days: list[DayPlan] = []
     used_llm_pricing = False
     for index, raw_day in enumerate(raw_days):
+        day_city = str(raw_day["city"])
         spot_name = str(raw_day["spot_name"])
-        hotel_name = str(raw_day["hotel_name"] or f"{request.destination} {hotel_level} accommodation {index + 1}")
+        hotel_name = str(raw_day["hotel_name"] or f"{day_city} {hotel_level} accommodation {index + 1}")
         transport_mode = str(raw_day["transport_mode"])
 
         meal_cost = (
@@ -445,6 +569,7 @@ def _assemble_itinerary_from_draft(
         day_plan = DayPlan(
             day_index=int(raw_day["day_index"]),
             date=raw_day["date"],
+            city=day_city,
             theme=str(raw_day["theme"]),
             spots=[
                 SpotItem(
@@ -453,7 +578,7 @@ def _assemble_itinerary_from_draft(
                     end_time="12:00",
                     description=str(raw_day["spot_description"]),
                     estimated_cost=float(raw_day["ticket_cost"]),
-                    location=request.destination,
+                    location=day_city,
                 )
             ],
             meals=[
@@ -468,7 +593,7 @@ def _assemble_itinerary_from_draft(
                 name=hotel_name,
                 level=hotel_level,
                 estimated_cost=hotel_cost,
-                location=f"{request.destination} downtown",
+                location=f"{day_city} downtown",
             ),
             transport=[
                 TransportItem(
@@ -496,8 +621,8 @@ def _assemble_itinerary_from_draft(
         list(llm_draft.tips)
         if llm_draft is not None and llm_draft.tips
         else [
-            f"Prepare rain gear or a light jacket based on real-time weather in {request.destination}.",
-            "Older streets, ecological corridors, and stone paths are best explored at a leisurely pace—choose comfortable, non-slip footwear.",
+            f"Prepare rain gear or layered clothing based on real-time weather in {request.destination}.",
+            "Historic districts and walking routes are best explored at a leisurely pace—choose comfortable footwear.",
         ]
     )
     if any(
@@ -506,6 +631,12 @@ def _assemble_itinerary_from_draft(
         for context in rag_contexts
     ):
         tips.append("Local guides mention nearby cycling routes suitable for riding; consider as a backup for day 2 or 3.")
+
+    packing_tips = [
+        tip.strip()
+        for tip in (getattr(llm_draft, "packing_tips", None) or [])
+        if tip and tip.strip()
+    ]
 
     summary = (
         llm_draft.summary
@@ -516,28 +647,31 @@ def _assemble_itinerary_from_draft(
     itinerary = Itinerary(
         trip_id=_build_trip_id(request.destination, request.start_date),
         destination=request.destination,
+        origin=request.origin,
+        destinations=stop_cities,
         summary=summary,
+        intercity_legs=intercity_legs,
         days=days,
         estimated_budget=0.0,
         budget_breakdown=BudgetBreakdown(),
         tips=_clean_user_tips(tips, request.destination),
+        packing_tips=packing_tips,
         source_notes=source_notes,
     )
     itinerary = _maybe_enrich_itinerary_with_map_data(
         itinerary,
-        city=request.destination,
+        city=stop_cities[0] if len(stop_cities) == 1 else None,
     )
 
     if used_llm_pricing and request.budget > 0 and itinerary.estimated_budget > request.budget:
         overrun = round(itinerary.estimated_budget - request.budget, 2)
         itinerary.tips.append(
             f"Budget alert: realistic estimated cost (${itinerary.estimated_budget:.2f}) for {travelers} "
-            f"traveler(s) in {request.destination} is ${overrun:.2f} above your ${request.budget:.2f} target. "
-            "Consider economy lodging, public transit, or free landmarks to stay under budget."
+            f"traveler(s) is ${overrun:.2f} above your ${request.budget:.2f} target. "
+            "Consider economy lodging, public transit, or adjusting inter-city fares to stay under budget."
         )
 
     return itinerary
-
 
 def generate_trip_itinerary(request: TripRequest) -> Itinerary:
     """Workflow endpoint service: single-shot structured draft via trip_planner_agent.py."""
@@ -562,7 +696,7 @@ def generate_agent_trip_itinerary(
     on_event: EventCallback | None = None,
     tracker: AgentRunTracker | None = None,
 ) -> Itinerary:
-    """Agent endpoint service: real tool-calling agent with memory, observability & optional SSE events."""
+    """Agent endpoint service: worldwide 5-tool + Critic agent with Option 2 Guest/Member memory."""
     day_count = max((request.end_date - request.start_date).days + 1, 1)
     owns_tracker = tracker is None
     active_tracker = tracker or AgentRunTracker(
@@ -571,6 +705,9 @@ def generate_agent_trip_itinerary(
         destination=request.destination,
     )
 
+    # Option 2 Memory Resolution:
+    # - Registered member (user_id present) -> semantic recall from SQLite `user_memories`
+    # - Unregistered visitor (user_id is None) -> use browser-provided `guest_memories` (0 DB writes!)
     memory_lines: list[str] = []
     if request.user_id:
         try:
@@ -582,13 +719,27 @@ def generate_agent_trip_itinerary(
                     "progress",
                     {
                         "stage": "memory_recall",
+                        "source": "member_db",
                         "count": len(memory_lines),
-                        "message": f"Recalled {len(memory_lines)} saved preference(s) from long-term memory.",
+                        "message": f"Recalled {len(memory_lines)} saved preference(s) from your account memory.",
                         "elapsed_ms": active_tracker.elapsed_ms(),
                     },
                 )
         except Exception:
             memory_lines = []
+    elif request.guest_memories:
+        memory_lines = list(request.guest_memories)
+        if on_event is not None:
+            on_event(
+                "progress",
+                {
+                    "stage": "memory_recall",
+                    "source": "guest_local",
+                    "count": len(memory_lines),
+                    "message": f"Applied {len(memory_lines)} preference(s) from your browser memory (guest mode).",
+                    "elapsed_ms": active_tracker.elapsed_ms(),
+                },
+            )
 
     llm_draft, agent_notes = run_travel_planner_agent(
         request,
@@ -614,7 +765,7 @@ def generate_agent_trip_itinerary(
             "progress",
             {
                 "stage": "assembling",
-                "message": "Calculating exact group budget and finalizing itinerary...",
+                "message": "Calculating exact group budget (including inter-city legs) and finalizing itinerary...",
                 "elapsed_ms": active_tracker.elapsed_ms(),
             },
         )
@@ -627,6 +778,7 @@ def generate_agent_trip_itinerary(
         extra_source_notes=agent_notes,
     )
 
+    # Only persist memories in SQLite for registered users (never for visitors!)
     if request.user_id:
         try:
             extract_and_save_memories_from_trip(request.user_id, request, itinerary)

@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.trip import Itinerary
+from app.schemas.trip import DestinationStop, IntercityTransportMode, Itinerary
 
 
 class ChatMessageItem(BaseModel):
@@ -16,9 +16,19 @@ class ChatMessageItem(BaseModel):
 
 
 class TripSlots(BaseModel):
-    """Incrementally collected trip requirements across chat turns."""
+    """Incrementally collected single-city or multi-city trip requirements across chat turns."""
 
-    destination: str | None = Field(default=None, description="Target city/destination")
+    origin: str | None = Field(default=None, description="Departure/home city (e.g., Warsaw)")
+    destination: str | None = Field(default=None, description="Primary destination label")
+    destinations: list[DestinationStop] = Field(
+        default_factory=list,
+        description="Ordered list of destination cities with optional per-city days",
+    )
+    return_to_origin: bool = Field(default=True, description="Whether to return to origin at the end")
+    intercity_transport: IntercityTransportMode = Field(
+        default="auto",
+        description="Preferred inter-city mode: auto, flight, train, car, or vessel",
+    )
     start_date: str | None = Field(default=None, description="ISO start date YYYY-MM-DD")
     end_date: str | None = Field(default=None, description="ISO end date YYYY-MM-DD")
     duration_days: int | None = Field(default=None, ge=1, le=30, description="Duration in days if start/end not both set")
@@ -32,15 +42,21 @@ class TripSlots(BaseModel):
 
 
 class AgentChatRequest(BaseModel):
-    """Request payload for POST /trip/agent/chat."""
-    user_id: str | None = Field(
-    default=None,
-    description="Optional user ID to recall & save long-term travel memories across trips",
-)
+    """Request payload for POST /trip/agent/chat and /trip/agent/chat/stream."""
+
     message: str = Field(..., min_length=1, description="User's natural-language travel message")
     session_id: str | None = Field(
         default=None,
         description="Existing chat session ID; omit on the first turn to start a new session",
+    )
+    user_id: str | None = Field(
+        default=None,
+        description="Optional registered user ID to recall & save long-term memories in SQLite",
+    )
+    guest_memories: list[str] = Field(
+        default_factory=list,
+        max_length=15,
+        description="Optional browser localStorage memories for unregistered visitors (never stored in DB)",
     )
     current_itinerary: Itinerary | None = Field(
         default=None,

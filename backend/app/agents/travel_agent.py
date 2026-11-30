@@ -9,11 +9,12 @@ from typing import Any, Callable
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, Field
 
+from app.agents.tools.intercity_tool import plan_intercity_route
 from app.agents.tools.local_guide_tool import search_local_guide
 from app.agents.tools.places_tool import search_places
 from app.agents.tools.weather_tool import fetch_weather_forecast
 from app.agents.tools.wikivoyage_tool import fetch_wikivoyage_guide
-from app.agents.trip_planner_agent import PlannerDraft
+from app.agents.trip_planner_agent import PlannerDayDraft
 from app.core.config import (
     GOOGLE_CLOUD_LOCATION,
     GOOGLE_CLOUD_PROJECT,
@@ -37,9 +38,10 @@ AGENT_TOOLS = [
     search_local_guide,
     fetch_wikivoyage_guide,
     search_places,
+    plan_intercity_route,
 ]
 TOOLS_BY_NAME = {t.name: t for t in AGENT_TOOLS}
-MAX_TOOL_ITERATIONS = 8
+MAX_TOOL_ITERATIONS = 12
 MAX_REVISION_ROUNDS = 1
 
 TOOL_PROGRESS_LABELS = {
@@ -47,7 +49,53 @@ TOOL_PROGRESS_LABELS = {
     "search_local_guide": "Searching curated local travel guides",
     "fetch_wikivoyage_guide": "Fetching live Wikivoyage travel guide",
     "search_places": "Verifying real venues and restaurants",
+    "plan_intercity_route": "Planning inter-city transport & route feasibility",
 }
+
+
+class AgentIntercityLegDraft(BaseModel):
+    """Structured inter-city leg produced by the AI travel agent."""
+
+    from_city: str = Field(..., description="Departure city")
+    to_city: str = Field(..., description="Arrival city")
+    mode: str = Field(default="flight", description="'flight', 'train', 'car', or 'vessel'")
+    departure_day: int = Field(..., ge=1, description="Day index (1..day_count) when this leg occurs")
+    estimated_distance_km: float | None = Field(default=None, ge=0)
+    estimated_duration_hours: float | None = Field(default=None, ge=0)
+    cost_per_person: float = Field(
+        default=0.0,
+        ge=0,
+        description="Realistic one-way fare/cost in USD per person (for rental car, divide total vehicle cost per person)",
+    )
+    notes: str = Field(
+        default="",
+        description="Practical leg details (e.g., airport hubs WAW->MIA, direct/connecting flight, train station, scenic drive note)",
+    )
+
+
+class AgentDayDraft(PlannerDayDraft):
+    """Extended daily draft adding the active city for multi-city trips."""
+
+    city: str | None = Field(
+        default=None,
+        description="City where this day takes place (required for multi-city itineraries)",
+    )
+
+
+class AgentPlannerDraft(BaseModel):
+    """Full structured output from the worldwide multi-city AI travel agent."""
+
+    summary: str = Field(..., description="Short overview of the entire trip (including route & highlights)")
+    tips: list[str] = Field(default_factory=list, description="Practical travel tips")
+    packing_tips: list[str] = Field(
+        default_factory=list,
+        description="Multi-climate packing, timezone/jet-lag, and travel readiness tips tailored to the stops",
+    )
+    intercity_legs: list[AgentIntercityLegDraft] = Field(
+        default_factory=list,
+        description="All door-to-door inter-city travel legs (origin->stop1, stop1->stop2, ..., last_stop->origin)",
+    )
+    days: list[AgentDayDraft] = Field(default_factory=list)
 
 
 class ItineraryCritique(BaseModel):
@@ -57,33 +105,33 @@ class ItineraryCritique(BaseModel):
         ...,
         ge=1,
         le=5,
-        description="1-5: Alignment of daily attractions and transport modes with the real weather forecast.",
+        description="1-5: Alignment of daily attractions and transport modes with each city's real weather forecast.",
     )
     budget_score: int = Field(
         ...,
         ge=1,
         le=5,
-        description="1-5: Realism of USD unit costs and alignment of computed group total with target budget.",
+        description="1-5: Realism of USD unit costs + inter-city fares and alignment of computed group total with target budget.",
     )
     notes_score: int = Field(
         ...,
         ge=1,
         le=5,
-        description="1-5: Adherence to user preferences, dietary preferences, pace, and special_notes inside daily plans.",
+        description="1-5: Adherence to route stops, per-city day counts (if specified), transport preference, dietary/memory needs, and special_notes.",
     )
     grounding_score: int = Field(
         ...,
         ge=1,
         le=5,
-        description="1-5: Grounding of venues, restaurants, and neighborhoods in real retrieved guides/places.",
+        description="1-5: Grounding of venues, restaurants, and inter-city logistics in retrieved guides, places, and route checks.",
     )
     passed: bool = Field(
         ...,
-        description="True only if all scores are >= 4 and there are no major weather, budget, or constraint violations.",
+        description="True only if all scores are >= 4 and there are no major weather, feasibility, budget, or constraint violations.",
     )
     issues: list[str] = Field(
         default_factory=list,
-        description="Concrete, day-specific issues found (empty list if passed).",
+        description="Concrete, day- or leg-specific issues found (empty list if passed).",
     )
     revision_feedback: str = Field(
         default="",
@@ -200,7 +248,6 @@ def _invoke_structured(
                     if isinstance(parsed, schema_cls)
                     else schema_cls.model_validate(parsed)
                 )
-            # If include_raw returned raw text but parsing failed, try manual JSON extraction
             raw_msg = bundle.get("raw")
             if raw_msg is not None:
                 json_text = _extract_json_object(_extract_raw_text(raw_msg))
@@ -251,16 +298,39 @@ def _execute_tool_call(tool_name: str, tool_args: dict) -> tuple[str, bool]:
         return json.dumps({"error": f"Tool '{tool_name}' failed: {exc}"}), False
 
 
-def _compute_draft_group_cost(draft: PlannerDraft, travelers: int) -> dict[str, float]:
-    """Deterministically compute exact group costs from PlannerDraft unit prices for the Critic."""
+def _describe_route_plan(request: TripRequest) -> tuple[str, list[tuple[str, str]]]:
+    """Build a human-readable route description and expected ordered inter-city legs."""
+    stops = [stop.city for stop in request.destinations]
+    legs: list[tuple[str, str]] = []
+
+    if request.origin:
+        chain = [request.origin, *stops]
+        if request.return_to_origin:
+            chain.append(request.origin)
+        for i in range(len(chain) - 1):
+            if chain[i].strip().lower() != chain[i + 1].strip().lower():
+                legs.append((chain[i], chain[i + 1]))
+        route_str = " → ".join(chain)
+    else:
+        for i in range(len(stops) - 1):
+            if stops[i].strip().lower() != stops[i + 1].strip().lower():
+                legs.append((stops[i], stops[i + 1]))
+        route_str = " → ".join(stops)
+
+    return route_str, legs
+
+
+def _compute_draft_group_cost(draft: AgentPlannerDraft, travelers: int) -> dict[str, float]:
+    """Deterministically compute exact group costs including inter-city legs for the Critic."""
     safe_travelers = max(travelers, 1)
     rooms = max(math.ceil(safe_travelers / 2), 1)
 
     tickets = round(sum((d.ticket_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
     meals = round(sum((d.meal_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
     hotels = round(sum((d.hotel_cost_per_night or 0.0) * rooms for d in draft.days), 2)
-    transport = round(sum((d.transport_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
-    total = round(tickets + meals + hotels + transport, 2)
+    local_transport = round(sum((d.transport_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
+    intercity_transport = round(sum((leg.cost_per_person or 0.0) * safe_travelers for leg in draft.intercity_legs), 2)
+    total = round(tickets + meals + hotels + local_transport + intercity_transport, 2)
 
     return {
         "travelers": float(safe_travelers),
@@ -268,7 +338,9 @@ def _compute_draft_group_cost(draft: PlannerDraft, travelers: int) -> dict[str, 
         "tickets": tickets,
         "meals": meals,
         "hotels": hotels,
-        "transport": transport,
+        "local_transport": local_transport,
+        "intercity_transport": intercity_transport,
+        "total_transport": round(local_transport + intercity_transport, 2),
         "total": total,
     }
 
@@ -276,32 +348,43 @@ def _compute_draft_group_cost(draft: PlannerDraft, travelers: int) -> dict[str, 
 def _critique_planner_draft(
     llm,
     request: TripRequest,
-    draft: PlannerDraft,
+    draft: AgentPlannerDraft,
     tool_observations: dict[str, list[str]],
     tracker: AgentRunTracker | None = None,
 ) -> ItineraryCritique | None:
-    """Siloed Critic / Verifier step (Book Ch. 6 & 9)."""
+    """Siloed Critic / Verifier step (Book Ch. 6 & 9) for worldwide single- and multi-city plans."""
     cost_summary = _compute_draft_group_cost(draft, request.travelers)
+    route_str, expected_legs = _describe_route_plan(request)
     weather_context = "\n".join(tool_observations.get("weather", [])) or "No weather tool data captured."
-    places_context = "\n".join(tool_observations.get("places", [])[:3]) or "No place verification data captured."
+    places_context = "\n".join(tool_observations.get("places", [])[:4]) or "No place verification data captured."
+    routes_context = "\n".join(tool_observations.get("routes", [])) or "No inter-city route tool data captured."
+
+    stops_spec = [
+        f"{s.city} ({s.days} days requested)" if s.days else f"{s.city} (AI-allocated days)"
+        for s in request.destinations
+    ]
 
     critic_system = (
-        "You are a strict, impartial Travel Itinerary Verifier and Quality Critic.\n"
-        "Evaluate the proposed travel draft against the user's constraints, real weather forecast, "
-        "exact computed group budget, and retrieved place data using a 1-5 rubric:\n"
+        "You are a strict, impartial Worldwide Travel Itinerary Verifier and Quality Critic.\n"
+        "Evaluate the proposed travel draft against the user's route, inter-city feasibility, real weather forecasts, "
+        "exact computed group budget (including flights/trains/cars/vessels), and retrieved place data using a 1-5 rubric:\n"
         "  1 = Poor / major violation, 2 = Bad, 3 = Mediocre / partial miss, 4 = Good, 5 = Excellent.\n"
         "Set `passed = True` ONLY if all 4 scores are >= 4 and there are no major violations:\n"
-        "- Weather violation: scheduling an outdoor-only park/walk/bike tour on a heavy rain, storm, or snow day.\n"
+        "- Route & Transport violation: missing a requested destination, ignoring exact per-city days when specified, "
+        "missing required origin/return legs, or proposing an impossible mode (e.g., driving across an ocean).\n"
+        "- Weather violation: scheduling an outdoor-only beach/park/walk on a heavy rain, storm, or snow day.\n"
         "- Budget violation: computed group total exceeds target budget by more than 15% when budget > 0 "
-        "(unless target budget is genuinely impossible for the city/days/travelers, in which case note it clearly).\n"
-        "- Notes/constraint violation: ignoring explicit special_notes (e.g., sunset, sleep in, photography), "
-        "dietary_preferences, or requested pace.\n"
+        "(unless target budget is genuinely impossible for international airfare + nights/travelers, in which case note it clearly).\n"
+        "- Notes/constraint violation: ignoring explicit special_notes, dietary_preferences, or user memories.\n"
         "- Grounding violation: vague placeholder names like 'Local Restaurant 1' or fake venues."
     )
 
     critic_human = f"""
 USER REQUEST:
-- Destination: {request.destination}
+- Route: {route_str}
+- Destination Stops: {', '.join(stops_spec)}
+- Expected Inter-City Legs: {expected_legs}
+- Preferred Inter-City Transport: {request.intercity_transport}
 - Dates: {request.start_date.isoformat()} to {request.end_date.isoformat()}
 - Travelers: {request.travelers}
 - Target Budget (USD): {request.budget}
@@ -314,7 +397,10 @@ USER REQUEST:
 EXACT PYTHON-COMPUTED GROUP COST OF DRAFT (USD):
 {json.dumps(cost_summary, indent=2)}
 
-WEATHER FORECAST RETRIEVED BY TOOLS:
+INTER-CITY ROUTE FEASIBILITY DATA:
+{routes_context[:2500]}
+
+WEATHER FORECASTS RETRIEVED BY TOOLS:
 {weather_context[:2500]}
 
 VERIFIED PLACES RETRIEVED BY TOOLS:
@@ -323,7 +409,7 @@ VERIFIED PLACES RETRIEVED BY TOOLS:
 PROPOSED ITINERARY DRAFT:
 {json.dumps(draft.model_dump(mode="json"), ensure_ascii=False, indent=2)}
 
-Evaluate strictly against all 4 rubric criteria and provide concrete day-by-day revision_feedback if `passed` is False.
+Evaluate strictly against all 4 rubric criteria and provide concrete day/leg revision_feedback if `passed` is False.
 """
 
     critic_messages: list[BaseMessage] = [
@@ -345,18 +431,25 @@ def run_travel_planner_agent(
     on_event: EventCallback | None = None,
     tracker: AgentRunTracker | None = None,
     user_memories: list[str] | None = None,
-) -> tuple[PlannerDraft | None, list[str]]:
+) -> tuple[AgentPlannerDraft | None, list[str]]:
     """
-    Run the real tool-calling travel planning agent with live SSE event emission
-    and per-step token/latency observability.
+    Run the worldwide, door-to-door, tool-calling travel planning agent with:
+      - Tool 1: fetch_weather_forecast (real-time weather per stop)
+      - Tool 2: search_local_guide (curated local Markdown RAG, hybrid semantic search)
+      - Tool 3: fetch_wikivoyage_guide (live global Wikivoyage travel guide, cached)
+      - Tool 4: search_places (global venue verification via Google Places / Nominatim)
+      - Tool 5: plan_intercity_route (global flights/trains/cars/vessels feasibility & distances)
+      - Siloed Critic / Verifier + 1-pass revision loop.
     """
     agent_notes: list[str] = []
+    route_str, expected_legs = _describe_route_plan(request)
+
     _emit(
         on_event,
         "progress",
         {
             "stage": "agent_start",
-            "message": f"Starting AI travel planner for {request.destination} ({day_count} days)...",
+            "message": f"Starting AI travel planner for {route_str} ({day_count} days)...",
         },
         tracker=tracker,
     )
@@ -377,34 +470,59 @@ def run_travel_planner_agent(
         )
         return None, agent_notes
 
-    system_prompt = (
-        "You are an autonomous, tool-using European travel planning agent.\n"
-        "You have 4 tools: `fetch_weather_forecast`, `search_local_guide`, `fetch_wikivoyage_guide`, and `search_places`.\n\n"
-        "AGENT PROCESS:\n"
-        "1. ALWAYS call `fetch_weather_forecast(city)` to inspect real weather for the destination.\n"
-        "2. ALWAYS call `search_local_guide(city, topic)` first to check for curated local guides.\n"
-        "3. If `search_local_guide` returns `found: false`—OR if you need richer restaurant, hotel, "
-        "neighborhood, or indoor attraction ideas—call `fetch_wikivoyage_guide(city, focus)` to pull "
-        "a live travel guide.\n"
-        "4. Use `search_places(query, city)` (1 to 3 targeted calls) to verify real top attractions, "
-        "restaurants, or hotels so you avoid invented names and keep daily logistics geographically sensible.\n"
-        "5. Match each day's main attraction and transport_mode to the real weather on that date:\n"
-        "   - Rainy, snowy, stormy, or freezing days: prioritize indoor museums, galleries, historic halls, "
-        "covered markets, or cozy cafés, with sheltered transit (tram, metro, bus, or taxi).\n"
-        "   - Clear, mild, or sunny days: prioritize outdoor walks, old town squares, viewpoints, parks, or sunset spots.\n"
-        "   - If trip dates fall outside the 7-day forecast window, adapt using seasonal climate for those dates.\n"
-        "6. Provide realistic USD unit prices for the destination city (0 for free squares/parks/viewpoints), "
-        "real hotel recommendations matching hotel_level, and integrate Additional Notes directly into daily plans."
+    stops_lines = [
+        f"  - {s.city}: {s.days} day(s) explicitly requested"
+        if s.days is not None
+        else f"  - {s.city}: days not specified (allocate smartly)"
+        for s in request.destinations
+    ]
+    legs_text = (
+        "\n".join(f"  - Leg {i + 1}: {a} -> {b}" for i, (a, b) in enumerate(expected_legs))
+        if expected_legs
+        else "  - None (single destination without departure city)"
     )
     memory_block = (
-    "\n".join(f"- {m}" for m in user_memories)
-    if user_memories
-    else "None"
-)
+        "\n".join(f"- {m}" for m in user_memories)
+        if user_memories
+        else "None"
+    )
+
+    system_prompt = (
+        "You are an autonomous, worldwide, door-to-door AI travel planning agent.\n"
+        "You plan single-city, 2-city round-trip (e.g., Warsaw -> Miami -> Warsaw), and multi-city "
+        "global itineraries (e.g., Warsaw -> Miami -> Los Angeles -> Warsaw) across all continents.\n"
+        "You have 5 tools:\n"
+        "  1. `plan_intercity_route(from_city, to_city, preferred_mode)` — real distance, duration, feasibility, and USD fare for flight/train/car/vessel.\n"
+        "  2. `fetch_weather_forecast(city)` — real 7-day weather forecast worldwide.\n"
+        "  3. `search_local_guide(city, topic)` — curated local guides (hybrid semantic RAG).\n"
+        "  4. `fetch_wikivoyage_guide(city, focus)` — live community travel guide for ANY city worldwide.\n"
+        "  5. `search_places(query, city)` — verify real venues, museums, beaches, restaurants, and hotels.\n\n"
+        "AGENT PROCESS:\n"
+        "1. If there are inter-city legs (origin -> stop1, stop1 -> stop2, ..., return to origin), ALWAYS call "
+        "`plan_intercity_route` for each leg using the user's preferred mode (defaulting to 'flight' for long-haul/overseas, "
+        "or 'train'/'car'/'vessel' when requested and feasible). Respect feasibility warnings (never drive across oceans!).\n"
+        "2. ALWAYS call `fetch_weather_forecast(city)` for EACH destination city (and origin if multi-climate packing helps).\n"
+        "3. For each destination city, check `search_local_guide(city, topic)` first; if `found: false` or more depth is needed, "
+        "call `fetch_wikivoyage_guide(city, focus)`.\n"
+        "4. Call `search_places(query, city)` to verify real venues/restaurants in each destination city.\n"
+        "5. Day Allocation & Pacing:\n"
+        "   - If the user specified exact days per city, follow them strictly.\n"
+        "   - If not specified, split total days proportionally based on city size and transit time.\n"
+        "   - On long-haul arrival or inter-city transfer days, schedule lighter activities (account for jet lag & airport/station transfer).\n"
+        "   - Match indoor vs. outdoor attractions and local transport to each city's real weather forecast.\n"
+        "6. Provide realistic city-specific USD unit prices (0 for free parks/beaches/squares) and concise multi-climate `packing_tips`."
+    )
 
     human_prompt = f"""
-Plan a {day_count}-day trip with the following requirements:
-- Destination: {request.destination}
+Plan a complete {day_count}-day trip with the following requirements:
+- Full Route: {route_str}
+- Departure Origin: {request.origin or 'Not specified (start directly at destination)'}
+- Return to Origin: {request.return_to_origin if request.origin else False}
+- Preferred Inter-City Transport: {request.intercity_transport}
+- Destination Stops:
+{chr(10).join(stops_lines)}
+- Required Inter-City Legs to Check & Include:
+{legs_text}
 - Start Date: {request.start_date.isoformat()}
 - End Date: {request.end_date.isoformat()}
 - Travelers: {request.travelers}
@@ -414,9 +532,11 @@ Plan a {day_count}-day trip with the following requirements:
 - Dietary Preferences: {', '.join(request.dietary_preferences) if request.dietary_preferences else 'None'}
 - Hotel Level: {request.hotel_level or 'Comfortable'}
 - Additional Notes: {request.special_notes or 'None'}
-Remembered User Preferences (Long-Term Memory — respect dietary & style habits unless explicitly overridden above):
+
+Remembered User Preferences (respect dietary & style habits unless overridden above):
 {memory_block}
-Use your tools to gather real weather, city guide information, and verified venues first, then outline your weather-adapted, grounded itinerary.
+
+First use your tools to check inter-city routes, weather for each destination, city travel guides, and key venues, then outline your door-to-door plan.
 """
 
     messages: list[BaseMessage] = [
@@ -427,6 +547,7 @@ Use your tools to gather real weather, city guide information, and verified venu
         "weather": [],
         "guides": [],
         "places": [],
+        "routes": [],
     }
 
     backend_mode = (
@@ -434,7 +555,7 @@ Use your tools to gather real weather, city guide information, and verified venu
         if LLM_USE_VERTEXAI and GOOGLE_CLOUD_PROJECT
         else f"api_key(base_url={LLM_BASE_URL or '<DEFAULT>'})"
     )
-    print(f"[travel_agent] Starting tool-calling agent (model={LLM_MODEL}, mode={backend_mode})")
+    print(f"[travel_agent] Starting worldwide multi-city agent (route={route_str}, model={LLM_MODEL}, mode={backend_mode})")
 
     try:
         llm_with_tools = llm.bind_tools(AGENT_TOOLS)
@@ -457,6 +578,12 @@ Use your tools to gather real weather, city guide information, and verified venu
                 tool_id = str(call.get("id") or f"call_{step}_{idx}_{tool_name}")
 
                 friendly_label = TOOL_PROGRESS_LABELS.get(tool_name, f"Running {tool_name}")
+                detail_hint = ""
+                if tool_name == "plan_intercity_route":
+                    detail_hint = f" ({tool_args.get('from_city', '')} → {tool_args.get('to_city', '')})"
+                elif tool_args.get("city"):
+                    detail_hint = f" ({tool_args.get('city')})"
+
                 _emit(
                     on_event,
                     "progress",
@@ -464,7 +591,7 @@ Use your tools to gather real weather, city guide information, and verified venu
                         "stage": "tool_start",
                         "tool": tool_name,
                         "args": tool_args,
-                        "message": f"{friendly_label}...",
+                        "message": f"{friendly_label}{detail_hint}...",
                     },
                     tracker=tracker,
                 )
@@ -486,7 +613,7 @@ Use your tools to gather real weather, city guide information, and verified venu
                         "tool": tool_name,
                         "duration_ms": tool_ms,
                         "ok": ok,
-                        "message": f"{friendly_label} completed ({tool_ms} ms).",
+                        "message": f"{friendly_label}{detail_hint} completed ({tool_ms} ms).",
                     },
                     tracker=tracker,
                 )
@@ -497,6 +624,8 @@ Use your tools to gather real weather, city guide information, and verified venu
                     tool_observations["guides"].append(tool_output)
                 elif tool_name == "search_places":
                     tool_observations["places"].append(tool_output)
+                elif tool_name == "plan_intercity_route":
+                    tool_observations["routes"].append(tool_output)
 
                 messages.append(ToolMessage(content=tool_output, tool_call_id=tool_id))
     except Exception as exc:
@@ -504,36 +633,34 @@ Use your tools to gather real weather, city guide information, and verified venu
         agent_notes.append(f"[Agent] Tool-calling failed ({type(exc).__name__}); fell back to deterministic planner.")
         return None, agent_notes
 
-    # Step 2: Generate structured PlannerDraft
+    # Step 2: Generate structured AgentPlannerDraft
     _emit(
         on_event,
         "progress",
         {
             "stage": "drafting",
-            "message": f"Drafting structured {day_count}-day itinerary for {request.destination}...",
+            "message": f"Drafting structured {day_count}-day itinerary for {route_str}...",
         },
         tracker=tracker,
     )
     finalization_instruction = HumanMessage(
         content=(
-            f"Now finalize the complete {day_count}-day itinerary as structured output.\n"
+            f"Now finalize the complete {day_count}-day itinerary as structured `AgentPlannerDraft` output.\n"
             f"Rules:\n"
-            f"1. day_index must be sequentially numbered from 1 to {day_count}.\n"
-            f"2. Reflect the weather forecast findings in daily attractions, transport_mode, and daily_note "
-            f"(explicitly aligning indoor/outdoor choices with expected weather).\n"
-            f"3. Ground attractions, restaurants, dishes, and hotels in the local guide, Wikivoyage, "
-            f"and `search_places` results retrieved.\n"
-            f"4. Provide realistic USD unit prices (ticket_cost_per_person, meal_cost_per_person, "
-            f"hotel_cost_per_night, transport_cost_per_person) keeping {request.travelers} traveler(s) "
-            f"aligned with the ${request.budget:.0f} budget when feasible.\n"
-            f"5. Reflect Additional Notes ({request.special_notes or 'None'}) directly inside the daily plans."
+            f"1. `days` must have day_index sequentially numbered from 1 to {day_count}, with `city` set on EVERY day.\n"
+            f"2. Populate `intercity_legs` for every door-to-door leg ({expected_legs}) using the realistic distances, "
+            f"durations, feasible modes, and USD per-person costs from `plan_intercity_route`.\n"
+            f"3. Align daily attractions and local `transport_mode` with each city's weather forecast and transit/jet-lag days.\n"
+            f"4. Ground attractions, restaurants, dishes, and hotels in the guides and `search_places` results.\n"
+            f"5. Provide realistic USD unit prices (ticket_cost_per_person, meal_cost_per_person, hotel_cost_per_night, "
+            f"transport_cost_per_person) and 3-5 concise `packing_tips` tailored to all cities' climates & timezones."
         )
     )
     final_messages = [*messages, finalization_instruction]
 
-    draft: PlannerDraft | None = _invoke_structured(
+    draft: AgentPlannerDraft | None = _invoke_structured(
         llm,
-        PlannerDraft,
+        AgentPlannerDraft,
         final_messages,
         step_name="draft_itinerary",
         tracker=tracker,
@@ -544,14 +671,14 @@ Use your tools to gather real weather, city guide information, and verified venu
         agent_notes.append("[Agent] Output day count mismatch; fell back to deterministic planner.")
         return None, agent_notes
 
-    # Step 3: Siloed Critic / Verifier & Targeted Feedback Revision (Book Ch. 6 & 9)
+    # Step 3: Siloed Critic / Verifier & 1-Pass Feedback Revision (Book Ch. 6 & 9)
     for revision_round in range(MAX_REVISION_ROUNDS):
         _emit(
             on_event,
             "progress",
             {
                 "stage": "critic_start",
-                "message": "Quality Critic reviewing weather fit, budget, preferences, and grounding...",
+                "message": "Quality Critic reviewing route feasibility, weather fit, budget, and preferences...",
             },
             tracker=tracker,
         )
@@ -625,13 +752,13 @@ Use your tools to gather real weather, city guide information, and verified venu
                 f"Verifier Issues:\n"
                 + "\n".join(f"- {issue}" for issue in critique.issues)
                 + f"\n\nRevision Instructions:\n{critique.revision_feedback}\n\n"
-                f"Output the revised, improved {day_count}-day PlannerDraft addressing every issue above "
-                f"while preserving day_index 1..{day_count} and realistic USD unit pricing."
+                f"Output the revised, improved {day_count}-day AgentPlannerDraft addressing every issue above "
+                f"while preserving day_index 1..{day_count}, per-day `city`, `intercity_legs`, and realistic USD unit pricing."
             )
         )
         revised_draft = _invoke_structured(
             llm,
-            PlannerDraft,
+            AgentPlannerDraft,
             [*final_messages, revision_prompt],
             step_name=f"revise_itinerary_round_{revision_round + 1}",
             tracker=tracker,
@@ -645,5 +772,5 @@ Use your tools to gather real weather, city guide information, and verified venu
             agent_notes.append("[Agent Revision] Revision failed validation; kept initial draft.")
             break
 
-    agent_notes.insert(0, "[Agent] Generated by tool-calling AI agent (weather + guide + places + critic).")
+    agent_notes.insert(0, f"[Agent] Generated worldwide door-to-door itinerary ({route_str}) via 5-tool + critic agent.")
     return draft, agent_notes

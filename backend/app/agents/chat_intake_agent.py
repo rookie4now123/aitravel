@@ -10,13 +10,24 @@ from pydantic import BaseModel, Field
 
 from app.agents.travel_agent import _build_chat_llm, _invoke_structured
 from app.schemas.chat import ChatMessageItem, TripSlots
-from app.schemas.trip import Itinerary
+from app.schemas.trip import Itinerary, DestinationStop, IntercityTransportMode
 from app.services.observability_service import AgentRunTracker
 
 
 class ChatTurnAnalysis(BaseModel):
     """Structured NLU output for a single user chat message."""
-
+    origin: str | None = Field(
+        default=None,
+        description="Departure/home city if mentioned (e.g., 'from Warsaw' -> 'Warsaw'), else null",
+    )
+    destinations: list[DestinationStop] = Field(
+        default_factory=list,
+        description=(
+            "Ordered destination stops mentioned in this message, with optional per-city days "
+            "(e.g., 'Miami and Los Angeles' -> [{city:'Miami'}, {city:'Los Angeles'}]; "
+            "'4 days Miami, 5 days LA' -> [{city:'Miami', days:4}, {city:'Los Angeles', days:5}])"
+        ),
+    )
     intent: Literal["plan_trip", "new_trip", "edit_itinerary", "question"] = Field(
         default="plan_trip",
         description=(
@@ -234,7 +245,8 @@ def analyze_chat_turn(
         "   - If user wants to tweak a day/spot/meal/pace -> intent='edit_itinerary', set `edit_scope` (e.g. 'day_2') and `edit_instruction`.\n"
         "   - If user wants a completely different city or brand new trip -> intent='new_trip'.\n"
         "   - If user asks a question about the current itinerary -> intent='question' and write a helpful `direct_reply`.\n"
-        "   - If NO itinerary exists yet -> intent='plan_trip'."
+        "   - If NO itinerary exists yet -> intent='plan_trip'.\n"
+        "   - Support worldwide single-city, 2-city round-trip (e.g. 'from Warsaw to Miami and back'), and multi-city routes (e.g. 'from Warsaw to Miami and LA'). Extract `origin`, ordered `destinations` (with optional `days` per city if stated), `return_to_origin`, and `intercity_transport` ('flight', 'train', 'car', or 'vessel').\n"
     )
 
     human_prompt = f"""

@@ -427,23 +427,24 @@ def enrich_itinerary_with_map_data(itinerary: Itinerary, city: str | None = None
 
     with _build_client() as client:
         for day in itinerary.days:
+            day_city = day.city or city or itinerary.destination
             for spot in day.spots:
                 try:
-                    if _enrich_spot(spot, city=city or itinerary.destination, client=client):
+                    if _enrich_spot(spot, city=day_city, client=client):
                         enriched_count += 1
                 except Exception:
                     continue
 
             if day.hotel is not None:
                 try:
-                    if _enrich_hotel(day.hotel, city=city or itinerary.destination, client=client):
+                    if _enrich_hotel(day.hotel, city=day_city, client=client):
                         enriched_count += 1
                 except Exception:
                     pass
 
             for transport in day.transport:
                 try:
-                    if _enrich_transport(transport, city=city or itinerary.destination, client=client):
+                    if _enrich_transport(transport, city=day_city, client=client):
                         enriched_count += 1
                 except Exception:
                     continue

@@ -1,43 +1,115 @@
 from __future__ import annotations
 
 from datetime import date as DateType, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 
 MAX_TRIP_DAYS = 30
+IntercityTransportMode = Literal["auto", "flight", "train", "car", "vessel"]
+
+
+class DestinationStop(BaseModel):
+    """A destination stop in a single-city or multi-city trip."""
+
+    city: str = Field(..., min_length=1, description="Destination city name, e.g., Miami or Los Angeles")
+    days: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_TRIP_DAYS,
+        description="Optional exact number of days to spend in this city; omit to let the AI allocate days",
+    )
 
 
 class TripRequest(BaseModel):
-    """Generate a new trip based on the user's input."""
-    user_id: str | None = Field(
-    default=None,
-    description="Optional user ID to recall & save long-term travel memories",
-)
-    destination: str = Field(..., min_length=1, description="Destination, e.g., Krakow")
+    """Generate a single-city or door-to-door multi-city trip itinerary."""
+
+    destination: str = Field(
+        default="",
+        description="Primary destination (or auto-filled summary when `destinations` list is provided)",
+    )
+    origin: str | None = Field(
+        default=None,
+        description="Optional departure/home city for door-to-door planning, e.g., Warsaw",
+    )
+    destinations: list[DestinationStop] = Field(
+        default_factory=list,
+        description="Ordered list of destination stops (e.g., Miami, Los Angeles) with optional per-city days",
+    )
+    return_to_origin: bool = Field(
+        default=True,
+        description="When `origin` is set, whether to include the return leg back to `origin`",
+    )
+    intercity_transport: IntercityTransportMode = Field(
+        default="auto",
+        description="Preferred inter-city transport mode: 'auto' (defaults to flight for long-haul), 'flight', 'train', 'car', or 'vessel'",
+    )
     start_date: DateType = Field(..., description="Start date of the trip")
     end_date: DateType = Field(..., description="End date of the trip")
     travelers: int = Field(..., ge=1, description="Number of travelers")
-    budget: float = Field(..., ge=0, description="Total budget")
+    budget: float = Field(..., ge=0, description="Total budget in USD")
     preferences: list[str] = Field(default_factory=list, description="Travel preference tags")
-    pace: str | None = Field(default=None, description="Pace of the trip, e.g., relaxed, moderate, fast")
+    pace: str | None = Field(default=None, description="Pace of the trip, e.g., relaxed, moderate, compact")
     dietary_preferences: list[str] = Field(
         default_factory=list,
         description="Dietary preferences or restrictions",
     )
     hotel_level: str | None = Field(default=None, description="Hotel level preference")
     special_notes: str | None = Field(default=None, description="Special notes or requirements")
+    user_id: str | None = Field(
+        default=None,
+        description="Optional authenticated user ID to recall & save long-term memories in SQLite",
+    )
+    guest_memories: list[str] = Field(
+        default_factory=list,
+        max_length=15,
+        description="Optional browser-localStyle preferences for unregistered visitors (never stored in DB)",
+    )
 
     @model_validator(mode="after")
     def validate_trip_inputs(self) -> "TripRequest":
-        self.destination = self.destination.strip()
+        if self.origin is not None:
+            self.origin = self.origin.strip() or None
+
+        cleaned_stops: list[DestinationStop] = []
+        for stop in self.destinations:
+            city_clean = stop.city.strip()
+            if city_clean:
+                cleaned_stops.append(DestinationStop(city=city_clean, days=stop.days))
+        self.destinations = cleaned_stops
+
+        self.destination = (self.destination or "").strip()
+        if not self.destinations and self.destination:
+            # Support comma/arrow-separated destination strings as a convenient shorthand
+            if "→" in self.destination:
+                parts = [p.strip() for p in self.destination.split("→") if p.strip()]
+            elif "->" in self.destination:
+                parts = [p.strip() for p in self.destination.split("->") if p.strip()]
+            else:
+                parts = [self.destination]
+            self.destinations = [DestinationStop(city=p) for p in parts]
+
+        if not self.destinations:
+            raise ValueError("Provide at least one destination (via `destination` or `destinations`).")
+
         if not self.destination:
-            raise ValueError("destination must not be blank.")
+            self.destination = " → ".join(stop.city for stop in self.destinations)
+
         if self.end_date < self.start_date:
             raise ValueError("end_date must be on or after start_date.")
+
         day_count = (self.end_date - self.start_date).days + 1
         if day_count > MAX_TRIP_DAYS:
             raise ValueError(f"Trip duration cannot exceed {MAX_TRIP_DAYS} days.")
+
+        specified_days_sum = sum(stop.days for stop in self.destinations if stop.days is not None)
+        if specified_days_sum > day_count:
+            raise ValueError(
+                f"Sum of requested per-city days ({specified_days_sum}) exceeds total trip duration ({day_count} days)."
+            )
+
+        self.guest_memories = [m.strip()[:300] for m in self.guest_memories if m and m.strip()][:15]
         return self
 
 
@@ -100,9 +172,9 @@ class HotelItem(BaseModel):
 
 
 class TransportItem(BaseModel):
-    """Single transport arrangement."""
+    """Single local transport arrangement."""
 
-    mode: str = Field(..., description="Transport mode, e.g., walking, taxi, bus")
+    mode: str = Field(..., description="Transport mode, e.g., walking, tram, taxi, bus")
     from_place: str | None = Field(default=None, description="Departure place")
     to_place: str | None = Field(default=None, description="Destination")
     estimated_cost: float = Field(default=0.0, ge=0, description="Estimated cost")
@@ -111,10 +183,28 @@ class TransportItem(BaseModel):
     estimated_minutes: int | None = Field(default=None, ge=0, description="Expected duration, in minutes")
 
 
+class TravelLeg(BaseModel):
+    """Door-to-door inter-city travel leg (flight, train, car, or vessel)."""
+
+    from_city: str = Field(..., description="Departure city")
+    to_city: str = Field(..., description="Arrival city")
+    mode: str = Field(default="flight", description="flight, train, car, or vessel")
+    departure_day: int | None = Field(default=None, ge=1, description="Day index when this leg takes place")
+    estimated_distance_km: float | None = Field(default=None, ge=0, description="Estimated distance in km")
+    estimated_duration_hours: float | None = Field(default=None, ge=0, description="Estimated travel duration in hours")
+    estimated_cost: float = Field(default=0.0, ge=0, description="Total estimated group cost in USD")
+    from_latitude: float | None = Field(default=None, description="Origin city latitude for map arc")
+    from_longitude: float | None = Field(default=None, description="Origin city longitude for map arc")
+    to_latitude: float | None = Field(default=None, description="Destination city latitude for map arc")
+    to_longitude: float | None = Field(default=None, description="Destination city longitude for map arc")
+    booking_url: str | None = Field(default=None, description="Free deep link to check live flights/routes")
+    notes: str | None = Field(default=None, description="Route notes (airports, hubs, jet lag, scenic stops)")
+
+
 class BudgetBreakdown(BaseModel):
     """Budget breakdown."""
 
-    transport: float = Field(default=0.0, ge=0, description="Transport budget")
+    transport: float = Field(default=0.0, ge=0, description="Local + inter-city transport budget")
     hotel: float = Field(default=0.0, ge=0, description="Accommodation budget")
     meals: float = Field(default=0.0, ge=0, description="Meals budget")
     tickets: float = Field(default=0.0, ge=0, description="Tickets budget")
@@ -127,27 +217,38 @@ class DayPlan(BaseModel):
 
     day_index: int = Field(..., ge=1, description="Day index")
     date: DateType | None = Field(default=None, description="Current Date")
+    city: str | None = Field(default=None, description="City for this day in multi-city itineraries")
     theme: str | None = Field(default=None, description="Current Topic")
     spots: list[SpotItem] = Field(default_factory=list, description="Spots")
     meals: list[MealItem] = Field(default_factory=list, description="Meals")
     hotel: HotelItem | None = Field(default=None, description="Hotel")
-    transport: list[TransportItem] = Field(default_factory=list, description="Transport")
+    transport: list[TransportItem] = Field(default_factory=list, description="Local Transport")
     notes: list[str] = Field(default_factory=list, description="Notes")
 
 
 class Itinerary(BaseModel):
-    """Completed Itinerary."""
+    """Completed Itinerary (supports single-city and door-to-door multi-city trips)."""
 
     trip_id: str = Field(..., description="Unique tag")
-    destination: str = Field(..., description="Destination")
+    destination: str = Field(..., description="Primary destination or route label (e.g., Miami → Los Angeles)")
+    origin: str | None = Field(default=None, description="Departure/home city when door-to-door planning is used")
+    destinations: list[str] = Field(default_factory=list, description="Ordered list of destination cities")
     summary: str = Field(..., description="Trip overview")
+    intercity_legs: list[TravelLeg] = Field(
+        default_factory=list,
+        description="Door-to-door inter-city legs (flights, trains, cars, vessels) with coordinates for map rendering",
+    )
     days: list[DayPlan] = Field(default_factory=list, description="Daily itineraries")
     estimated_budget: float = Field(default=0.0, ge=0, description="Total budget")
     budget_breakdown: BudgetBreakdown = Field(..., description="Budget breakdown")
     tips: list[str] = Field(default_factory=list, description="Travel tips")
+    packing_tips: list[str] = Field(
+        default_factory=list,
+        description="Multi-climate packing & travel readiness tips",
+    )
     source_notes: list[str] = Field(
         default_factory=list,
-        description="RAG or explanations",
+        description="RAG, tool calls, critic scores, or explanations",
     )
 
 
@@ -155,7 +256,6 @@ class TripDetailResponse(BaseModel):
     """Search returned response when querying saved itinerary by trip_id."""
 
     trip_id: str = Field(..., description="Itinerary ID")
-    user_id: str | None = Field(default=None, description="Owner user ID")
     itinerary: Itinerary = Field(..., description="Completed Itinerary")
     created_at: datetime | None = Field(default=None, description="Creation Time")
     updated_at: datetime | None = Field(default=None, description="Update Time")
@@ -165,7 +265,6 @@ class TripSummaryItem(BaseModel):
     """Summary information of the saved itinerary."""
 
     trip_id: str = Field(..., description="Itinerary ID")
-    user_id: str | None = Field(default=None, description="Owner user ID")
     destination: str = Field(..., description="Destination")
     summary: str = Field(..., description="Trip overview")
     created_at: datetime | None = Field(default=None, description="Creation Time")
