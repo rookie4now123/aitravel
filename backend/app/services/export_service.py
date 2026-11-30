@@ -120,6 +120,12 @@ def itinerary_to_markdown(trip_detail: TripDetailResponse) -> str:
                 f"- Hotel: {day.hotel.name} ({day.hotel.level or 'Level not specified'})"
             )
 
+        for tr in day.transport:
+            route_parts = [p for p in (tr.from_place, tr.to_place) if p]
+            route_desc = f" ({' -> '.join(route_parts)})" if route_parts else ""
+            duration_desc = f", {tr.duration}" if tr.duration else ""
+            lines.append(f"- Transport: {tr.mode}{route_desc}{duration_desc}")
+
         for note in day.notes:
             lines.append(f"- Note: {note}")
 
@@ -224,18 +230,34 @@ def _is_safe_public_http_url(url: str) -> bool:
 
 
 def _load_pdf_image(image_url: str, max_width: float, max_height: float):
-    """Safely download a spot image and convert it into a ReportLab Image object, or return None."""
+    """Safely download a spot image (validating redirects against SSRF) and convert to ReportLab Image."""
+    from urllib.parse import urljoin
     from reportlab.platypus import Image
 
     if not image_url or not _is_safe_public_http_url(image_url):
         return None
 
+    current_url = image_url.strip()
     try:
         with httpx.Client(timeout=4.0, follow_redirects=False) as client:
-            response = client.get(
-                image_url,
-                headers={"User-Agent": "TripPlannerDemo/1.0"},
-            )
+            response = None
+            for _ in range(4):
+                response = client.get(
+                    current_url,
+                    headers={"User-Agent": "TripPlannerDemo/1.0"},
+                )
+                if response.status_code in (301, 302, 303, 307, 308):
+                    next_loc = response.headers.get("location")
+                    if not next_loc:
+                        return None
+                    next_url = urljoin(current_url, next_loc)
+                    if not _is_safe_public_http_url(next_url):
+                        return None
+                    current_url = next_url
+                    continue
+                break
+            if response is None:
+                return None
             response.raise_for_status()
             content_type = response.headers.get("content-type", "").lower()
             if not content_type.startswith("image/"):
@@ -425,6 +447,17 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
                 Paragraph(
                     f"Accommodation: {_safe_text(day.hotel.name)} ({_safe_text(day.hotel.level or 'Not specified')})",
                     body_style,
+                )
+            )
+
+        for tr in day.transport:
+            route_parts = [p for p in (tr.from_place, tr.to_place) if p]
+            route_desc = f" ({' -> '.join(route_parts)})" if route_parts else ""
+            duration_desc = f", {tr.duration}" if tr.duration else ""
+            story.append(
+                Paragraph(
+                    f"Transport: {_safe_text(tr.mode)}{_safe_text(route_desc)}{_safe_text(duration_desc)}",
+                    note_style,
                 )
             )
 

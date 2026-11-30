@@ -90,8 +90,8 @@ def _extract_address_component(components: list[dict[str, Any]], *target_types: 
     return None
 
 
-def _build_photo_url(photos: Any) -> str | None:
-    """Build a Google Places Photo URL if a photo_reference is present."""
+def _build_photo_url(photos: Any, client: httpx.Client | None = None) -> str | None:
+    """Resolve a public Google Places photo CDN URL without exposing GOOGLE_MAPS_API_KEY."""
     if not isinstance(photos, list) or not photos:
         return None
     first_photo = photos[0]
@@ -100,8 +100,27 @@ def _build_photo_url(photos: Any) -> str | None:
     photo_ref = first_photo.get("photo_reference")
     if not photo_ref or not GOOGLE_MAPS_API_KEY:
         return None
+
     base_url = GOOGLE_MAPS_BASE_URL.rstrip("/")
-    return f"{base_url}/place/photo?maxwidth=800&photo_reference={photo_ref}&key={GOOGLE_MAPS_API_KEY}"
+    photo_endpoint = f"{base_url}/place/photo"
+    params = {
+        "maxwidth": 800,
+        "photo_reference": photo_ref,
+        "key": GOOGLE_MAPS_API_KEY,
+    }
+
+    try:
+        if client is not None:
+            resp = client.get(photo_endpoint, params=params, follow_redirects=False)
+        else:
+            with _build_client() as local_client:
+                resp = local_client.get(photo_endpoint, params=params, follow_redirects=False)
+        location = resp.headers.get("location")
+        if location and location.startswith(("http://", "https://")) and "key=" not in location:
+            return location
+    except Exception as exc:
+        logger.debug("Failed to resolve public Google Places photo redirect: %s", exc)
+    return None
 
 
 def geocode_address(
@@ -199,7 +218,7 @@ def search_places(
                 "adname": None,
                 "type": ", ".join(types) if isinstance(types, list) else None,
                 "poi_id": poi.get("place_id"),
-                "image_url": _build_photo_url(poi.get("photos")),
+                "image_url": _build_photo_url(poi.get("photos"), client=client),
                 "latitude": _parse_float(location.get("lat")),
                 "longitude": _parse_float(location.get("lng")),
                 "rating": _parse_float(poi.get("rating")),

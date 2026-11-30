@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.agents.travel_agent import _build_chat_llm, _invoke_structured
 from app.schemas.chat import ChatMessageItem, TripSlots
 from app.schemas.trip import Itinerary
+from app.services.observability_service import AgentRunTracker
 
 
 class ChatTurnAnalysis(BaseModel):
@@ -126,9 +127,36 @@ def _fallback_parse_chat_turn(
         )
 
     destination = None
-    dest_match = re.search(r"\b(?:to|in|visit)\s+([A-Z][a-zA-Z\u00C0-\u024F-]+(?:\s+[A-Z][a-zA-Z\u00C0-\u024F-]+)?)", msg)
+    dest_match = re.search(
+        r"\b(?:visit(?:ing)?|travel\s+to|go(?:ing)?\s+to|trip\s+to|in|to(?!\s+(?:visit|go|travel|see|explore|book|plan)\b))\s+([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*(?:\s+[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*){0,2})",
+        msg,
+        flags=re.IGNORECASE,
+    )
     if dest_match:
-        destination = dest_match.group(1).strip()
+        stop_words = {
+            "from", "starting", "start", "on", "for", "with", "budget",
+            "by", "at", "this", "next", "tomorrow", "today", "between",
+        }
+        candidate_words: list[str] = []
+        for word in dest_match.group(1).split():
+            if word.lower() in stop_words:
+                break
+            candidate_words.append(word)
+        if candidate_words:
+            raw_dest = " ".join(candidate_words)
+            destination = raw_dest.title() if raw_dest.islower() else raw_dest
+
+    pace = None
+    for candidate_pace in ("relaxed", "moderate", "compact"):
+        if re.search(rf"\b{candidate_pace}\b", msg_l):
+            pace = candidate_pace
+            break
+
+    hotel_level = None
+    for label in ("Luxury", "Premium", "Comfort", "Economy"):
+        if re.search(rf"\b{label.lower()}\b", msg_l):
+            hotel_level = label
+            break
 
     return ChatTurnAnalysis(
         intent="plan_trip",
@@ -138,6 +166,8 @@ def _fallback_parse_chat_turn(
         duration_days=duration_days,
         travelers=travelers,
         budget=budget,
+        pace=pace,
+        hotel_level=hotel_level,
         user_declined_optional_preferences=declined,
     )
 
@@ -148,6 +178,7 @@ def analyze_chat_turn(
     history: list[ChatMessageItem],
     current_itinerary: Itinerary | None,
     asked_optional_preferences: bool,
+    tracker: AgentRunTracker | None = None,
 ) -> ChatTurnAnalysis:
     """Use Gemini structured output to extract trip requirements, dates, and user intent."""
     llm = _build_chat_llm()
@@ -228,7 +259,13 @@ Extract structured ChatTurnAnalysis now.
         SystemMessage(content=system_prompt),
         HumanMessage(content=human_prompt),
     ]
-    result = _invoke_structured(llm, ChatTurnAnalysis, messages)
+    result = _invoke_structured(
+        llm,
+        ChatTurnAnalysis,
+        messages,
+        step_name="chat_intake",
+        tracker=tracker,
+    )
     if result is None:
         return _fallback_parse_chat_turn(user_message, has_itinerary=current_itinerary is not None)
     return result

@@ -6,14 +6,14 @@ import re
 import unicodedata
 from uuid import uuid4
 
-from app.agents.travel_agent import run_travel_planner_agent
+from app.agents.travel_agent import EventCallback, run_travel_planner_agent
 from app.agents.trip_planner_agent import (
     PlannerDraft,
     collect_trip_context,
     generate_day_edit_draft,
     generate_planner_draft,
 )
-from app.core.config import ENABLE_GOOGLE_MAPS_ENRICHMENT
+from app.core.config import ENABLE_GOOGLE_MAPS_ENRICHMENT, LLM_MODEL
 from app.schemas.trip import (
     BudgetBreakdown,
     DayPlan,
@@ -26,7 +26,11 @@ from app.schemas.trip import (
     TripRequest,
 )
 from app.services.map_service import enrich_itinerary_with_map_data
-
+from app.services.observability_service import AgentRunTracker, record_run
+from app.services.memory_service import (
+    extract_and_save_memories_from_trip,
+    retrieve_relevant_memories,
+)
 
 TECHNICAL_TIP_PHRASES = (
     "llm",
@@ -174,7 +178,7 @@ def _build_meal_weights(day_count: int, preferences: list[str]) -> list[float]:
 def _build_transport_weights(day_count: int, pace: str | None) -> list[float]:
     """Adjust fallback transport budget slightly based on travel pace and first/last days."""
     pace_val = (pace or "").strip().lower()
-    if pace_val in ("compact", "tight", "fast"):
+    if pace_val in ("compact", "tight", "fast", "fast-paced"):
         pace_bonus = 0.12
     elif pace_val in ("relax", "relaxed", "leisure", "leisurely"):
         pace_bonus = -0.04
@@ -287,7 +291,7 @@ def _assemble_itinerary_from_draft(
     pace_val = (request.pace or "").strip().lower()
     if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
         pace_multiplier = 0.85
-    elif pace_val in ("compact", "tight", "fast"):
+    elif pace_val in ("compact", "tight", "fast", "fast-paced"):
         pace_multiplier = 0.96
     else:
         pace_multiplier = 0.90
@@ -553,24 +557,94 @@ def generate_trip_itinerary(request: TripRequest) -> Itinerary:
     )
 
 
-def generate_agent_trip_itinerary(request: TripRequest) -> Itinerary:
-    """Agent endpoint service: real tool-calling agent via travel_agent.py."""
+def generate_agent_trip_itinerary(
+    request: TripRequest,
+    on_event: EventCallback | None = None,
+    tracker: AgentRunTracker | None = None,
+) -> Itinerary:
+    """Agent endpoint service: real tool-calling agent with memory, observability & optional SSE events."""
     day_count = max((request.end_date - request.start_date).days + 1, 1)
-    rag_contexts = collect_trip_context(
+    owns_tracker = tracker is None
+    active_tracker = tracker or AgentRunTracker(
+        endpoint="agent_generate",
+        model=LLM_MODEL,
         destination=request.destination,
-        preferences=request.preferences,
-        pace=request.pace,
-        special_notes=request.special_notes,
     )
-    llm_draft, agent_notes = run_travel_planner_agent(request, day_count)
-    return _assemble_itinerary_from_draft(
+
+    memory_lines: list[str] = []
+    if request.user_id:
+        try:
+            query_text = f"{request.destination} {' '.join(request.preferences)} {request.special_notes or ''}"
+            recalled = retrieve_relevant_memories(request.user_id, query_text, top_k=6)
+            memory_lines = [f"[{m.category}] {m.content}" for m in recalled]
+            if memory_lines and on_event is not None:
+                on_event(
+                    "progress",
+                    {
+                        "stage": "memory_recall",
+                        "count": len(memory_lines),
+                        "message": f"Recalled {len(memory_lines)} saved preference(s) from long-term memory.",
+                        "elapsed_ms": active_tracker.elapsed_ms(),
+                    },
+                )
+        except Exception:
+            memory_lines = []
+
+    llm_draft, agent_notes = run_travel_planner_agent(
+        request,
+        day_count,
+        on_event=on_event,
+        tracker=active_tracker,
+        user_memories=memory_lines,
+    )
+
+    fallback_rag_contexts = (
+        collect_trip_context(
+            destination=request.destination,
+            preferences=request.preferences,
+            pace=request.pace,
+            special_notes=request.special_notes,
+        )
+        if llm_draft is None
+        else []
+    )
+
+    if on_event is not None:
+        on_event(
+            "progress",
+            {
+                "stage": "assembling",
+                "message": "Calculating exact group budget and finalizing itinerary...",
+                "elapsed_ms": active_tracker.elapsed_ms(),
+            },
+        )
+
+    itinerary = _assemble_itinerary_from_draft(
         request=request,
-        rag_contexts=rag_contexts,
+        rag_contexts=fallback_rag_contexts,
         llm_draft=llm_draft,
         day_count=day_count,
         extra_source_notes=agent_notes,
     )
 
+    if request.user_id:
+        try:
+            extract_and_save_memories_from_trip(request.user_id, request, itinerary)
+        except Exception:
+            pass
+
+    if owns_tracker:
+        metrics = active_tracker.finalize()
+        record_run(metrics)
+        itinerary.source_notes.append(
+            f"[Agent Metrics] run={metrics.run_id}, duration={metrics.total_duration_ms}ms, "
+            f"llm_calls={metrics.llm_call_count}, tools={metrics.tool_call_count}, "
+            f"tokens={metrics.total_tokens}, est_cost=${metrics.estimated_cost_usd:.5f}"
+        )
+        if on_event is not None:
+            on_event("metrics", metrics.model_dump(mode="json"))
+
+    return itinerary
 
 def _clear_spot_geo_fields(spot: SpotItem) -> None:
     """Clear stale location/image metadata when a spot is replaced."""
@@ -581,40 +655,55 @@ def _clear_spot_geo_fields(spot: SpotItem) -> None:
     spot.poi_id = None
 
 
-def edit_trip_itinerary(request: TripEditRequest) -> Itinerary:
+def edit_trip_itinerary(
+    request: TripEditRequest,
+    tracker: AgentRunTracker | None = None,
+) -> Itinerary:
     """Prefer using an LLM to edit a single day's plan; fall back to rule-based edits if unsuccessful."""
     updated_itinerary = request.current_itinerary.model_copy(deep=True)
     if request.trip_id:
         updated_itinerary.trip_id = request.trip_id
 
     target_day = updated_itinerary.days[0] if updated_itinerary.days else None
-    if request.edit_scope and request.edit_scope.startswith("day_"):
+    if request.edit_scope and request.edit_scope.strip():
+        scope = request.edit_scope.strip().lower()
+        if not scope.startswith("day_"):
+            raise ValueError(f"Unsupported edit_scope '{request.edit_scope}'. Expected format 'day_<number>'.")
         try:
-            target_day_index = int(request.edit_scope.split("_")[1])
-            matched_day = next(
-                (day for day in updated_itinerary.days if day.day_index == target_day_index),
-                None,
-            )
-            if matched_day is not None:
-                target_day = matched_day
-        except (IndexError, ValueError):
-            pass
+            target_day_index = int(scope.split("_", 1)[1])
+        except ValueError as exc:
+            raise ValueError(f"Invalid edit_scope '{request.edit_scope}'. Expected format 'day_<number>'.") from exc
+
+        matched_day = next(
+            (day for day in updated_itinerary.days if day.day_index == target_day_index),
+            None,
+        )
+        if matched_day is None:
+            raise ValueError(f"Target day '{request.edit_scope}' was not found in the itinerary.")
+        target_day = matched_day
 
     if target_day is not None:
-        day_edit_draft = generate_day_edit_draft(request, target_day)
+        day_edit_draft = (
+            generate_day_edit_draft(request, target_day, tracker=tracker)
+            if tracker is not None
+            else generate_day_edit_draft(request, target_day)
+        )
         if day_edit_draft is not None:
             target_day.theme = day_edit_draft.theme
             if target_day.spots:
+                previous_spot_name = target_day.spots[0].name
+                previous_spot_cost = target_day.spots[0].estimated_cost
                 target_day.spots[0].name = day_edit_draft.spot_name
                 target_day.spots[0].description = day_edit_draft.spot_description
-                target_day.spots[0].estimated_cost = (
-                    round(day_edit_draft.spot_estimated_cost, 2)
-                    if getattr(day_edit_draft, "spot_estimated_cost", None) is not None
-                    else _estimate_ticket_cost_per_person(
+                if getattr(day_edit_draft, "spot_estimated_cost", None) is not None:
+                    target_day.spots[0].estimated_cost = round(day_edit_draft.spot_estimated_cost, 2)
+                elif day_edit_draft.spot_name == previous_spot_name:
+                    target_day.spots[0].estimated_cost = previous_spot_cost
+                else:
+                    target_day.spots[0].estimated_cost = _estimate_ticket_cost_per_person(
                         day_edit_draft.spot_name,
                         day_edit_draft.spot_description,
                     )
-                )
                 _clear_spot_geo_fields(target_day.spots[0])
             if target_day.meals:
                 target_day.meals[0].name = day_edit_draft.meal_name
@@ -643,9 +732,21 @@ def edit_trip_itinerary(request: TripEditRequest) -> Itinerary:
                 target_day.theme = f"{target_day.theme} (adjusted to be more relaxed)"
                 target_day.notes.append("Pace adjusted to be more relaxed per user request.")
 
-            if any(
-                k in inst_l
-                for k in ("no arrangement", "no arrangements", "no plan", "free activity", "free time", "fewer fixed")
+            if (
+                any(
+                    k in inst_l
+                    for k in (
+                        "no arrangement",
+                        "no arrangements",
+                        "no attraction",
+                        "no attractions",
+                        "no plan",
+                        "free activity",
+                        "free time",
+                        "fewer fixed",
+                    )
+                )
+                or (("don't schedule" in inst_l or "do not schedule" in inst_l) and "attraction" in inst_l)
             ) and target_day.spots:
                 target_day.spots[0].name = "Free activity / Flexible schedule"
                 target_day.spots[0].description = "Per user request, reduced fixed attractions and preserved more free time."

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import TypeVar
+import time
+from typing import TYPE_CHECKING, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -17,6 +18,9 @@ from app.core.config import (
     LLM_USE_VERTEXAI,
 )
 from app.schemas.trip import DayPlan, TripEditRequest, TripRequest
+
+if TYPE_CHECKING:
+    from app.services.observability_service import AgentRunTracker
 
 
 logger = logging.getLogger(__name__)
@@ -219,6 +223,8 @@ def _generate_structured(
     user_prompt: str,
     response_model: type[T],
     normalizer=None,
+    step_name: str = "structured_call",
+    tracker: AgentRunTracker | None = None,
 ) -> T | None:
     """Invoke Gemini via google-genai with native Pydantic response_schema and retries."""
     client = _build_genai_client()
@@ -236,6 +242,7 @@ def _generate_structured(
 
     attempts = max(LLM_MAX_RETRIES, 0) + 1
     for attempt in range(1, attempts + 1):
+        t0 = time.monotonic()
         try:
             logger.info(
                 "Invoking Gemini model=%s (vertexai=%s, project=%s, location=%s, attempt=%d/%d)",
@@ -251,6 +258,9 @@ def _generate_structured(
                 contents=user_prompt,
                 config=config,
             )
+            duration_ms = int(round((time.monotonic() - t0) * 1000))
+            if tracker is not None:
+                tracker.record_llm_call(step_name, duration_ms, response)
 
             parsed = getattr(response, "parsed", None)
             if isinstance(parsed, response_model):
@@ -354,6 +364,7 @@ Requirements:
 def generate_day_edit_draft(
     request: TripEditRequest,
     target_day: DayPlan,
+    tracker: AgentRunTracker | None = None,
 ) -> DayEditDraft | None:
     """Use Vertex AI / Gemini structured output to generate a single-day edit draft."""
     current_day_payload = {
@@ -398,4 +409,6 @@ Requirements:
         user_prompt=human_prompt,
         response_model=DayEditDraft,
         normalizer=_normalize_day_edit_payload,
+        step_name="day_edit",
+        tracker=tracker,
     )

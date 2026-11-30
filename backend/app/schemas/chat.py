@@ -33,7 +33,10 @@ class TripSlots(BaseModel):
 
 class AgentChatRequest(BaseModel):
     """Request payload for POST /trip/agent/chat."""
-
+    user_id: str | None = Field(
+    default=None,
+    description="Optional user ID to recall & save long-term travel memories across trips",
+)
     message: str = Field(..., min_length=1, description="User's natural-language travel message")
     session_id: str | None = Field(
         default=None,

@@ -15,6 +15,7 @@ class TripRecord(Base):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     # Itinerary tag for business
     trip_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True, default=None)
     destination: Mapped[str] = mapped_column(String(100))
     summary: Mapped[str] = mapped_column(Text)
     # Complete itinerary as JSON string

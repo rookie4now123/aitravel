@@ -10,7 +10,10 @@ MAX_TRIP_DAYS = 30
 
 class TripRequest(BaseModel):
     """Generate a new trip based on the user's input."""
-
+    user_id: str | None = Field(
+    default=None,
+    description="Optional user ID to recall & save long-term travel memories",
+)
     destination: str = Field(..., min_length=1, description="Destination, e.g., Krakow")
     start_date: DateType = Field(..., description="Start date of the trip")
     end_date: DateType = Field(..., description="End date of the trip")
@@ -152,6 +155,7 @@ class TripDetailResponse(BaseModel):
     """Search returned response when querying saved itinerary by trip_id."""
 
     trip_id: str = Field(..., description="Itinerary ID")
+    user_id: str | None = Field(default=None, description="Owner user ID")
     itinerary: Itinerary = Field(..., description="Completed Itinerary")
     created_at: datetime | None = Field(default=None, description="Creation Time")
     updated_at: datetime | None = Field(default=None, description="Update Time")
@@ -161,6 +165,7 @@ class TripSummaryItem(BaseModel):
     """Summary information of the saved itinerary."""
 
     trip_id: str = Field(..., description="Itinerary ID")
+    user_id: str | None = Field(default=None, description="Owner user ID")
     destination: str = Field(..., description="Destination")
     summary: str = Field(..., description="Trip overview")
     created_at: datetime | None = Field(default=None, description="Creation Time")

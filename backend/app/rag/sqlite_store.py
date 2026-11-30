@@ -1,13 +1,18 @@
 from __future__ import annotations
-import unicodedata
-import re
-import sqlite3
+
 from contextlib import closing
 from hashlib import md5
+import json
+import logging
+import re
+import sqlite3
+import unicodedata
 
-from app.core.config import BACKEND_DIR, RAG_SQLITE_DB_PATH
+from app.core.config import BACKEND_DIR, EMBEDDING_MODEL, RAG_SQLITE_DB_PATH
+from app.rag.embeddings import cosine_similarity, embed_documents_batch, embed_query_text
 
 
+logger = logging.getLogger(__name__)
 DATA_DIR = BACKEND_DIR / "data"
 
 
@@ -135,15 +140,51 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS guide_chunk_embeddings (
+            chunk_id TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            vector_json TEXT NOT NULL
+        )
+        """
+    )
     connection.commit()
 
 
 def ingest_guide_chunks_to_sqlite() -> int:
-    """Write the local guide chunks into SQLite FTS index."""
+    """
+    Write local guide chunks into SQLite FTS index and incrementally compute/cache
+    semantic embeddings only for new or changed chunks.
+    """
     chunks = load_guide_chunks()
 
     with closing(_connect()) as connection:
         _ensure_schema(connection)
+
+        # Find already-cached embeddings for the active EMBEDDING_MODEL
+        existing_rows = connection.execute(
+            "SELECT chunk_id FROM guide_chunk_embeddings WHERE model = ?",
+            (EMBEDDING_MODEL,),
+        ).fetchall()
+        cached_ids = {str(row["chunk_id"]) for row in existing_rows}
+
+        chunks_to_embed = [c for c in chunks if c["id"] not in cached_ids]
+        new_embeddings: list[tuple[str, str]] = []
+        if chunks_to_embed:
+            texts = [_build_document_text(c) for c in chunks_to_embed]
+            vectors = embed_documents_batch(texts)
+            for chunk, vec in zip(chunks_to_embed, vectors):
+                if vec is not None:
+                    new_embeddings.append((chunk["id"], json.dumps(vec)))
+            logger.info(
+                "Embedded %d/%d new RAG chunks using %s.",
+                len(new_embeddings),
+                len(chunks_to_embed),
+                EMBEDDING_MODEL,
+            )
+
+        valid_ids = {c["id"] for c in chunks}
         with connection:
             connection.execute("DELETE FROM guide_chunks")
             connection.execute("DELETE FROM guide_chunks_fts")
@@ -170,6 +211,28 @@ def ingest_guide_chunks_to_sqlite() -> int:
                     """,
                     (chunk["id"], chunk["source"], chunk["title"], chunk["text"]),
                 )
+
+            for chunk_id, vec_json in new_embeddings:
+                connection.execute(
+                    """
+                    INSERT INTO guide_chunk_embeddings (chunk_id, model, vector_json)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(chunk_id) DO UPDATE SET
+                        model = excluded.model,
+                        vector_json = excluded.vector_json
+                    """,
+                    (chunk_id, EMBEDDING_MODEL, vec_json),
+                )
+
+            # Prune stale embeddings from deleted/edited chunks
+            if valid_ids:
+                placeholders = ",".join("?" for _ in valid_ids)
+                connection.execute(
+                    f"DELETE FROM guide_chunk_embeddings WHERE chunk_id NOT IN ({placeholders})",
+                    tuple(valid_ids),
+                )
+            else:
+                connection.execute("DELETE FROM guide_chunk_embeddings")
 
     return len(chunks)
 
@@ -222,20 +285,16 @@ def _search_guide_chunks_by_sqlite(query: str, top_k: int = 3) -> list[dict[str,
 
 
 def search_guide_chunks(query: str, top_k: int = 3) -> list[dict[str, str]]:
-    """
-    Search the most relevant top_k results from local guide chunks.
-
-    Try SQLite FTS first; if the index is not ready, fallback to direct keyword matching.
-    """
+    """Legacy FTS + keyword search used by the workflow pipeline."""
     sqlite_results = _search_guide_chunks_by_sqlite(query=query, top_k=top_k)
     if sqlite_results:
         return sqlite_results
     return _search_guide_chunks_by_keywords(query=query, top_k=top_k)
 
-# Add at bottom of app/rag/sqlite_store.py:
+
 def _fold_text(value: str) -> str:
-    """Fold Unicode diacritics (including Polish ł/Ł) to lowercase ASCII for reliable city matching."""
-    replaced = value.replace("ł", "l").replace("Ł", "L")
+    """Fold Unicode diacritics (including Polish ł/Ł) and apostrophes to lowercase ASCII for reliable city matching."""
+    replaced = value.replace("ł", "l").replace("Ł", "L").replace("'", "").replace("’", "")
     return (
         unicodedata.normalize("NFKD", replaced)
         .encode("ascii", "ignore")
@@ -245,29 +304,55 @@ def _fold_text(value: str) -> str:
     )
 
 
-def _load_all_indexed_chunks() -> list[dict[str, str]]:
-    """Read all chunks from SQLite if indexed, otherwise fall back to loading Markdown files."""
+def _load_all_indexed_chunks_with_vectors() -> list[dict]:
+    """Load all guide chunks along with their cached semantic embedding vectors (if available)."""
     if RAG_SQLITE_DB_PATH.exists():
         try:
             with closing(_connect()) as connection:
                 _ensure_schema(connection)
                 rows = connection.execute(
-                    "SELECT source, title, text FROM guide_chunks"
+                    """
+                    SELECT
+                        c.id,
+                        c.source,
+                        c.title,
+                        c.text,
+                        e.vector_json
+                    FROM guide_chunks AS c
+                    LEFT JOIN guide_chunk_embeddings AS e
+                        ON e.chunk_id = c.id AND e.model = ?
+                    """,
+                    (EMBEDDING_MODEL,),
                 ).fetchall()
                 if rows:
-                    return [
-                        {
-                            "source": str(row["source"]),
-                            "title": str(row["title"]),
-                            "text": str(row["text"]),
-                        }
-                        for row in rows
-                    ]
+                    results: list[dict] = []
+                    for row in rows:
+                        vec = (
+                            json.loads(str(row["vector_json"]))
+                            if row["vector_json"]
+                            else None
+                        )
+                        results.append(
+                            {
+                                "id": str(row["id"]),
+                                "source": str(row["source"]),
+                                "title": str(row["title"]),
+                                "text": str(row["text"]),
+                                "vector": vec,
+                            }
+                        )
+                    return results
         except sqlite3.Error:
             pass
 
     return [
-        {"source": c["source"], "title": c["title"], "text": c["text"]}
+        {
+            "id": c["id"],
+            "source": c["source"],
+            "title": c["title"],
+            "text": c["text"],
+            "vector": None,
+        }
         for c in load_guide_chunks()
     ]
 
@@ -278,15 +363,15 @@ def search_guide_chunks_for_city(
     top_k: int = 5,
 ) -> list[dict[str, str]]:
     """
-    Strictly retrieve local guide chunks that belong to `city` (zero cross-city leakage).
-    Matches city against file source name or section title (diacritic-insensitive),
-    then ranks matching chunks by `topic` relevance.
+    Strictly retrieve local guide chunks that belong to `city` (zero cross-city leakage),
+    ranked via Hybrid Search (70% Semantic Vector Cosine Similarity + 30% Lexical Match)
+    with automatic lexical fallback if embeddings are unavailable.
     """
     folded_city = _fold_text(city)
     if not folded_city:
         return []
 
-    all_chunks = _load_all_indexed_chunks()
+    all_chunks = _load_all_indexed_chunks_with_vectors()
     city_chunks = [
         chunk
         for chunk in all_chunks
@@ -296,28 +381,56 @@ def search_guide_chunks_for_city(
     if not city_chunks:
         return []
 
-    topic_keywords = [_fold_text(kw) for kw in _extract_keywords(topic) if _fold_text(kw)]
-    scored: list[tuple[int, int, dict[str, str]]] = []
+    semantic_query = f"{city} {topic}".strip()
+    has_vectors = any(chunk.get("vector") is not None for chunk in city_chunks)
+    query_vector = embed_query_text(semantic_query) if has_vectors else None
+    use_semantic = query_vector is not None
 
-    for index, chunk in enumerate(city_chunks):
+    topic_keywords = [_fold_text(kw) for kw in _extract_keywords(topic) if _fold_text(kw)]
+    raw_lexical_scores: list[float] = []
+    for chunk in city_chunks:
         title_folded = _fold_text(chunk["title"])
         text_folded = _fold_text(chunk["text"])
-        score = 0
-
-        if title_folded in ("document start", "initial chunk"):
-            score -= 5
-
+        lex = 0.0
         for kw in topic_keywords:
             if kw in title_folded:
-                score += 4
+                lex += 4.0
             if kw in text_folded:
-                score += 1
-
-        # Slight boost for core itinerary/attraction/food sections when topic is broad
+                lex += 1.0
         if any(term in title_folded for term in ("attraction", "spot", "itinerary", "food", "eat", "highlight")):
-            score += 1
+            lex += 1.0
+        raw_lexical_scores.append(lex)
 
-        scored.append((score, -index, chunk))
+    max_lex = max(raw_lexical_scores) if raw_lexical_scores else 1.0
+    if max_lex <= 0:
+        max_lex = 1.0
+
+    scored: list[tuple[float, int, dict[str, str]]] = []
+    for index, (chunk, lex_score) in enumerate(zip(city_chunks, raw_lexical_scores)):
+        title_folded = _fold_text(chunk["title"])
+        lex_norm = lex_score / max_lex
+        noise_penalty = -0.35 if title_folded in ("document start", "initial chunk") else 0.0
+
+        if use_semantic and chunk.get("vector") is not None:
+            sem_score = cosine_similarity(query_vector, chunk["vector"])
+            final_score = (0.70 * sem_score) + (0.30 * lex_norm) + noise_penalty
+            mode = "hybrid_semantic"
+        else:
+            final_score = lex_norm + noise_penalty
+            mode = "lexical"
+
+        scored.append(
+            (
+                final_score,
+                -index,
+                {
+                    "source": chunk["source"],
+                    "title": chunk["title"],
+                    "text": chunk["text"],
+                    "match_mode": mode,
+                },
+            )
+        )
 
     scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [chunk for _, _, chunk in scored[:top_k]]

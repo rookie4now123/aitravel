@@ -23,7 +23,9 @@ from app.services.trip_service import (
     edit_trip_itinerary,
     generate_agent_trip_itinerary,
 )
-
+from app.agents.travel_agent import EventCallback
+from app.core.config import LLM_MODEL
+from app.services.observability_service import AgentRunTracker, record_run
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -169,7 +171,7 @@ def _build_optional_preferences_question(slots: TripSlots) -> str:
     )
 
 
-def _slots_to_trip_request(slots: TripSlots) -> TripRequest:
+def _slots_to_trip_request(slots: TripSlots, user_id: str | None = None) -> TripRequest:
     """Convert validated TripSlots into a TripRequest with sensible defaults for optional fields."""
     assert slots.destination and slots.start_date and slots.end_date
     start_dt = DateType.fromisoformat(slots.start_date)
@@ -192,6 +194,7 @@ def _slots_to_trip_request(slots: TripSlots) -> TripRequest:
         dietary_preferences=list(slots.dietary_preferences),
         hotel_level=slots.hotel_level or "Comfortable",
         special_notes=slots.special_notes,
+        user_id=user_id,
     )
 
 
@@ -221,31 +224,66 @@ def get_agent_chat_session(session_id: str) -> AgentChatResponse | None:
     )
 
 
-def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
-    """Process one turn of conversational travel planning, editing, or Q&A."""
+def handle_agent_chat(
+    request: AgentChatRequest,
+    on_event: EventCallback | None = None,
+) -> AgentChatResponse:
+    """Process one turn of conversational travel planning, editing, or Q&A with observability."""
     session_id = (request.session_id or "").strip() or f"chat_{uuid4().hex[:12]}"
     state = get_chat_session(session_id) or ChatSessionState(session_id=session_id)
 
-    # Allow frontend to attach an already-generated itinerary to a new/existing chat thread.
+    tracker = AgentRunTracker(
+        endpoint="agent_chat",
+        model=LLM_MODEL,
+        destination=state.slots.destination,
+    )
+
+    def _finish(response: AgentChatResponse) -> AgentChatResponse:
+        tracker.destination = state.slots.destination or (
+            response.itinerary.destination if response.itinerary else None
+        )
+        metrics = tracker.finalize()
+        record_run(metrics)
+        if response.itinerary is not None:
+            metric_note = (
+                f"[Agent Metrics] run={metrics.run_id}, duration={metrics.total_duration_ms}ms, "
+                f"llm_calls={metrics.llm_call_count}, tools={metrics.tool_call_count}, "
+                f"tokens={metrics.total_tokens}, est_cost=${metrics.estimated_cost_usd:.5f}"
+            )
+            response.itinerary.source_notes.append(metric_note)
+        if on_event is not None:
+            on_event("metrics", metrics.model_dump(mode="json"))
+        return response
+
     if request.current_itinerary is not None and state.itinerary is None:
         state.itinerary = request.current_itinerary
         if not state.slots.destination:
             state.slots.destination = request.current_itinerary.destination
 
     user_text = request.message.strip()
+    if on_event is not None:
+        on_event(
+            "progress",
+            {
+                "stage": "intake",
+                "message": "Understanding your travel request...",
+                "elapsed_ms": tracker.elapsed_ms(),
+            },
+        )
+
     analysis = analyze_chat_turn(
         user_message=user_text,
         current_slots=state.slots,
         history=state.history,
         current_itinerary=state.itinerary,
         asked_optional_preferences=state.asked_optional_preferences,
+        tracker=tracker,
     )
 
     state.history.append(
         ChatMessageItem(role="user", content=user_text, created_at=_now_iso())
     )
 
-    # Case A: Question about the already-generated itinerary
     if analysis.intent == "question" and state.itinerary is not None:
         reply = (
             analysis.direct_reply
@@ -255,27 +293,38 @@ def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
         save_chat_session(state)
-        return AgentChatResponse(
-            session_id=state.session_id,
-            status="answered",
-            assistant_message=reply,
-            missing_mandatory=[],
-            awaiting_optional_preferences=False,
-            extracted_slots=state.slots,
-            itinerary=state.itinerary,
-            history=state.history,
+        return _finish(
+            AgentChatResponse(
+                session_id=state.session_id,
+                status="answered",
+                assistant_message=reply,
+                missing_mandatory=[],
+                awaiting_optional_preferences=False,
+                extracted_slots=state.slots,
+                itinerary=state.itinerary,
+                history=state.history,
+            )
         )
 
-    # Case B: Edit the already-generated itinerary -> automatic handoff to Day Editor
     if analysis.intent == "edit_itinerary" and state.itinerary is not None:
         edit_instruction = analysis.edit_instruction or user_text
+        if on_event is not None:
+            on_event(
+                "progress",
+                {
+                    "stage": "editing",
+                    "message": f"Updating itinerary ({analysis.edit_scope or 'target day'})...",
+                    "elapsed_ms": tracker.elapsed_ms(),
+                },
+            )
         updated_itinerary = edit_trip_itinerary(
             TripEditRequest(
                 trip_id=state.itinerary.trip_id,
                 current_itinerary=state.itinerary,
                 user_instruction=edit_instruction,
                 edit_scope=analysis.edit_scope,
-            )
+            ),
+            tracker=tracker,
         )
         state.itinerary = updated_itinerary
         scope_text = f" ({analysis.edit_scope.replace('_', ' ').title()})" if analysis.edit_scope else ""
@@ -287,27 +336,26 @@ def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
         save_chat_session(state)
-        return AgentChatResponse(
-            session_id=state.session_id,
-            status="itinerary_updated",
-            assistant_message=reply,
-            missing_mandatory=[],
-            awaiting_optional_preferences=False,
-            extracted_slots=state.slots,
-            itinerary=state.itinerary,
-            history=state.history,
+        return _finish(
+            AgentChatResponse(
+                session_id=state.session_id,
+                status="itinerary_updated",
+                assistant_message=reply,
+                missing_mandatory=[],
+                awaiting_optional_preferences=False,
+                extracted_slots=state.slots,
+                itinerary=state.itinerary,
+                history=state.history,
+            )
         )
 
-    # Case C: Starting a brand-new trip -> reset previous slots & itinerary
     if analysis.intent == "new_trip":
         state.slots = TripSlots()
         state.itinerary = None
         state.asked_optional_preferences = False
 
-    # Merge newly extracted requirements into accumulated slots
     state.slots = _merge_slots(state.slots, analysis)
 
-    # Rule 1: Destination and Dates are mandatory
     missing_mandatory, date_error = _validate_mandatory_slots(state.slots)
     if missing_mandatory:
         reply = _build_missing_mandatory_message(state.slots, missing_mandatory, date_error)
@@ -315,18 +363,19 @@ def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
         save_chat_session(state)
-        return AgentChatResponse(
-            session_id=state.session_id,
-            status="needs_clarification",
-            assistant_message=reply,
-            missing_mandatory=missing_mandatory,
-            awaiting_optional_preferences=False,
-            extracted_slots=state.slots,
-            itinerary=state.itinerary,
-            history=state.history,
+        return _finish(
+            AgentChatResponse(
+                session_id=state.session_id,
+                status="needs_clarification",
+                assistant_message=reply,
+                missing_mandatory=missing_mandatory,
+                awaiting_optional_preferences=False,
+                extracted_slots=state.slots,
+                itinerary=state.itinerary,
+                history=state.history,
+            )
         )
 
-    # Rule 2: If optional preferences (budget or views/food/preferences) are missing, ask ONCE
     has_budget = state.slots.budget is not None
     has_style_prefs = bool(
         state.slots.preferences
@@ -344,40 +393,46 @@ def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
         save_chat_session(state)
-        return AgentChatResponse(
-            session_id=state.session_id,
-            status="needs_clarification",
-            assistant_message=reply,
-            missing_mandatory=[],
-            awaiting_optional_preferences=True,
-            extracted_slots=state.slots,
-            itinerary=state.itinerary,
-            history=state.history,
+        return _finish(
+            AgentChatResponse(
+                session_id=state.session_id,
+                status="needs_clarification",
+                assistant_message=reply,
+                missing_mandatory=[],
+                awaiting_optional_preferences=True,
+                extracted_slots=state.slots,
+                itinerary=state.itinerary,
+                history=state.history,
+            )
         )
 
-    # Rule 3: Mandatory info ready & optional preferences collected/skipped -> run 4-Tool + Critic Agent!
     try:
-        trip_request = _slots_to_trip_request(state.slots)
+        trip_request = _slots_to_trip_request(state.slots, user_id=request.user_id)
     except ValidationError as exc:
         reply = f"Please double-check your trip details: {exc.errors()[0]['msg']}"
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
         save_chat_session(state)
-        return AgentChatResponse(
-            session_id=state.session_id,
-            status="needs_clarification",
-            assistant_message=reply,
-            missing_mandatory=["dates"],
-            awaiting_optional_preferences=False,
-            extracted_slots=state.slots,
-            itinerary=state.itinerary,
-            history=state.history,
+        return _finish(
+            AgentChatResponse(
+                session_id=state.session_id,
+                status="needs_clarification",
+                assistant_message=reply,
+                missing_mandatory=["dates"],
+                awaiting_optional_preferences=False,
+                extracted_slots=state.slots,
+                itinerary=state.itinerary,
+                history=state.history,
+            )
         )
 
-    itinerary = generate_agent_trip_itinerary(trip_request)
+    itinerary = generate_agent_trip_itinerary(
+        trip_request,
+        on_event=on_event,
+        tracker=tracker,
+    )
     state.itinerary = itinerary
-    # Sync resolved defaults back into slots so the UI can display them cleanly
     state.slots.travelers = trip_request.travelers
     state.slots.budget = trip_request.budget
     state.slots.pace = trip_request.pace
@@ -396,13 +451,15 @@ def handle_agent_chat(request: AgentChatRequest) -> AgentChatResponse:
     )
     save_chat_session(state)
 
-    return AgentChatResponse(
-        session_id=state.session_id,
-        status="itinerary_ready",
-        assistant_message=reply,
-        missing_mandatory=[],
-        awaiting_optional_preferences=False,
-        extracted_slots=state.slots,
-        itinerary=itinerary,
-        history=state.history,
+    return _finish(
+        AgentChatResponse(
+            session_id=state.session_id,
+            status="itinerary_ready",
+            assistant_message=reply,
+            missing_mandatory=[],
+            awaiting_optional_preferences=False,
+            extracted_slots=state.slots,
+            itinerary=itinerary,
+            history=state.history,
+        )
     )
