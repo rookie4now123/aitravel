@@ -1,5 +1,18 @@
+export type IntercityTransportMode = "auto" | "flight" | "train" | "car" | "vessel";
+
+export type MemoryCategory = "dietary" | "style" | "preference" | "budget" | "episodic";
+
+export interface DestinationStop {
+  city: string;
+  days?: number | null;
+}
+
 export interface TripRequestPayload {
+  origin?: string | null;
   destination: string;
+  destinations: DestinationStop[];
+  return_to_origin: boolean;
+  intercity_transport: IntercityTransportMode;
   start_date: string;
   end_date: string;
   travelers: number;
@@ -9,6 +22,8 @@ export interface TripRequestPayload {
   dietary_preferences: string[];
   hotel_level?: string | null;
   special_notes?: string | null;
+  user_id?: string | null;
+  guest_memories?: string[];
 }
 
 export interface TripEditPayload {
@@ -60,9 +75,26 @@ export interface TransportItem {
   estimated_minutes?: number | null;
 }
 
+export interface TravelLeg {
+  from_city: string;
+  to_city: string;
+  mode: string;
+  departure_day?: number | null;
+  estimated_distance_km?: number | null;
+  estimated_duration_hours?: number | null;
+  estimated_cost: number;
+  from_latitude?: number | null;
+  from_longitude?: number | null;
+  to_latitude?: number | null;
+  to_longitude?: number | null;
+  booking_url?: string | null;
+  notes?: string | null;
+}
+
 export interface DayPlan {
   day_index: number;
   date?: string | null;
+  city?: string | null;
   theme?: string | null;
   spots: SpotItem[];
   meals: MealItem[];
@@ -83,11 +115,15 @@ export interface BudgetBreakdown {
 export interface Itinerary {
   trip_id: string;
   destination: string;
+  origin?: string | null;
+  destinations: string[];
   summary: string;
+  intercity_legs: TravelLeg[];
   days: DayPlan[];
   estimated_budget: number;
   budget_breakdown: BudgetBreakdown;
   tips: string[];
+  packing_tips: string[];
   source_notes: string[];
 }
 
@@ -98,6 +134,7 @@ export interface TripSaveResponse {
 
 export interface TripSummaryItem {
   trip_id: string;
+  user_id?: string | null;
   destination: string;
   summary: string;
   created_at?: string | null;
@@ -111,6 +148,7 @@ export interface TripListResponse {
 
 export interface TripDetailResponse {
   trip_id: string;
+  user_id?: string | null;
   itinerary: Itinerary;
   created_at?: string | null;
   updated_at?: string | null;
@@ -133,4 +171,125 @@ export interface WeatherForecastResponse {
   adcode?: string | null;
   report_time?: string | null;
   days: WeatherForecastDay[];
+}
+
+export interface ChatMessageItem {
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+}
+
+export interface TripSlots {
+  origin?: string | null;
+  destination?: string | null;
+  destinations: DestinationStop[];
+  return_to_origin: boolean;
+  intercity_transport: IntercityTransportMode;
+  start_date?: string | null;
+  end_date?: string | null;
+  duration_days?: number | null;
+  travelers?: number | null;
+  budget?: number | null;
+  preferences: string[];
+  pace?: string | null;
+  dietary_preferences: string[];
+  hotel_level?: string | null;
+  special_notes?: string | null;
+}
+
+export interface AgentChatRequestPayload {
+  message: string;
+  session_id?: string | null;
+  user_id?: string | null;
+  guest_memories?: string[];
+  current_itinerary?: Itinerary | null;
+}
+
+export type AgentChatStatus =
+  | "needs_clarification"
+  | "itinerary_ready"
+  | "itinerary_updated"
+  | "answered";
+
+export interface AgentChatResponse {
+  session_id: string;
+  status: AgentChatStatus;
+  assistant_message: string;
+  missing_mandatory: string[];
+  awaiting_optional_preferences: boolean;
+  extracted_slots: TripSlots;
+  itinerary?: Itinerary | null;
+  history: ChatMessageItem[];
+}
+
+export interface GuestMemoryItem {
+  id: string;
+  category: MemoryCategory;
+  content: string;
+}
+
+export interface UserMemoryCreatePayload {
+  category: MemoryCategory;
+  content: string;
+}
+
+export interface UserMemoryItem {
+  memory_id: string;
+  user_id: string;
+  category: MemoryCategory;
+  content: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface UserMemoryListResponse {
+  user_id: string;
+  total: number;
+  items: UserMemoryItem[];
+}
+
+export interface ToolCallMetric {
+  tool: string;
+  args: Record<string, unknown>;
+  duration_ms: number;
+  ok: boolean;
+}
+
+export interface AgentRunMetrics {
+  run_id: string;
+  endpoint: string;
+  destination?: string | null;
+  model: string;
+  started_at: string;
+  total_duration_ms: number;
+  llm_call_count: number;
+  tool_call_count: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  critic_passed?: boolean | null;
+  revision_triggered: boolean;
+  tool_calls: ToolCallMetric[];
+}
+
+export interface AgentObservabilitySummary {
+  total_runs_recorded: number;
+  avg_latency_ms: number;
+  total_tokens: number;
+  total_estimated_cost_usd: number;
+  tool_usage_counts: Record<string, number>;
+  recent_runs: AgentRunMetrics[];
+}
+
+export interface SseProgressEvent {
+  stage: string;
+  message: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+  duration_ms?: number;
+  ok?: boolean;
+  passed?: boolean;
+  scores?: Record<string, number>;
+  issues?: string[];
 }
