@@ -28,7 +28,22 @@ EURASIA_AFRICA_COUNTRIES = {
     "tr", "eg", "ma", "za", "ke", "ae", "sa", "qa", "il", "jo", "cn", "kr", "vn",
     "th", "my", "sg", "in", "kz", "ge", "am", "rs", "ba", "me", "al", "mk", "lu",
 }
-ISLAND_COUNTRIES = {"gb", "ie", "is", "jp", "tw", "ph", "id", "au", "nz", "cy", "mt", "bs", "cu", "jm", "lk", "mv"}
+ISLAND_COUNTRIES = {
+    "gb", "ie", "is", "jp", "tw", "ph", "id", "au", "nz", "cy", "mt", "bs", "cu", "jm", "lk", "mv",
+    "pr", "do", "ht", "bb", "tt", "bm", "ky", "aw", "cw", "vi", "ag", "lc", "gd", "kn", "dm", "vc",
+    "mu", "sc", "fj", "pg", "nc", "gu",
+}
+ISLAND_REGIONS_OR_CITIES = {
+    "hawaii", "honolulu", "maui", "oahu", "kauai", "kona", "hilo",
+    "canary islands", "canarias", "tenerife", "gran canaria", "lanzarote", "fuerteventura",
+    "balearic islands", "illes balears", "mallorca", "palma", "ibiza", "menorca",
+    "madeira", "funchal", "azores", "ponta delgada",
+    "corsica", "corse", "ajaccio", "bastia",
+    "sardinia", "sardegna", "cagliari", "olbia",
+    "sicily", "sicilia", "palermo", "catania",
+    "crete", "heraklion", "chania", "rhodes", "santorini", "mykonos", "corfu",
+    "okinawa", "naha", "jeju", "tasmania", "hobart", "puerto rico", "san juan", "galapagos",
+}
 
 
 def _normalize_city(city: str) -> str:
@@ -52,10 +67,12 @@ def geocode_city_global(city: str) -> dict[str, Any] | None:
         try:
             g = google_geocode_address(clean_city, city=clean_city)
             if g and g.get("latitude") is not None and g.get("longitude") is not None:
+                raw_cc = str(g.get("country_code") or "").strip().lower()
                 result = {
                     "city": g.get("city") or clean_city,
+                    "province": g.get("province"),
                     "country": g.get("country"),
-                    "country_code": None,
+                    "country_code": raw_cc or None,
                     "latitude": float(g["latitude"]),
                     "longitude": float(g["longitude"]),
                 }
@@ -77,6 +94,7 @@ def geocode_city_global(city: str) -> dict[str, Any] | None:
                 addr = first.get("address") or {}
                 result = {
                     "city": first.get("name") or clean_city,
+                    "province": addr.get("state") or addr.get("region") or addr.get("island"),
                     "country": addr.get("country"),
                     "country_code": str(addr.get("country_code") or "").lower() or None,
                     "latitude": float(first["lat"]),
@@ -100,8 +118,26 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 1)
 
 
-def _is_transoceanic(c1: str | None, c2: str | None, dist_km: float) -> bool:
+def _is_island_place(geo: dict[str, Any] | None, fallback_name: str) -> bool:
+    candidates = [fallback_name]
+    if geo:
+        candidates.extend([geo.get("city") or "", geo.get("province") or ""])
+    joined = " ".join(candidates).lower()
+    return any(region in joined for region in ISLAND_REGIONS_OR_CITIES)
+
+
+def _is_transoceanic(
+    c1: str | None,
+    c2: str | None,
+    dist_km: float,
+    g_from: dict[str, Any] | None = None,
+    g_to: dict[str, Any] | None = None,
+    from_city: str = "",
+    to_city: str = "",
+) -> bool:
     if dist_km >= 5500:
+        return True
+    if (_is_island_place(g_from, from_city) or _is_island_place(g_to, to_city)) and dist_km > 120:
         return True
     if not c1 or not c2 or c1 == c2:
         return False
@@ -117,10 +153,10 @@ def _is_transoceanic(c1: str | None, c2: str | None, dist_km: float) -> bool:
 def build_intercity_booking_url(from_city: str, to_city: str, mode: str) -> str:
     """Build a free clickable deep link for Google Flights or Google Maps directions."""
     mode_l = (mode or "flight").strip().lower()
-    if mode_l == "flight":
+    if any(k in mode_l for k in ("flight", "fly", "air", "plane")):
         q = quote_plus(f"Flights from {from_city} to {to_city}")
         return f"https://www.google.com/travel/flights?q={q}"
-    if mode_l == "car":
+    if any(k in mode_l for k in ("car", "driv", "auto", "road")):
         return (
             f"https://www.google.com/maps/dir/?api=1"
             f"&origin={quote_plus(from_city)}&destination={quote_plus(to_city)}&travelmode=driving"
@@ -135,6 +171,7 @@ def estimate_intercity_route(
     from_city: str,
     to_city: str,
     preferred_mode: str = "auto",
+    travelers: int = 2,
 ) -> dict[str, Any]:
     """
     Estimate distance, feasibility, duration, and realistic USD fare range between two cities globally.
@@ -157,7 +194,15 @@ def estimate_intercity_route(
 
     c1 = g_from.get("country_code") if g_from else None
     c2 = g_to.get("country_code") if g_to else None
-    transoceanic = _is_transoceanic(c1, c2, air_km)
+    transoceanic = _is_transoceanic(
+        c1,
+        c2,
+        air_km,
+        g_from=g_from,
+        g_to=g_to,
+        from_city=from_city,
+        to_city=to_city,
+    )
     road_km = round(air_km * 1.24, 1)
 
     # Flight metrics (default for long-haul / transoceanic)
@@ -170,7 +215,21 @@ def estimate_intercity_route(
     train_fare_pp = round(max(20.0, air_km * 0.11), 0) if train_feasible else None
 
     # Car / road trip metrics
-    car_feasible = not transoceanic and (c1 not in ISLAND_COUNTRIES and c2 not in ISLAND_COUNTRIES or c1 == c2)
+    same_non_island_country = (
+        c1 is not None
+        and c1 == c2
+        and not _is_island_place(g_from, from_city)
+        and not _is_island_place(g_to, to_city)
+    )
+    both_mainland = (
+        c1 is not None
+        and c2 is not None
+        and c1 not in ISLAND_COUNTRIES
+        and c2 not in ISLAND_COUNTRIES
+        and not _is_island_place(g_from, from_city)
+        and not _is_island_place(g_to, to_city)
+    )
+    car_feasible = not transoceanic and (both_mainland or same_non_island_country)
     car_hours = round(road_km / 85.0, 1) if car_feasible else None
     car_cost_total = round(max(45.0, (road_km * 0.14) + 55.0), 0) if car_feasible else None
 
@@ -222,21 +281,26 @@ def estimate_intercity_route(
             recommended_mode = "vessel"
             warnings.append(vessel_note)
 
+    safe_travelers = max(travelers, 1)
     if recommended_mode == "flight":
         rec_duration = flight_hours
         rec_cost_pp = flight_fare_pp
+        rec_group_cost = round(rec_cost_pp * safe_travelers, 2)
         rec_dist = air_km
     elif recommended_mode == "train":
         rec_duration = train_hours or flight_hours
         rec_cost_pp = train_fare_pp or flight_fare_pp
+        rec_group_cost = round(rec_cost_pp * safe_travelers, 2)
         rec_dist = round(air_km * 1.15, 1)
     elif recommended_mode == "car":
         rec_duration = car_hours or flight_hours
-        rec_cost_pp = round((car_cost_total or 120.0) / 2.0, 0)
+        rec_group_cost = float(car_cost_total or 120.0)
+        rec_cost_pp = round(rec_group_cost / safe_travelers, 2)
         rec_dist = road_km
     else:
         rec_duration = vessel_hours
         rec_cost_pp = round(max(45.0, air_km * 0.16), 0)
+        rec_group_cost = round(rec_cost_pp * safe_travelers, 2)
         rec_dist = round(air_km * 1.15, 1)
 
     return {
@@ -255,6 +319,7 @@ def estimate_intercity_route(
         "estimated_distance_km": rec_dist,
         "estimated_duration_hours": rec_duration,
         "estimated_cost_per_person_usd": rec_cost_pp,
+        "estimated_group_cost_usd": rec_group_cost,
         "booking_url": build_intercity_booking_url(from_city, to_city, recommended_mode),
         "warnings": warnings,
         "mode_comparison": {

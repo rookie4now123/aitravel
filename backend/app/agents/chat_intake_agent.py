@@ -101,6 +101,14 @@ class ChatTurnAnalysis(BaseModel):
         default=None,
         description="For 'question' intent only: a helpful, accurate reply grounded in the current itinerary",
     )
+    return_to_origin: bool | None = Field(
+        default=None,
+        description="Whether the trip ends back at origin (false for one-way, true for round-trip, null if unmentioned)",
+    )
+    intercity_transport: IntercityTransportMode | None = Field(
+        default=None,
+        description="Preferred inter-city transport mode ('auto', 'flight', 'train', 'car', 'vessel') if mentioned, else null",
+    )
 
 
 def _fallback_parse_chat_turn(
@@ -169,8 +177,43 @@ def _fallback_parse_chat_turn(
             hotel_level = label
             break
 
+    origin = None
+    origin_match = re.search(
+        r"\bfrom\s+([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*(?:\s+[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*){0,2})\s+to\b",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    if origin_match:
+        non_city_words = {
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december",
+            "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            "today", "tomorrow", "yesterday", "now", "here", "home",
+        }
+        raw_origin = origin_match.group(1).strip()
+        if raw_origin and raw_origin.lower() not in non_city_words and not any(ch.isdigit() for ch in raw_origin):
+            origin = raw_origin.title() if raw_origin.islower() else raw_origin
+
+    intercity_transport: IntercityTransportMode | None = None
+    if re.search(r"\b(?:ferry|cruise|boat|ship|vessel)\b", msg_l):
+        intercity_transport = "vessel"
+    elif re.search(r"\b(?:train|trains|rail|amtrak|shinkansen)\b", msg_l):
+        intercity_transport = "train"
+    elif re.search(r"\b(?:drive|driving|car|road\s*trip|rental car)\b", msg_l):
+        intercity_transport = "car"
+    elif re.search(r"\b(?:fly|flying|flight|flights|plane|by air)\b", msg_l):
+        intercity_transport = "flight"
+
+    return_to_origin: bool | None = None
+    if re.search(r"\b(?:one[- ]way|no return|not returning)\b", msg_l):
+        return_to_origin = False
+    elif re.search(r"\bround[- ]?trip\b", msg_l):
+        return_to_origin = True
+
     return ChatTurnAnalysis(
         intent="plan_trip",
+        origin=origin,
         destination=destination,
         start_date=start_date,
         end_date=end_date,
@@ -179,6 +222,8 @@ def _fallback_parse_chat_turn(
         budget=budget,
         pace=pace,
         hotel_level=hotel_level,
+        return_to_origin=return_to_origin,
+        intercity_transport=intercity_transport,
         user_declined_optional_preferences=declined,
     )
 

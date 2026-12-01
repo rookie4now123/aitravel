@@ -262,6 +262,7 @@ def _build_intercity_legs(
     llm_draft: PlannerDraft | AgentPlannerDraft | None,
     day_count: int,
     travelers: int,
+    fallback_day_cities: list[str] | None = None,
 ) -> list[TravelLeg]:
     """Assemble door-to-door inter-city legs with exact group costs, coordinates, and booking links."""
     draft_legs = getattr(llm_draft, "intercity_legs", None) or []
@@ -293,17 +294,60 @@ def _build_intercity_legs(
 
     # Deterministic fallback legs if LLM was offline on a multi-city / origin trip
     stops = [s.city for s in request.destinations]
-    chain = ([request.origin, *stops] + ([request.origin] if request.return_to_origin else [])) if request.origin else stops
+    has_origin = bool(request.origin and request.origin.strip())
+    chain = ([request.origin, *stops] + ([request.origin] if request.return_to_origin else [])) if has_origin else stops
     if len(chain) < 2:
         return []
+
+    day_cities = fallback_day_cities or _expand_fallback_day_cities(request, day_count)
+    # Locate the 1-indexed start day for each destination stop along the itinerary timeline
+    stop_start_days: list[int] = []
+    search_idx = 0
+    for stop_city in stops:
+        target = stop_city.strip().lower()
+        found_idx: int | None = None
+        for idx in range(search_idx, len(day_cities)):
+            if day_cities[idx].strip().lower() == target:
+                found_idx = idx
+                break
+        if found_idx is not None:
+            stop_start_days.append(found_idx + 1)
+            # Advance search cursor past contiguous days of this stop
+            cursor = found_idx + 1
+            while cursor < len(day_cities) and day_cities[cursor].strip().lower() == target:
+                cursor += 1
+            search_idx = cursor
+        else:
+            prev_day = stop_start_days[-1] if stop_start_days else 1
+            stop_start_days.append(min(day_count, max(1, prev_day)))
 
     leg_count = len(chain) - 1
     for i in range(leg_count):
         a, b = chain[i], chain[i + 1]
         if a.strip().lower() == b.strip().lower():
             continue
-        est = estimate_intercity_route(a, b, preferred_mode=request.intercity_transport)
-        dep_day = 1 if i == 0 else (day_count if i == leg_count - 1 else max(1, min(day_count, round((i / leg_count) * day_count) + 1)))
+        est = estimate_intercity_route(
+            a,
+            b,
+            preferred_mode=request.intercity_transport,
+            travelers=travelers,
+        )
+        if has_origin:
+            if i == 0:
+                dep_day = 1
+            elif request.return_to_origin and i == leg_count - 1:
+                dep_day = day_count
+            elif i < len(stop_start_days):
+                dep_day = stop_start_days[i]
+            else:
+                dep_day = max(1, min(day_count, round((i / leg_count) * day_count) + 1))
+        else:
+            stop_idx = i + 1
+            if stop_idx < len(stop_start_days):
+                dep_day = stop_start_days[stop_idx]
+            else:
+                dep_day = max(1, min(day_count, round(((i + 1) / leg_count) * day_count)))
+
         legs.append(
             TravelLeg(
                 from_city=est["from_city"],
@@ -312,7 +356,7 @@ def _build_intercity_legs(
                 departure_day=dep_day,
                 estimated_distance_km=est["estimated_distance_km"],
                 estimated_duration_hours=est["estimated_duration_hours"],
-                estimated_cost=round(float(est["estimated_cost_per_person_usd"]) * travelers, 2),
+                estimated_cost=round(float(est["estimated_group_cost_usd"]), 2),
                 from_latitude=est["from_latitude"],
                 from_longitude=est["from_longitude"],
                 to_latitude=est["to_latitude"],
@@ -364,7 +408,7 @@ def _expand_fallback_day_cities(request: TripRequest, day_count: int) -> list[st
         unspec_idx = 0
         for idx, stop in enumerate(stops):
             if stop.days is None:
-                auto_alloc[idx] = max(1, base + (1 if unspec_idx < extra else 0)) if remaining_days > 0 else 0
+                auto_alloc[idx] = (base + (1 if unspec_idx < extra else 0)) if remaining_days > 0 else 0
                 unspec_idx += 1
 
     day_cities: list[str] = []
@@ -393,13 +437,19 @@ def _assemble_itinerary_from_draft(
     fallback_spot_names = _build_demo_spot_names(request.destination, rag_contexts, day_count)
 
     # Build inter-city legs first so fallback budget allocation accounts for flights/trains/cars/vessels
-    intercity_legs = _build_intercity_legs(request, llm_draft, day_count, travelers)
+    intercity_legs = _build_intercity_legs(
+        request,
+        llm_draft,
+        day_count,
+        travelers,
+        fallback_day_cities=fallback_day_cities,
+    )
     intercity_sum = round(sum(leg.estimated_cost for leg in intercity_legs), 2)
 
     pace_val = (request.pace or "").strip().lower()
     if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
         pace_multiplier = 0.85
-    elif pace_val in ("compact", "tight", "fast"):
+    elif pace_val in ("compact", "tight", "fast", "fast-paced"):
         pace_multiplier = 0.96
     else:
         pace_multiplier = 0.90
@@ -918,5 +968,5 @@ def edit_trip_itinerary(
 
     return _maybe_enrich_itinerary_with_map_data(
         updated_itinerary,
-        city=updated_itinerary.destination,
+        city=None if len(updated_itinerary.destinations) > 1 else updated_itinerary.destination,
     )

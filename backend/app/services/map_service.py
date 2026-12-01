@@ -81,12 +81,17 @@ def _normalize_cache_text(value: str | None) -> str:
     return value.strip().lower()
 
 
-def _extract_address_component(components: list[dict[str, Any]], *target_types: str) -> str | None:
-    """Extract the first matching address component long_name from Google Geocoding results."""
+def _extract_address_component(
+    components: list[dict[str, Any]],
+    *target_types: str,
+    use_short_name: bool = False,
+) -> str | None:
+    """Extract the first matching address component name from Google Geocoding results."""
+    key = "short_name" if use_short_name else "long_name"
     for component in components:
         types = component.get("types", [])
         if any(target in types for target in target_types):
-            return component.get("long_name")
+            return component.get(key) or component.get("long_name")
     return None
 
 
@@ -165,6 +170,10 @@ def geocode_address(
         "city": _extract_address_component(components, "locality", "postal_town", "administrative_area_level_2"),
         "district": _extract_address_component(components, "sublocality", "neighborhood"),
         "country": _extract_address_component(components, "country"),
+        "country_code": (
+            (_extract_address_component(components, "country", use_short_name=True) or "").lower()
+            or None
+        ),
         "adcode": None,
         "place_id": first.get("place_id"),
         "latitude": _parse_float(location.get("lat")),

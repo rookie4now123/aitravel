@@ -59,8 +59,15 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
             updated.destinations = cleaned_stops
             updated.destination = " → ".join(s.city for s in cleaned_stops)
     elif analysis.destination and analysis.destination.strip():
-        updated.destination = analysis.destination.strip()
-        updated.destinations = [DestinationStop(city=updated.destination)]
+        raw_dest = analysis.destination.strip()
+        if "→" in raw_dest or "->" in raw_dest:
+            parts = [p.strip() for p in raw_dest.replace("->", "→").split("→") if p.strip()]
+            if parts:
+                updated.destinations = [DestinationStop(city=p) for p in parts]
+                updated.destination = " → ".join(parts)
+        elif len(updated.destinations) <= 1:
+            updated.destination = raw_dest
+            updated.destinations = [DestinationStop(city=raw_dest)]
 
     if analysis.return_to_origin is not None:
         updated.return_to_origin = analysis.return_to_origin
@@ -74,20 +81,30 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
     if analysis.duration_days is not None:
         updated.duration_days = analysis.duration_days
 
-    # Auto-derive end_date if we have start_date + duration (or sum of all per-city days)
-    if updated.start_date and not updated.end_date:
-        inferred_days = updated.duration_days
-        if (
-            inferred_days is None
-            and updated.destinations
-            and all(s.days is not None for s in updated.destinations)
-        ):
+    # Auto-derive end_date (or refresh stale end_date when start_date/duration/stops change without explicit end_date)
+    stops_with_all_days = bool(updated.destinations and all(s.days is not None for s in updated.destinations))
+    explicit_end_date = bool(analysis.end_date and analysis.end_date.strip())
+    should_recompute_end_date = not updated.end_date or (
+        not explicit_end_date
+        and (
+            analysis.duration_days is not None
+            or bool(analysis.destinations and stops_with_all_days)
+            or bool(analysis.start_date and analysis.start_date.strip())
+        )
+    )
+    if updated.start_date and should_recompute_end_date:
+        if analysis.duration_days is not None:
+            inferred_days = analysis.duration_days
+        elif stops_with_all_days and (analysis.destinations or updated.duration_days is None):
             inferred_days = sum(int(s.days) for s in updated.destinations if s.days is not None)
+        else:
+            inferred_days = updated.duration_days
 
         if inferred_days and inferred_days >= 1:
             try:
                 start_dt = DateType.fromisoformat(updated.start_date)
                 updated.end_date = (start_dt + timedelta(days=inferred_days - 1)).isoformat()
+                updated.duration_days = inferred_days
             except ValueError:
                 pass
 
@@ -199,7 +216,11 @@ def _build_optional_preferences_question(slots: TripSlots) -> str:
     )
 
 
-def _slots_to_trip_request(slots: TripSlots, user_id: str | None = None) -> TripRequest:
+def _slots_to_trip_request(
+    slots: TripSlots,
+    user_id: str | None = None,
+    guest_memories: list[str] | None = None,
+) -> TripRequest:
     """Convert validated TripSlots into a TripRequest with sensible defaults for optional fields."""
     assert slots.destination and slots.start_date and slots.end_date
     start_dt = DateType.fromisoformat(slots.start_date)
@@ -212,7 +233,11 @@ def _slots_to_trip_request(slots: TripSlots, user_id: str | None = None) -> Trip
     budget = slots.budget if slots.budget is not None else default_budget
 
     return TripRequest(
+        origin=slots.origin,
         destination=slots.destination,
+        destinations=list(slots.destinations),
+        return_to_origin=slots.return_to_origin,
+        intercity_transport=slots.intercity_transport,
         start_date=start_dt,
         end_date=end_dt,
         travelers=travelers,
@@ -223,6 +248,7 @@ def _slots_to_trip_request(slots: TripSlots, user_id: str | None = None) -> Trip
         hotel_level=slots.hotel_level or "Comfortable",
         special_notes=slots.special_notes,
         user_id=user_id,
+        guest_memories=list(guest_memories or []),
     )
 
 
@@ -287,6 +313,14 @@ def handle_agent_chat(
         state.itinerary = request.current_itinerary
         if not state.slots.destination:
             state.slots.destination = request.current_itinerary.destination
+        if not state.slots.origin and request.current_itinerary.origin:
+            state.slots.origin = request.current_itinerary.origin
+        if not state.slots.destinations and request.current_itinerary.destinations:
+            state.slots.destinations = [
+                DestinationStop(city=c.strip())
+                for c in request.current_itinerary.destinations
+                if c.strip()
+            ]
 
     user_text = request.message.strip()
     if on_event is not None:
@@ -435,7 +469,11 @@ def handle_agent_chat(
         )
 
     try:
-        trip_request = _slots_to_trip_request(state.slots, user_id=request.user_id)
+        trip_request = _slots_to_trip_request(
+            state.slots,
+            user_id=request.user_id,
+            guest_memories=request.guest_memories,
+        )
     except ValidationError as exc:
         reply = f"Please double-check your trip details: {exc.errors()[0]['msg']}"
         state.history.append(

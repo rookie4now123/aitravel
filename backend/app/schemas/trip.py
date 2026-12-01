@@ -256,6 +256,7 @@ class TripDetailResponse(BaseModel):
     """Search returned response when querying saved itinerary by trip_id."""
 
     trip_id: str = Field(..., description="Itinerary ID")
+    user_id: str | None = Field(default=None, description="Owner user ID")
     itinerary: Itinerary = Field(..., description="Completed Itinerary")
     created_at: datetime | None = Field(default=None, description="Creation Time")
     updated_at: datetime | None = Field(default=None, description="Update Time")
@@ -265,6 +266,7 @@ class TripSummaryItem(BaseModel):
     """Summary information of the saved itinerary."""
 
     trip_id: str = Field(..., description="Itinerary ID")
+    user_id: str | None = Field(default=None, description="Owner user ID")
     destination: str = Field(..., description="Destination")
     summary: str = Field(..., description="Trip overview")
     created_at: datetime | None = Field(default=None, description="Creation Time")

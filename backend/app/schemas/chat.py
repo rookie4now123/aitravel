@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.trip import DestinationStop, IntercityTransportMode, Itinerary
 
@@ -62,6 +62,13 @@ class AgentChatRequest(BaseModel):
         default=None,
         description="Optional existing itinerary to attach to the chat session for editing or Q&A",
     )
+
+    @field_validator("guest_memories", mode="before")
+    @classmethod
+    def normalize_guest_memories(cls, values: object) -> list[str]:
+        if not isinstance(values, list):
+            return []
+        return [str(m).strip()[:300] for m in values if isinstance(m, str) and m.strip()][:15]
 
 
 class AgentChatResponse(BaseModel):

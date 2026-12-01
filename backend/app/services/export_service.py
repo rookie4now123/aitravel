@@ -81,19 +81,36 @@ def itinerary_to_markdown(trip_detail: TripDetailResponse) -> str:
         "",
         f"- Trip ID: {trip_detail.trip_id}",
         f"- Destination: {itinerary.destination}",
+        *([f"- Origin: {itinerary.origin}"] if itinerary.origin else []),
         f"- Estimated Budget: {itinerary.estimated_budget:.2f} USD",
         "",
         "## Trip Overview",
         itinerary.summary,
-        "",
-        "## Daily Schedule",
     ]
 
+    if itinerary.intercity_legs:
+        lines.extend(["", "## Inter-City Travel Legs"])
+        for leg in itinerary.intercity_legs:
+            dist = f"{leg.estimated_distance_km:.0f} km" if leg.estimated_distance_km is not None else "N/A"
+            dur = f"{leg.estimated_duration_hours:.1f} h" if leg.estimated_duration_hours is not None else "N/A"
+            lines.append(
+                f"- Day {leg.departure_day}: {leg.from_city} -> {leg.to_city} "
+                f"[{leg.mode.upper()}] ({dist}, {dur}, {leg.estimated_cost:.2f} USD)"
+            )
+            if leg.notes:
+                lines.append(f"  - Notes: {leg.notes}")
+            if leg.booking_url:
+                lines.append(f"  - Booking: {leg.booking_url}")
+
+    lines.extend(["", "## Daily Schedule"])
+
     for day in itinerary.days:
+        city_tag = f" ({day.city})" if day.city else ""
+        theme_tag = f" {day.theme}" if day.theme else ""
         lines.extend(
             [
                 "",
-                f"### Day {day.day_index} {day.theme or ''}".rstrip(),
+                f"### Day {day.day_index}{city_tag}{theme_tag}".rstrip(),
                 f"- Date: {day.date.isoformat()}" if day.date else "- Date: TBA",
             ]
         )
@@ -135,6 +152,11 @@ def itinerary_to_markdown(trip_detail: TripDetailResponse) -> str:
     if export_tips:
         lines.extend(["", "## Travel Tips"])
         lines.extend(f"- {tip}" for tip in export_tips)
+
+    packing_tips = _clean_export_tips(itinerary.packing_tips)
+    if packing_tips:
+        lines.extend(["", "## Packing & Preparation Tips"])
+        lines.extend(f"- {tip}" for tip in packing_tips)
 
     public_notes = _public_source_notes(itinerary.source_notes)
     if public_notes:
@@ -369,8 +391,9 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         Paragraph(f"{_safe_text(itinerary.destination)} Itinerary", title_style),
         Paragraph(
             f"Trip ID: {_safe_text(trip_detail.trip_id)}<br/>"
-            f"Destination: {_safe_text(itinerary.destination)}<br/>"
-            f"Budget: {itinerary.estimated_budget:.2f} USD",
+            + (f"Origin: {_safe_text(itinerary.origin)}<br/>" if itinerary.origin else "")
+            + f"Destination: {_safe_text(itinerary.destination)}<br/>"
+            + f"Budget: {itinerary.estimated_budget:.2f} USD",
             subtitle_style,
         ),
     ]
@@ -402,9 +425,24 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
     story.append(Paragraph("Trip Overview", section_style))
     story.append(Paragraph(_safe_text(itinerary.summary), body_style))
 
+    if itinerary.intercity_legs:
+        story.append(Paragraph("Inter-City Travel Legs", section_style))
+        for leg in itinerary.intercity_legs:
+            dist = f"{leg.estimated_distance_km:.0f} km" if leg.estimated_distance_km is not None else "N/A"
+            dur = f"{leg.estimated_duration_hours:.1f} h" if leg.estimated_duration_hours is not None else "N/A"
+            leg_text = (
+                f"- Day {leg.departure_day}: {leg.from_city} -> {leg.to_city} "
+                f"[{leg.mode.upper()}] ({dist}, {dur}, {leg.estimated_cost:.2f} USD)"
+            )
+            story.append(Paragraph(_safe_text(leg_text), body_style))
+            if leg.notes:
+                story.append(Paragraph(_safe_text(f"  Notes: {leg.notes}"), body_style))
+
     story.append(Paragraph("Daily Schedule", section_style))
     for day in itinerary.days:
         title = f"Day {day.day_index}"
+        if day.city:
+            title += f" ({day.city})"
         if day.theme:
             title += f" - {day.theme}"
         story.append(Paragraph(_safe_text(title), day_style))
@@ -502,6 +540,12 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
     if export_tips:
         story.append(Paragraph("Travel Tips", section_style))
         for tip in export_tips:
+            story.append(Paragraph(f"- {_safe_text(tip)}", body_style))
+
+    packing_tips = _clean_export_tips(itinerary.packing_tips)
+    if packing_tips:
+        story.append(Paragraph("Packing & Preparation Tips", section_style))
+        for tip in packing_tips:
             story.append(Paragraph(f"- {_safe_text(tip)}", body_style))
 
     public_notes = _public_source_notes(itinerary.source_notes)
