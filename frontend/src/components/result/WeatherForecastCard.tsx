@@ -1,6 +1,11 @@
-import { Button } from "@/components/ui/button";
+import { useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  SegmentedPillGroup,
+  useSegmentedPillItem,
+} from "@/components/ui/SegmentedPillGroup";
 import type { WeatherForecastResponse } from "../../types";
+import { runDirectionalPaneTransition } from "../../utils/motion";
 import { formatWeatherDate } from "../../utils/tripFormatters";
 
 type Props = {
@@ -12,6 +17,36 @@ type Props = {
   onSelectCity: (city: string) => void;
 };
 
+function WeatherCityPill({
+  city,
+  onClick,
+}: {
+  city: string;
+  onClick: () => void;
+}) {
+  const { ref, isActive, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(city);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      role="tab"
+      aria-selected={isActive}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onClick={onClick}
+      className={`relative z-10 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
+        isActive
+          ? "text-[var(--miro-on-primary)]"
+          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
+      }`}
+    >
+      {city}
+    </button>
+  );
+}
+
 export default function WeatherForecastCard({
   weatherCities,
   weatherByCity,
@@ -20,75 +55,101 @@ export default function WeatherForecastCard({
   weatherError,
   onSelectCity,
 }: Props) {
+  const weatherPaneRef = useRef<HTMLDivElement | null>(null);
+
   const activeWeather = selectedWeatherCity
     ? weatherByCity[selectedWeatherCity]
     : undefined;
 
+  function handleSelectCity(city: string) {
+    if (city === selectedWeatherCity) {
+      return;
+    }
+    const prevIdx = weatherCities.indexOf(selectedWeatherCity);
+    const nextIdx = weatherCities.indexOf(city);
+    const direction: -1 | 0 | 1 =
+      prevIdx === -1 || nextIdx === -1 ? 0 : nextIdx > prevIdx ? 1 : -1;
+
+    runDirectionalPaneTransition({
+      direction,
+      target: "weather",
+      paneElement: weatherPaneRef.current,
+      update: () => onSelectCity(city),
+    });
+  }
+
   return (
-    <Card id="sec-weather">
-      <CardHeader>
+    <Card id="sec-weather" className="border-[var(--miro-hairline)]">
+      <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>🌦️ Weather Forecast</span>
           {weatherCities.length > 1 && (
-            <div className="flex flex-wrap gap-1.5">
+            <SegmentedPillGroup
+              value={selectedWeatherCity}
+              role="tablist"
+              aria-label="Forecast city"
+              className="flex-wrap gap-1 rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1"
+              pillClassName="bg-[var(--miro-primary)]"
+            >
               {weatherCities.map((city) => (
-                <Button
+                <WeatherCityPill
                   key={city}
-                  type="button"
-                  size="sm"
-                  variant={selectedWeatherCity === city ? "default" : "outline"}
-                  onClick={() => onSelectCity(city)}
-                >
-                  {city}
-                </Button>
+                  city={city}
+                  onClick={() => handleSelectCity(city)}
+                />
               ))}
-            </div>
+            </SegmentedPillGroup>
           )}
         </CardTitle>
       </CardHeader>
-      <CardContent>
-        {weatherLoading ? (
-          <div className="text-center py-4 text-sm text-slate-500">
-            Loading weather forecasts...
-          </div>
-        ) : weatherError && !activeWeather ? (
-          <div className="text-center py-4 text-sm text-red-600">
-            {weatherError}
-          </div>
-        ) : activeWeather ? (
-          <div className="space-y-3">
-            <div className="text-xs text-slate-500">
-              Showing live forecast for <strong>{activeWeather.city}</strong>
-              {activeWeather.province ? `, ${activeWeather.province}` : ""}
+      <CardContent className="pt-5 overflow-x-clip">
+        <div ref={weatherPaneRef} className="miro-weather-pane">
+          {weatherLoading ? (
+            <div className="text-center py-4 text-sm text-[var(--miro-slate)]">
+              Loading weather forecasts...
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-              {activeWeather.days.map((day, i) => (
-                <div
-                  key={`${day.date}-${i}`}
-                  className="p-2.5 border rounded-xl text-center bg-white"
-                >
-                  <div className="font-semibold text-xs">
-                    {formatWeatherDate(day.date, day.week)}
-                  </div>
-                  <div className="text-sm font-bold text-blue-700 my-1">
-                    {day.day_temp || "-"}° / {day.night_temp || "-"}°
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    Day: {day.day_weather || "-"}
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Night: {day.night_weather || "-"}
-                  </div>
-                </div>
-              ))}
+          ) : weatherError && !activeWeather ? (
+            <div className="text-center py-4 text-sm text-[var(--miro-red-ink)]">
+              {weatherError}
             </div>
-          </div>
-        ) : (
-          <div className="text-center py-4 text-sm text-slate-500">
-            No weather data available for{" "}
-            {selectedWeatherCity || "this destination"}.
-          </div>
-        )}
+          ) : activeWeather ? (
+            <div className="space-y-3">
+              <div className="text-xs text-[var(--miro-slate)]">
+                Showing live forecast for{" "}
+                <strong className="font-semibold text-[var(--miro-ink)]">
+                  {activeWeather.city}
+                </strong>
+                {activeWeather.province ? `, ${activeWeather.province}` : ""}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                {activeWeather.days.map((day, i) => (
+                  <div
+                    key={`${day.date}-${i}`}
+                    className="p-3 border border-[var(--miro-hairline-soft)] rounded-2xl text-center bg-[var(--miro-surface)]"
+                  >
+                    <div className="font-semibold text-xs text-[var(--miro-ink)]">
+                      {formatWeatherDate(day.date, day.week)}
+                    </div>
+                    <div className="text-base font-medium text-[var(--miro-blue)] my-1.5">
+                      {day.day_temp || "-"}° / {day.night_temp || "-"}°
+                    </div>
+                    <div className="text-[11px] text-[var(--miro-ink)]/85">
+                      Day: {day.day_weather || "-"}
+                    </div>
+                    <div className="text-[11px] text-[var(--miro-slate)]">
+                      Night: {day.night_weather || "-"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-4 text-sm text-[var(--miro-slate)]">
+              No weather data available for{" "}
+              {selectedWeatherCity || "this destination"}.
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

@@ -21,22 +21,26 @@ export const MODE_BADGE: Record<
   flight: {
     emoji: "✈️",
     label: "Flight",
-    style: "bg-blue-50 text-blue-700 border-blue-200",
+    style:
+      "bg-[var(--miro-surface-featured)] text-[var(--miro-blue)] border-[var(--miro-blue)]/25",
   },
   train: {
     emoji: "🚆",
     label: "Train",
-    style: "bg-violet-50 text-violet-700 border-violet-200",
+    style:
+      "bg-[var(--miro-rose-light)] text-[#1c1c1e] dark:text-[var(--miro-ink)] border-[#e8a8d8]/45",
   },
   car: {
     emoji: "🚗",
     label: "Road Trip / Car",
-    style: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    style:
+      "bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)] border-[var(--miro-yellow-deep)]/35",
   },
   vessel: {
     emoji: "⛴️",
     label: "Vessel / Ferry",
-    style: "bg-teal-50 text-teal-700 border-teal-200",
+    style:
+      "bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)] border-[var(--miro-teal)]/35",
   },
 };
 

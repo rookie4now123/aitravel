@@ -4,92 +4,195 @@
 
 @custom-variant dark (&:is(.dark *));
 
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   @apply m-0;
   font-family:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
-    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+    'Roobert PRO', 'Plus Jakarta Sans', 'Noto Sans', -apple-system,
+    BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 code {
   font-family:
-    source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+    'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+    monospace;
+  color: var(--miro-blue);
+  background: var(--miro-surface);
+  border: 1px solid var(--miro-hairline-soft);
+  padding: 0.1rem 0.4rem;
+  border-radius: 6px;
+}
+
+::selection {
+  background: rgba(255, 208, 47, 0.4);
+  color: var(--miro-ink-deep);
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.871 0.006 286.286);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-primary: oklch(0.21 0.006 285.885);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.871 0.006 286.286);
+  /* Miro Design System Tokens (from DESIGN/miro.md) */
+  --miro-primary: #1c1c1e;
+  --miro-on-primary: #ffffff;
+  --miro-yellow: #ffd02f;
+  --miro-yellow-deep: #fcb900;
+  --miro-yellow-light: #fff4c4;
+  --miro-yellow-dark: #746019;
+  --miro-blue: #4262ff;
+  --miro-blue-450: #5b76fe;
+  --miro-blue-pressed: #2a41b6;
+  --miro-coral: #ff9999;
+  --miro-coral-light: #ffc6c6;
+  --miro-coral-dark: #600000;
+  --miro-rose: #ffd8f4;
+  --miro-rose-light: #fde0f0;
+  --miro-teal: #0fbcb0;
+  --miro-teal-light: #c3faf5;
+  --miro-moss-dark: #187574;
+  --miro-orange-light: #ffe6cd;
+  --miro-orange-dark: #7a3e00;
+  --miro-red-bg: #fbd4d4;
+  --miro-red-border: #e3c5c5;
+  --miro-red-ink: #8f1d1d;
+  --miro-success: #00b473;
+  --miro-success-light: #dbf7ec;
+
+  /* Surfaces & Borders */
+  --miro-canvas: #ffffff;
+  --miro-surface: #f7f8fa;
+  --miro-surface-soft: #fafbfc;
+  --miro-surface-yellow: #fff8e0;
+  --miro-surface-featured: #f5f3ff;
+  --miro-hairline: #e0e2e8;
+  --miro-hairline-soft: #eef0f3;
+  --miro-hairline-strong: #c7cad5;
+
+  /* Text / Ink */
+  --miro-ink-deep: #050038;
+  --miro-ink: #1c1c1e;
+  --miro-charcoal: #2c2c34;
+  --miro-slate: #555a6a;
+  --miro-steel: #6b6f7e;
+  --miro-stone: #8e91a0;
+  --miro-muted: #a5a8b5;
+  --miro-on-dark: #ffffff;
+  --miro-on-dark-muted: #a5a8b5;
+  --miro-footer-bg: #1c1c1e;
+
+  /* Semantic UI Tokens mapped to Miro Light */
+  --background: var(--miro-canvas);
+  --foreground: var(--miro-ink);
+  --card: var(--miro-canvas);
+  --card-foreground: var(--miro-ink);
+  --popover: var(--miro-canvas);
+  --popover-foreground: var(--miro-ink);
+  --primary: var(--miro-primary);
+  --primary-foreground: var(--miro-on-primary);
+  --secondary: var(--miro-surface);
+  --secondary-foreground: var(--miro-ink);
+  --muted: var(--miro-surface);
+  --muted-foreground: var(--miro-slate);
+  --accent: var(--miro-surface-featured);
+  --accent-foreground: var(--miro-blue);
+  --destructive: #c83232;
+  --destructive-foreground: #ffffff;
+  --border: var(--miro-hairline);
+  --input: var(--miro-hairline-strong);
+  --ring: var(--miro-blue);
+  --chart-1: var(--miro-blue);
+  --chart-2: var(--miro-teal);
+  --chart-3: var(--miro-yellow-deep);
+  --chart-4: var(--miro-coral);
+  --chart-5: var(--miro-success);
+  --radius: 0.75rem;
+  --sidebar: var(--miro-surface);
+  --sidebar-foreground: var(--miro-ink);
+  --sidebar-primary: var(--miro-primary);
+  --sidebar-primary-foreground: var(--miro-on-primary);
+  --sidebar-accent: var(--miro-surface-featured);
+  --sidebar-accent-foreground: var(--miro-blue);
+  --sidebar-border: var(--miro-hairline);
+  --sidebar-ring: var(--miro-blue);
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.141 0.005 285.823);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.141 0.005 285.823);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.21 0.006 285.885);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.274 0.006 286.033);
-  --input: oklch(0.274 0.006 286.033);
-  --ring: oklch(0.442 0.017 285.786);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.21 0.006 285.885);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.274 0.006 286.033);
-  --sidebar-ring: oklch(0.442 0.017 285.786);
+  /* Companion Dark Mode derived from Miro Ink (#1c1c1e) */
+  --miro-primary: #ffffff;
+  --miro-on-primary: #1c1c1e;
+  --miro-yellow: #ffd02f;
+  --miro-yellow-deep: #fcb900;
+  --miro-yellow-light: #352b09;
+  --miro-yellow-dark: #ffd02f;
+  --miro-blue: #5b76fe;
+  --miro-blue-450: #7c92ff;
+  --miro-blue-pressed: #4262ff;
+  --miro-coral: #ff9999;
+  --miro-coral-light: #3b1c20;
+  --miro-coral-dark: #ffbaba;
+  --miro-rose: #ffd8f4;
+  --miro-rose-light: #361d30;
+  --miro-teal: #24d9cc;
+  --miro-teal-light: #103331;
+  --miro-moss-dark: #68ece2;
+  --miro-orange-light: #352414;
+  --miro-orange-dark: #ffd2a6;
+  --miro-red-bg: #3b191b;
+  --miro-red-border: #6b2c30;
+  --miro-red-ink: #ff9999;
+  --miro-success: #10c984;
+  --miro-success-light: #103428;
+
+  --miro-canvas: #141417;
+  --miro-surface: #1c1c21;
+  --miro-surface-soft: #18181c;
+  --miro-surface-yellow: #2d250b;
+  --miro-surface-featured: #1f1d33;
+  --miro-hairline: #2d2e36;
+  --miro-hairline-soft: #24252c;
+  --miro-hairline-strong: #3d3f4a;
+
+  --miro-ink-deep: #ffffff;
+  --miro-ink: #f2f3f7;
+  --miro-charcoal: #d6d8e0;
+  --miro-slate: #a5a8b5;
+  --miro-steel: #8e91a0;
+  --miro-stone: #6b6f7e;
+  --miro-muted: #555a6a;
+  --miro-on-dark: #ffffff;
+  --miro-on-dark-muted: #a5a8b5;
+  --miro-footer-bg: #0e0e11;
+
+  --background: var(--miro-canvas);
+  --foreground: var(--miro-ink);
+  --card: var(--miro-surface);
+  --card-foreground: var(--miro-ink);
+  --popover: var(--miro-surface);
+  --popover-foreground: var(--miro-ink);
+  --primary: var(--miro-primary);
+  --primary-foreground: var(--miro-on-primary);
+  --secondary: var(--miro-surface-soft);
+  --secondary-foreground: var(--miro-ink);
+  --muted: var(--miro-surface);
+  --muted-foreground: var(--miro-slate);
+  --accent: var(--miro-surface-featured);
+  --accent-foreground: var(--miro-blue-450);
+  --destructive: #e04f4f;
+  --destructive-foreground: #ffffff;
+  --border: var(--miro-hairline);
+  --input: var(--miro-hairline-strong);
+  --ring: var(--miro-blue);
 }
 
 @theme inline {
+  --font-sans:
+    'Roobert PRO', 'Plus Jakarta Sans', 'Noto Sans', -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  --font-mono:
+    'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+    monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -118,52 +221,91 @@ code {
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
+  html {
+  scrollbar-gutter: stable;
+}
+
+body {
     @apply bg-background text-foreground;
   }
 }
 
-.trip-map {
-  width: 100%;
+/* Miro Whiteboard & Surface Signatures */
+.miro-board-grid {
+  background-color: var(--miro-surface-soft);
+  background-image: radial-gradient(
+    var(--miro-hairline) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
 }
 
-.trip-map__canvas,
-.trip-map__placeholder {
-  min-height: 320px;
-  width: 100%;
-  border-radius: 12px;
+.miro-whiteboard-mockup {
+  background: var(--miro-canvas);
+  border: 1px solid var(--miro-hairline-soft);
+  border-radius: 16px;
+  box-shadow: 0 12px 32px -4px rgba(5, 0, 56, 0.08);
 }
 
-.trip-map__canvas {
-  overflow: hidden;
-  background: #eef3ff;
+.dark .miro-whiteboard-mockup {
+  border-color: var(--miro-hairline);
+  box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.45);
 }
 
-.trip-map__placeholder {
-  display: grid;
-  place-items: center;
-  gap: 8px;
-  padding: 24px;
-  border: 1px dashed rgba(98, 116, 164, 0.3);
-  background: rgba(248, 250, 255, 0.9);
-  color: #667085;
-  text-align: center;
+.miro-sticky-note {
+  transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
-.trip-map__placeholder strong {
-  color: #465467;
+.miro-sticky-note:active {
+  transform: translateY(1px);
+}
+
+/* Leaflet Popups styled to Miro Canvas */
+.leaflet-popup-content-wrapper {
+  background: var(--miro-canvas) !important;
+  color: var(--miro-ink) !important;
+  border: 1px solid var(--miro-hairline) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px -4px rgba(5, 0, 56, 0.12) !important;
+}
+
+.leaflet-popup-tip {
+  background: var(--miro-canvas) !important;
+}
+
+.dark .leaflet-tile {
+  filter: brightness(0.82) contrast(1.04);
+}
+
+/* Directional pane variables and height floor to prevent footer jump on async views */
+:root {
+  --miro-vt-dir: 1;
+  --miro-vt-duration: 265ms;
+  --miro-vt-easing: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.miro-tab-pane {
+  min-height: 62vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 150ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 150ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .miro-sticky-note:hover,
+  .miro-sticky-note:active {
+    transform: none !important;
+  }
 }

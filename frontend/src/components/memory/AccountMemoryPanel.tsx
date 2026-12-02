@@ -23,11 +23,11 @@ import type {
 } from "../../types";
 
 const CATEGORY_STYLES: Record<string, string> = {
-  dietary: "bg-red-50 text-red-700 border-red-200",
-  style: "bg-blue-50 text-blue-700 border-blue-200",
-  preference: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  budget: "bg-slate-100 text-slate-700 border-slate-200",
-  episodic: "bg-amber-50 text-amber-800 border-amber-200",
+  dietary: "bg-[var(--miro-coral-light)] text-[var(--miro-coral-dark)]",
+  style: "bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]",
+  preference: "bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]",
+  budget: "bg-[var(--miro-orange-light)] text-[var(--miro-orange-dark)]",
+  episodic: "bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]",
 };
 
 type Props = {
@@ -167,8 +167,8 @@ export default function AccountMemoryPanel({
   return (
     <div className="space-y-6">
       {/* Account Identity & Storage Mode Switcher */}
-      <Card>
-        <CardHeader>
+      <Card className="border-[var(--miro-hairline)]">
+        <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
           <CardTitle className="flex flex-wrap items-center justify-between gap-3">
             <span>
               {activeUserId
@@ -176,10 +176,10 @@ export default function AccountMemoryPanel({
                 : "Visitor / Guest Mode"}
             </span>
             <span
-              className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
                 activeUserId
-                  ? "bg-blue-50 text-blue-700 border-blue-200"
-                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  ? "bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]"
+                  : "bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]"
               }`}
             >
               {activeUserId
@@ -188,8 +188,8 @@ export default function AccountMemoryPanel({
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+        <CardContent className="flex flex-wrap items-center gap-3 pt-5">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[240px]">
             <Input
               value={accountDraft}
               onChange={(e) => setAccountDraft(e.target.value)}
@@ -242,8 +242,8 @@ export default function AccountMemoryPanel({
       </Card>
 
       {/* Long-Term Preferences / Guest Memories */}
-      <Card>
-        <CardHeader>
+      <Card className="border-[var(--miro-hairline)]">
+        <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
           <CardTitle className="flex flex-wrap items-center justify-between gap-2">
             <span>
               {activeUserId
@@ -285,8 +285,8 @@ export default function AccountMemoryPanel({
             )}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-xs text-slate-500">
+        <CardContent className="space-y-4 pt-5">
+          <p className="text-xs text-[var(--miro-slate)]">
             {activeUserId
               ? "Durable preferences recalled across trips. Dietary preferences are always prioritized."
               : "Browsing as Guest: up to 15 preferences are saved strictly in your browser and sent transiently without database writes."}
@@ -294,11 +294,11 @@ export default function AccountMemoryPanel({
 
           {activeUserId ? (
             memLoading ? (
-              <div className="py-4 text-sm text-slate-500">
+              <div className="py-4 text-sm text-[var(--miro-slate)]">
                 Loading saved memories...
               </div>
             ) : memberMemories.length === 0 ? (
-              <div className="rounded-lg border border-dashed p-4 text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-[var(--miro-hairline-strong)] bg-[var(--miro-surface-soft)] p-5 text-sm text-[var(--miro-slate)]">
                 No preferences stored yet for {activeUserId}. Add preferences
                 below or generate a trip with the AI Agent.
               </div>
@@ -307,17 +307,17 @@ export default function AccountMemoryPanel({
                 {memberMemories.map((m) => (
                   <div
                     key={m.memory_id}
-                    className="flex items-center justify-between gap-3 rounded-lg border bg-white px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] px-3.5 py-2.5"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-bold uppercase ${
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
                           CATEGORY_STYLES[m.category] || CATEGORY_STYLES.budget
                         }`}
                       >
                         {m.category}
                       </span>
-                      <span className="text-sm text-slate-800 break-words">
+                      <span className="text-sm text-[var(--miro-ink)] break-words">
                         {m.content}
                       </span>
                     </div>
@@ -334,7 +334,7 @@ export default function AccountMemoryPanel({
               </div>
             )
           ) : guestMemories.length === 0 ? (
-            <div className="rounded-lg border border-dashed p-4 text-sm text-slate-500">
+            <div className="rounded-xl border border-dashed border-[var(--miro-hairline-strong)] bg-[var(--miro-surface-soft)] p-5 text-sm text-[var(--miro-slate)]">
               No browser-local guest preferences saved yet. Add preferences
               below to personalize trips without signing in.
             </div>
@@ -343,17 +343,17 @@ export default function AccountMemoryPanel({
               {guestMemories.map((m) => (
                 <div
                   key={m.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border bg-white px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] px-3.5 py-2.5"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className={`shrink-0 rounded border px-2 py-0.5 text-[11px] font-bold uppercase ${
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
                         CATEGORY_STYLES[m.category] || CATEGORY_STYLES.budget
                       }`}
                     >
                       {m.category}
                     </span>
-                    <span className="text-sm text-slate-800 break-words">
+                    <span className="text-sm text-[var(--miro-ink)] break-words">
                       {m.content}
                     </span>
                   </div>
@@ -370,7 +370,7 @@ export default function AccountMemoryPanel({
             </div>
           )}
 
-          <div className="flex flex-wrap gap-2 pt-2">
+          <div className="flex flex-wrap gap-2.5 pt-2">
             <div className="w-40">
               <Select
                 value={newCategory}

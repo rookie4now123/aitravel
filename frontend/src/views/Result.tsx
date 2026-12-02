@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import TripRouteMap from "../components/TripRouteMap";
 import type { TripMapPoint } from "../components/TripRouteMap";
 import AiAdjustmentCard from "../components/result/AiAdjustmentCard";
@@ -306,15 +306,20 @@ export default function Result({
 
   if (!itinerary) {
     return (
-      <div className="flex items-center justify-center py-16">
-        <Card className="w-full max-w-md">
-          <CardContent className="text-center p-6 space-y-4">
-            <h2 className="text-xl font-semibold">No Itinerary Loaded Yet</h2>
-            <p className="text-sm text-slate-600">
-              Plan a trip on the Plan Trip page or open a saved itinerary from
+      <div className="flex items-center justify-center py-20">
+        <Card className="w-full max-w-md rounded-[28px] border-[var(--miro-hairline)]">
+          <CardContent className="text-center p-8 space-y-4">
+            <span className="inline-block rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]">
+              Empty Board
+            </span>
+            <h2 className="text-2xl font-medium text-[var(--miro-ink-deep)]">
+              No Itinerary Loaded Yet
+            </h2>
+            <p className="text-sm text-[var(--miro-slate)] leading-relaxed">
+              Plan a trip on the Workspace page or open a saved itinerary from
               Saved Trips.
             </p>
-            <Button onClick={onBackHome}>Go to Plan Trip</Button>
+            <Button onClick={onBackHome}>Go to Workspace</Button>
           </CardContent>
         </Card>
       </div>
@@ -322,7 +327,7 @@ export default function Result({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[225px_1fr] gap-5 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
       <ResultSidebar
         hasLegs={itinerary.intercity_legs.length > 0}
         saving={saving}
@@ -356,7 +361,7 @@ export default function Result({
         />
 
         {/* Split Daily Itinerary + Sticky Map on xl screens */}
-        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-5 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6 items-start">
           <div className="order-2 xl:order-1 min-w-0">
             <DailyItinerarySection
               itinerary={itinerary}
@@ -369,13 +374,18 @@ export default function Result({
 
           <div
             id="sec-map"
-            className="order-1 xl:order-2 xl:sticky xl:top-20 min-w-0"
+            className="order-1 xl:order-2 xl:sticky xl:top-28 min-w-0"
           >
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle>🗺️ Interactive Route Map</CardTitle>
-              </CardHeader>
-              <CardContent>
+            <div className="miro-whiteboard-mockup overflow-hidden">
+              <div className="px-6 py-4 border-b border-[var(--miro-hairline-soft)] flex items-center justify-between gap-2">
+                <h3 className="text-[20px] font-medium text-[var(--miro-ink-deep)]">
+                  🗺️ Interactive Route Map
+                </h3>
+                <span className="rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--miro-slate)]">
+                  Live Canvas
+                </span>
+              </div>
+              <div className="p-5">
                 <TripRouteMap
                   points={mapPoints}
                   intercityLegs={itinerary.intercity_legs}
@@ -385,8 +395,8 @@ export default function Result({
                   onSelectDay={setSelectedMapDay}
                   height="420px"
                 />
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           </div>
         </div>
 

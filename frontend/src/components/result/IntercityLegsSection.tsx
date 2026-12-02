@@ -12,16 +12,16 @@ export default function IntercityLegsSection({ legs }: Props) {
   }
 
   return (
-    <Card id="sec-legs">
-      <CardHeader>
+    <Card id="sec-legs" className="border-[var(--miro-hairline)]">
+      <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex items-center justify-between">
           <span>🛫 Door-to-Door Inter-City Travel Legs</span>
-          <span className="text-xs font-normal text-slate-500">
+          <span className="rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline)] px-3 py-0.5 text-xs font-semibold text-[var(--miro-slate)]">
             {legs.length} leg(s)
           </span>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3 pt-5">
         {legs.map((leg, idx) => {
           const meta =
             (leg.mode
@@ -30,30 +30,30 @@ export default function IntercityLegsSection({ legs }: Props) {
           return (
             <div
               key={`${leg.from_city}-${leg.to_city}-${idx}`}
-              className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col gap-2"
+              className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-4 flex flex-col gap-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.style}`}
+                    className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${meta.style}`}
                   >
                     {meta.emoji} {meta.label}
                   </span>
-                  <span className="font-bold text-slate-900">
+                  <span className="font-medium text-base text-[var(--miro-ink-deep)]">
                     {leg.from_city} → {leg.to_city}
                   </span>
                   {leg.departure_day != null && (
-                    <span className="rounded-full bg-slate-900 text-white px-2.5 py-0.5 text-[11px] font-semibold">
+                    <span className="rounded-full bg-[var(--miro-primary)] text-[var(--miro-on-primary)] px-2.5 py-0.5 text-[11px] font-semibold">
                       Day {leg.departure_day}
                     </span>
                   )}
                 </div>
-                <div className="text-sm font-bold text-blue-700">
+                <div className="text-sm font-semibold text-[var(--miro-blue)]">
                   ${leg.estimated_cost.toFixed(0)} group est.
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--miro-slate)]">
                 <div className="flex flex-wrap gap-3">
                   {leg.estimated_distance_km != null && (
                     <span>
@@ -71,7 +71,7 @@ export default function IntercityLegsSection({ legs }: Props) {
                     href={leg.booking_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-semibold text-blue-700 hover:underline"
+                    className="font-semibold text-[var(--miro-blue)] hover:underline"
                   >
                     Check Live Schedule &amp; Fares ↗
                   </a>
@@ -79,7 +79,7 @@ export default function IntercityLegsSection({ legs }: Props) {
               </div>
 
               {leg.notes && (
-                <p className="text-xs text-slate-600 bg-white rounded-lg border border-slate-200 px-3 py-2">
+                <p className="text-xs text-[var(--miro-slate)] bg-[var(--miro-canvas)] rounded-xl border border-[var(--miro-hairline-soft)] px-3 py-2">
                   {leg.notes}
                 </p>
               )}

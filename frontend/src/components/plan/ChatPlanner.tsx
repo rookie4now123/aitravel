@@ -24,6 +24,24 @@ function offsetDate(daysFromToday: number): string {
   return `${y}-${m}-${day}`;
 }
 
+const STICKY_NOTE_STYLES = [
+  {
+    bg: "bg-[var(--miro-yellow-light)] border-[var(--miro-yellow-deep)]/30",
+    tagBg: "bg-[#ffd02f] text-[#1c1c1e]",
+    label: "Multi-City",
+  },
+  {
+    bg: "bg-[var(--miro-teal-light)] border-[var(--miro-teal)]/30",
+    tagBg: "bg-[var(--miro-canvas)] text-[var(--miro-moss-dark)]",
+    label: "City Break",
+  },
+  {
+    bg: "bg-[var(--miro-rose-light)] border-[#e8a8d8]/50",
+    tagBg: "bg-[var(--miro-canvas)] text-[#1c1c1e]",
+    label: "Road Trip",
+  },
+];
+
 type Props = {
   activeUserId: string | null;
   guestMemoryStrings: string[];
@@ -184,7 +202,8 @@ export default function ChatPlanner({
           ...prev,
           {
             role: "assistant",
-            content: "Generation stopped. Feel free to adjust your prompt and try again.",
+            content:
+              "Generation stopped. Feel free to adjust your prompt and try again.",
             created_at: new Date().toISOString(),
           },
         ]);
@@ -226,10 +245,17 @@ export default function ChatPlanner({
   }
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>💬 Conversational AI Travel Agent</span>
+    <Card className="border-[var(--miro-hairline)]">
+      <CardHeader className="pb-4 border-b border-[var(--miro-hairline-soft)]">
+        <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]">
+              AI Agent
+            </span>
+            <span className="text-xl sm:text-[22px] font-medium">
+              Conversational Trip Canvas
+            </span>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {chatSlots && (
               <Button
@@ -243,8 +269,8 @@ export default function ChatPlanner({
               </Button>
             )}
             {chatItineraryReady && latestItinerary && (
-              <Button type="button" size="sm" onClick={onOpenResult}>
-                Open Itinerary →
+              <Button type="button" size="sm" variant="blue" onClick={onOpenResult}>
+                Open Trip Board →
               </Button>
             )}
             {chatHistory.length > 0 && (
@@ -262,67 +288,67 @@ export default function ChatPlanner({
         </CardTitle>
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 pt-5">
         {/* Live Extracted Slots Bar */}
         {chatSlots && (
-          <div className="flex flex-wrap gap-2 border-b pb-3">
+          <div className="flex flex-wrap gap-2 border-b border-[var(--miro-hairline-soft)] pb-4">
             {chatSlots.origin && (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
                 ✓ Origin: {chatSlots.origin}
               </span>
             )}
             {chatSlots.destinations.length > 0 ? (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
                 ✓ Stops:{" "}
                 {chatSlots.destinations
                   .map((s) => (s.days ? `${s.city} (${s.days}d)` : s.city))
                   .join(" → ")}
               </span>
             ) : chatSlots.destination ? (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
                 ✓ Destination: {chatSlots.destination}
               </span>
             ) : null}
 
             {chatSlots.start_date && chatSlots.end_date && (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
                 ✓ Dates: {chatSlots.start_date} → {chatSlots.end_date}
               </span>
             )}
             {chatSlots.intercity_transport !== "auto" && (
-                <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                  🚆 Mode: {chatSlots.intercity_transport}
-                </span>
-              )}
+              <span className="rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]">
+                🚆 Mode: {chatSlots.intercity_transport}
+              </span>
+            )}
             {chatSlots.origin && (
-              <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
                 {chatSlots.return_to_origin ? "🔄 Round-trip" : "➡ One-way"}
               </span>
             )}
             {chatSlots.travelers && (
-              <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
                 👥 {chatSlots.travelers} Travelers
               </span>
             )}
             {chatSlots.budget != null && (
-              <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="rounded-full bg-[var(--miro-orange-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-orange-dark)]">
                 💰 Budget: ${chatSlots.budget}
               </span>
             )}
             {chatSlots.pace && (
-              <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="rounded-full bg-[var(--miro-rose-light)] px-3 py-1 text-xs font-semibold text-[#1c1c1e] dark:text-[var(--miro-ink)]">
                 ⚡ Pace: {chatSlots.pace}
               </span>
             )}
             {chatSlots.hotel_level && (
-              <span className="rounded-full border bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
                 🏨 {chatSlots.hotel_level}
               </span>
             )}
             {missingMandatory.map((field) => (
               <span
                 key={field}
-                className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800"
+                className="rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]"
               >
                 Missing: {field}
               </span>
@@ -336,31 +362,42 @@ export default function ChatPlanner({
           className="flex flex-col gap-3 max-h-[460px] overflow-y-auto pr-1"
         >
           {chatHistory.length === 0 ? (
-            <div className="space-y-3 rounded-xl border border-dashed bg-slate-50 p-4">
-              <p className="text-sm text-slate-600">
-                Tell me where you are departing from, which cities you want to visit (worldwide!), your dates, budget, or transport preferences. Try a quick example:
+            <div className="space-y-4 py-2">
+              <p className="text-sm text-[var(--miro-slate)]">
+                Tell me your departure city, worldwide stops, dates, budget, or
+                transport style—or click a sticky note below to launch a live route:
               </p>
-              <div className="flex flex-wrap gap-2">
-                {quickPrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="rounded-lg border bg-white px-3 py-2 text-left text-xs text-slate-700 hover:bg-slate-100 hover:border-slate-300 transition"
-                    onClick={() => void handleSendChat(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {quickPrompts.map((prompt, idx) => {
+                  const style = STICKY_NOTE_STYLES[idx % STICKY_NOTE_STYLES.length];
+                  return (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className={`miro-sticky-note rounded-2xl border p-4 text-left space-y-2.5 cursor-pointer hover:-translate-y-0.5 ${style.bg}`}
+                      onClick={() => void handleSendChat(prompt)}
+                    >
+                      <span
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${style.tagBg}`}
+                      >
+                        {style.label}
+                      </span>
+                      <div className="text-xs sm:text-[13px] font-medium leading-relaxed text-[var(--miro-ink)]">
+                        {prompt}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
             chatHistory.map((item, idx) => (
               <div
                 key={`${item.created_at}_${idx}`}
-                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
+                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
                   item.role === "user"
-                    ? "self-end rounded-br-sm bg-slate-900 text-white"
-                    : "self-start rounded-bl-sm bg-slate-100 text-slate-900"
+                    ? "self-end rounded-br-sm bg-[var(--miro-primary)] text-[var(--miro-on-primary)]"
+                    : "self-start rounded-bl-sm bg-[var(--miro-surface)] border border-[var(--miro-hairline)] text-[var(--miro-ink)]"
                 }`}
               >
                 {item.content}
@@ -384,30 +421,30 @@ export default function ChatPlanner({
 
           {/* Inline Itinerary Ready Callout */}
           {!isChatStreaming && chatItineraryReady && latestItinerary && (
-            <div className="self-start w-full max-w-[92%] rounded-xl border border-emerald-200 bg-emerald-50/80 p-3.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+            <div className="self-start w-full max-w-[92%] rounded-2xl border border-[var(--miro-teal)]/40 bg-[var(--miro-teal-light)] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-block rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
                   Itinerary Ready
                 </div>
-                <div className="text-sm font-bold text-slate-900">
+                <div className="text-base font-medium text-[var(--miro-ink-deep)]">
                   {latestItinerary.origin
                     ? `${latestItinerary.origin} → ${latestItinerary.destination}`
                     : latestItinerary.destination}
                 </div>
-                <div className="text-xs text-slate-600">
+                <div className="text-xs text-[var(--miro-moss-dark)] font-medium">
                   {latestItinerary.days.length} days · Est. $
                   {latestItinerary.estimated_budget.toFixed(0)}
                 </div>
               </div>
               <Button type="button" size="sm" onClick={onOpenResult}>
-                View Full Itinerary &amp; Map →
+                View Full Board &amp; Map →
               </Button>
             </div>
           )}
         </div>
 
         {/* Chat Input Row */}
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
           <Input
             value={chatInput}
             disabled={isChatStreaming}

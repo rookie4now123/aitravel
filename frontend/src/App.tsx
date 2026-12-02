@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AppHeader from "./components/layout/AppHeader";
 import type { PageView } from "./components/layout/AppHeader";
 import {
@@ -10,6 +10,12 @@ import {
   writeStoredUserId,
 } from "./services/api";
 import type { AgentRunMetrics, GuestMemoryItem, Itinerary } from "./types";
+import { runDirectionalPaneTransition } from "./utils/motion";
+import {
+  applyThemeMode,
+  readStoredThemeMode,
+} from "./utils/theme";
+import type { ThemeMode } from "./utils/theme";
 import History from "./views/History";
 import Home from "./views/Home";
 import MemoryMetrics from "./views/MemoryMetrics";
@@ -134,13 +140,61 @@ function App() {
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
   const [guestMemories, setGuestMemories] = useState<GuestMemoryItem[]>([]);
   const [memberMemoryCount, setMemberMemoryCount] = useState(0);
+  const [themeMode, setThemeMode] = useState<ThemeMode>("auto");
 
-  // Hydrate browser-local identity, guest memories & chat session on mount
+  const viewPaneRef = useRef<HTMLDivElement | null>(null);
+  const currentViewRef = useRef<PageView>("home");
+  currentViewRef.current = currentView;
+
+  function getViewDirection(from: PageView, to: PageView): -1 | 0 | 1 {
+    if (from === to) {
+      return 0;
+    }
+    return viewValues.indexOf(to) > viewValues.indexOf(from) ? 1 : -1;
+  }
+
+  function transitionToView(nextView: PageView, updateState: () => void) {
+    const dir = getViewDirection(currentViewRef.current, nextView);
+    runDirectionalPaneTransition({
+      direction: dir,
+      target: "view",
+      paneElement: viewPaneRef.current,
+      update: updateState,
+    });
+  }
+
+  // Hydrate browser-local identity, guest memories, chat session & theme on mount
   useEffect(() => {
     setActiveUserId(readStoredUserId());
     setGuestMemories(readGuestMemories());
     setChatSessionId(readStoredChatSessionId());
+    const initialMode = readStoredThemeMode();
+    setThemeMode(initialMode);
+    applyThemeMode(initialMode);
   }, []);
+
+  // Re-apply theme if system color scheme changes while set to "auto"
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleChange = () => {
+      if (themeMode === "auto") {
+        applyThemeMode("auto");
+      }
+    };
+    mq.addEventListener("change", handleChange);
+    return () => mq.removeEventListener("change", handleChange);
+  }, [themeMode]);
+
+  function handleChangeThemeMode(mode: ThemeMode) {
+    setThemeMode(mode);
+    applyThemeMode(mode);
+  }
 
   // Keep member memory count fresh for header pill
   useEffect(() => {
@@ -171,33 +225,41 @@ function App() {
   }
 
   function showHome() {
-    setCurrentView("home");
-    setRouteTripId(null);
-    setRouteError("");
-    writeRouteState("home");
+    transitionToView("home", () => {
+      setCurrentView("home");
+      setRouteTripId(null);
+      setRouteError("");
+      writeRouteState("home");
+    });
   }
 
   function showHistory() {
-    setCurrentView("history");
-    setRouteTripId(null);
-    setRouteError("");
-    writeRouteState("history");
+    transitionToView("history", () => {
+      setCurrentView("history");
+      setRouteTripId(null);
+      setRouteError("");
+      writeRouteState("history");
+    });
   }
 
   function showMemoryMetrics() {
-    setCurrentView("memory");
-    setRouteTripId(null);
-    setRouteError("");
-    writeRouteState("memory");
+    transitionToView("memory", () => {
+      setCurrentView("memory");
+      setRouteTripId(null);
+      setRouteError("");
+      writeRouteState("memory");
+    });
   }
 
   function showResult(itinerary: Itinerary) {
     cacheItinerary(itinerary);
-    setLatestItinerary(itinerary);
-    setCurrentView("result");
-    setRouteTripId(itinerary.trip_id);
-    setRouteError("");
-    writeRouteState("result", itinerary.trip_id);
+    transitionToView("result", () => {
+      setLatestItinerary(itinerary);
+      setCurrentView("result");
+      setRouteTripId(itinerary.trip_id);
+      setRouteError("");
+      writeRouteState("result", itinerary.trip_id);
+    });
   }
 
   function handleGenerated(
@@ -238,14 +300,20 @@ function App() {
   }
 
   useEffect(() => {
+    const initial = readRouteState();
+    setCurrentView(initial.view);
+    setRouteTripId(initial.tripId);
+    setRouteError("");
+
     function handlePopState() {
       const nextRoute = readRouteState();
-      setCurrentView(nextRoute.view);
-      setRouteTripId(nextRoute.tripId);
-      setRouteError("");
+      transitionToView(nextRoute.view, () => {
+        setCurrentView(nextRoute.view);
+        setRouteTripId(nextRoute.tripId);
+        setRouteError("");
+      });
     }
 
-    handlePopState();
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
@@ -302,7 +370,7 @@ function App() {
     : guestMemories.length;
 
   return (
-    <div className="relative min-h-screen bg-slate-50 pb-16">
+    <div className="min-h-screen flex flex-col bg-[var(--miro-canvas)] text-[var(--miro-ink)]">
       <AppHeader
         currentView={currentView}
         hasTrip={Boolean(latestItinerary || routeTripId)}
@@ -310,6 +378,8 @@ function App() {
         activeUserId={activeUserId}
         activeMemCount={activeMemCount}
         isDirty={isItineraryDirty}
+        themeMode={themeMode}
+        onChangeThemeMode={handleChangeThemeMode}
         onShowHome={showHome}
         onShowResult={() => {
           if (latestItinerary) {
@@ -320,66 +390,188 @@ function App() {
         onShowMemory={showMemoryMetrics}
       />
 
-      <main className="max-w-6xl mx-auto px-4">
-        {currentView === "home" && (
-          <Home
-            activeUserId={activeUserId}
-            guestMemories={guestMemories}
-            chatSessionId={chatSessionId}
-            latestItinerary={latestItinerary}
-            onChatSessionChange={handleChatSessionChange}
-            onGenerated={handleGenerated}
-            onOpenResult={() => {
-              if (latestItinerary) {
-                showResult(latestItinerary);
-              }
-            }}
-          />
-        )}
+      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 pt-6 pb-16 overflow-x-clip">
+        <div ref={viewPaneRef} className="miro-tab-pane">
+          {currentView === "home" && (
+            <Home
+              activeUserId={activeUserId}
+              guestMemories={guestMemories}
+              chatSessionId={chatSessionId}
+              latestItinerary={latestItinerary}
+              onChatSessionChange={handleChatSessionChange}
+              onGenerated={handleGenerated}
+              onOpenResult={() => {
+                if (latestItinerary) {
+                  showResult(latestItinerary);
+                }
+              }}
+            />
+          )}
 
-        {currentView === "result" && routeLoading && (
-          <div className="mb-4 rounded-md border bg-white px-4 py-3 text-sm text-slate-500">
-            Loading itinerary from link...
-          </div>
-        )}
-        {currentView === "result" && routeError && (
-          <div className="mb-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {routeError}
-          </div>
-        )}
-        {currentView === "result" && (
-          <Result
-            itinerary={latestItinerary}
-            activeUserId={activeUserId}
-            guestMemories={guestMemories}
-            latestRunMetrics={latestRunMetrics}
-            isDirty={isItineraryDirty}
-            onBackHome={showHome}
-            onViewHistory={showHistory}
-            onUpdated={updateCurrentItinerary}
-            onSaved={() => setIsItineraryDirty(false)}
-          />
-        )}
+          {currentView === "result" && routeLoading && (
+            <div className="mb-4 rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-4 py-3 text-sm text-[var(--miro-slate)]">
+              Loading itinerary from link...
+            </div>
+          )}
+          {currentView === "result" && routeError && (
+            <div className="mb-4 rounded-xl border border-[var(--miro-red-border)] bg-[var(--miro-red-bg)] px-4 py-3 text-sm text-[var(--miro-red-ink)]">
+              {routeError}
+            </div>
+          )}
+          {currentView === "result" && (
+            <Result
+              itinerary={latestItinerary}
+              activeUserId={activeUserId}
+              guestMemories={guestMemories}
+              latestRunMetrics={latestRunMetrics}
+              isDirty={isItineraryDirty}
+              onBackHome={showHome}
+              onViewHistory={showHistory}
+              onUpdated={updateCurrentItinerary}
+              onSaved={() => setIsItineraryDirty(false)}
+            />
+          )}
 
-        {currentView === "history" && (
-          <History
-            active
-            activeUserId={activeUserId}
-            onOpenTrip={openTrip}
-          />
-        )}
+          {currentView === "history" && (
+            <History
+              active
+              activeUserId={activeUserId}
+              onOpenTrip={openTrip}
+            />
+          )}
 
-        {currentView === "memory" && (
-          <MemoryMetrics
-            active
-            activeUserId={activeUserId}
-            guestMemories={guestMemories}
-            onSwitchAccount={handleSwitchAccount}
-            onUpdateGuestMemories={handleUpdateGuestMemories}
-            onMemberMemoryCountChange={setMemberMemoryCount}
-          />
-        )}
+          {currentView === "memory" && (
+            <MemoryMetrics
+              active
+              activeUserId={activeUserId}
+              guestMemories={guestMemories}
+              onSwitchAccount={handleSwitchAccount}
+              onUpdateGuestMemories={handleUpdateGuestMemories}
+              onMemberMemoryCountChange={setMemberMemoryCount}
+            />
+          )}
+        </div>
       </main>
+
+      {/* Miro-style Dark Multi-Column Footer */}
+      <footer className="bg-[var(--miro-footer-bg)] text-white border-t border-white/10">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14">
+          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8 pb-12 border-b border-white/10">
+            <div className="col-span-2 lg:col-span-2 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="M4 19V5L9.5 13L15 5V19M15 11.5L20 5V19"
+                      stroke="currentColor"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+                <span className="text-lg font-semibold tracking-tight text-white">
+                  ai.travel
+                </span>
+              </div>
+              <p className="text-sm text-[#a5a8b5] max-w-sm leading-relaxed">
+                The AI-powered visual trip workspace. Turn multi-city ideas into
+                weather-adapted itineraries, budget boards, and interactive maps.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                  5 Live Agent Tools
+                </span>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                  Critic Verified
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-sm font-medium text-white">Workspace</div>
+              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
+                <li>
+                  <button
+                    type="button"
+                    onClick={showHome}
+                    className="hover:text-white transition cursor-pointer"
+                  >
+                    AI Chat &amp; Form
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={showHistory}
+                    className="hover:text-white transition cursor-pointer"
+                  >
+                    Saved Trips
+                  </button>
+                </li>
+                {latestItinerary && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => showResult(latestItinerary)}
+                      className="hover:text-white transition cursor-pointer"
+                    >
+                      Active Trip Board
+                    </button>
+                  </li>
+                )}
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-sm font-medium text-white">Intelligence</div>
+              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
+                <li>
+                  <button
+                    type="button"
+                    onClick={showMemoryMetrics}
+                    className="hover:text-white transition cursor-pointer"
+                  >
+                    Travel Preferences
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={showMemoryMetrics}
+                    className="hover:text-white transition cursor-pointer"
+                  >
+                    Agent Observability
+                  </button>
+                </li>
+                <li>
+                  <span className="text-[#8e91a0]">OpenStreetMap Routes</span>
+                </li>
+              </ul>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="text-sm font-medium text-white">Export &amp; Sync</div>
+              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
+                <li>PDF Printable Dossier</li>
+                <li>Markdown Itinerary</li>
+                <li>Visitor &amp; SQLite Memory</li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="pt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#a5a8b5]">
+            <span>ai.travel · Visual Multi-City Trip Workspace</span>
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-white/90">
+                <span className="h-2 w-2 rounded-full bg-[#00b473]" />
+                Real-Time SSE Stream
+              </span>
+              <span>© {new Date().getFullYear()} ai.travel</span>
+            </div>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

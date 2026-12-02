@@ -82,27 +82,29 @@ export default function SseProgressPanel({
 
   return (
     <div
-      className={`rounded-xl border border-slate-200 bg-slate-50 ${
-        compact ? "p-3 space-y-2" : "p-4 space-y-3"
+      className={`rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] ${
+        compact ? "p-3.5 space-y-2.5" : "p-5 space-y-3"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-800">
-        <span className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--miro-ink)]">
+        <span className="flex items-center gap-2">
           <span
-            className={`inline-block h-2 w-2 rounded-full ${
-              isRunning ? "bg-blue-600 animate-pulse" : "bg-emerald-600"
+            className={`inline-block h-2.5 w-2.5 rounded-full ${
+              isRunning
+                ? "bg-[var(--miro-blue)] animate-pulse"
+                : "bg-[var(--miro-success)]"
             }`}
           />
           ⚡ Live Agent Execution
         </span>
         <div className="flex items-center gap-2">
-          <span className="font-normal text-slate-500">{statusText}</span>
+          <span className="font-normal text-[var(--miro-slate)]">{statusText}</span>
           {isRunning && onCancel && (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-[11px]"
+              className="h-7 px-3 text-[11px]"
               onClick={onCancel}
             >
               Stop
@@ -116,15 +118,15 @@ export default function SseProgressPanel({
           {steps.map((step) => (
             <li
               key={step.id}
-              className={`flex items-center justify-between gap-3 rounded-lg border px-2.5 py-1.5 text-xs ${
+              className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs ${
                 step.status === "done"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  ? "border-[var(--miro-teal)]/30 bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]"
                   : step.status === "warn"
-                    ? "border-amber-200 bg-amber-50 text-amber-900"
-                    : "border-blue-200 bg-blue-50 text-blue-900"
+                    ? "border-[var(--miro-yellow-deep)]/30 bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]"
+                    : "border-[var(--miro-blue)]/30 bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]"
               }`}
             >
-              <span className="break-words">
+              <span className="break-words font-medium">
                 {step.status === "done"
                   ? "✅"
                   : step.status === "warn"
@@ -133,7 +135,7 @@ export default function SseProgressPanel({
                 {step.message}
               </span>
               {step.durationMs != null && (
-                <span className="shrink-0 font-mono text-[11px] text-slate-500">
+                <span className="shrink-0 font-mono text-[11px] opacity-80">
                   {step.durationMs} ms
                 </span>
               )}
@@ -143,7 +145,7 @@ export default function SseProgressPanel({
       )}
 
       {metrics && (
-        <div className="text-[11px] text-slate-500 font-mono">
+        <div className="text-[11px] text-[var(--miro-slate)] font-mono pt-1 border-t border-[var(--miro-hairline-soft)]">
           Run: {metrics.run_id} · LLM Calls: {metrics.llm_call_count} · Tools:{" "}
           {metrics.tool_call_count} · Revision:{" "}
           {metrics.revision_triggered ? "Yes" : "No"}

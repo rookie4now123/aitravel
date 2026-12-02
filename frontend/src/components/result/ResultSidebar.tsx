@@ -29,7 +29,7 @@ export default function ResultSidebar({
   return (
     <>
       {/* Mobile / Tablet Compact Sticky Action Bar */}
-      <div className="lg:hidden sticky top-[62px] z-20 rounded-xl border border-slate-200 bg-white/95 backdrop-blur p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2">
+      <div className="lg:hidden sticky top-[104px] z-20 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)]/95 backdrop-blur p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={onBackHome}>
             ← Plan
@@ -42,7 +42,7 @@ export default function ResultSidebar({
           </Button>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button size="sm" disabled={exportingPdf} onClick={onExportPdf}>
+          <Button size="sm" variant="blue" disabled={exportingPdf} onClick={onExportPdf}>
             {exportingPdf ? "PDF..." : "PDF"}
           </Button>
           <Button
@@ -57,50 +57,65 @@ export default function ResultSidebar({
       </div>
 
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden lg:block lg:sticky lg:top-20">
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center justify-between text-base">
-              <span>Itinerary Guide</span>
+      <aside className="hidden lg:block lg:sticky lg:top-28">
+        <Card className="border-[var(--miro-hairline)]">
+          <CardHeader className="pb-3 border-b border-[var(--miro-hairline-soft)]">
+            <CardTitle className="flex items-center justify-between text-base font-medium">
+              <span>Board Guide</span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   isDirty
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    ? "bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]"
+                    : "bg-[var(--miro-success)] text-white"
                 }`}
               >
                 {isDirty ? "Unsaved" : "Saved"}
               </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <nav className="flex flex-col gap-1.5 text-sm text-slate-600">
-              <a href="#sec-overview" className="hover:text-slate-900">
+          <CardContent className="space-y-4 pt-4">
+            <nav className="flex flex-col gap-1 text-sm text-[var(--miro-slate)]">
+              <a
+                href="#sec-overview"
+                className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+              >
                 Overview &amp; Trust
               </a>
               {hasLegs && (
-                <a href="#sec-legs" className="hover:text-slate-900">
+                <a
+                  href="#sec-legs"
+                  className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+                >
                   Inter-City Travel Legs
                 </a>
               )}
-              <a href="#sec-budget" className="hover:text-slate-900">
+              <a
+                href="#sec-budget"
+                className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+              >
                 Budget &amp; Weather
               </a>
-              <a href="#sec-daily" className="hover:text-slate-900">
+              <a
+                href="#sec-daily"
+                className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+              >
                 Daily Itinerary &amp; Map
               </a>
-              <a href="#sec-adjust" className="hover:text-slate-900">
+              <a
+                href="#sec-adjust"
+                className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+              >
                 AI Adjustment &amp; Q&amp;A
               </a>
-              <a href="#sec-expenses" className="hover:text-slate-900">
+              <a
+                href="#sec-expenses"
+                className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
+              >
                 Day-by-Day Expenses
               </a>
             </nav>
 
-            <div className="space-y-2 pt-2 border-t">
-              <Button variant="outline" onClick={onBackHome} className="w-full">
-                ← Return to Plan
-              </Button>
+            <div className="space-y-2 pt-3 border-t border-[var(--miro-hairline-soft)]">
               <Button disabled={saving} onClick={onSave} className="w-full">
                 {saving
                   ? "Saving..."
@@ -109,13 +124,7 @@ export default function ResultSidebar({
                     : "Save Update"}
               </Button>
               <Button
-                variant="outline"
-                onClick={onViewHistory}
-                className="w-full"
-              >
-                Saved Trips
-              </Button>
-              <Button
+                variant="blue"
                 disabled={exportingPdf}
                 onClick={onExportPdf}
                 className="w-full"
@@ -129,6 +138,16 @@ export default function ResultSidebar({
                 className="w-full"
               >
                 {exportingMarkdown ? "Preparing..." : "Export Markdown"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={onViewHistory}
+                className="w-full"
+              >
+                Saved Trips
+              </Button>
+              <Button variant="ghost" onClick={onBackHome} className="w-full">
+                ← Return to Workspace
               </Button>
             </div>
           </CardContent>

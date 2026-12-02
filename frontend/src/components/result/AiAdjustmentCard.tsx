@@ -106,14 +106,22 @@ export default function AiAdjustmentCard({
   }
 
   return (
-    <Card id="sec-adjust">
-      <CardHeader>
-        <CardTitle>✨ Intelligent Adjustment &amp; Q&amp;A</CardTitle>
+    <Card
+      id="sec-adjust"
+      className="border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]"
+    >
+      <CardHeader className="border-b border-[var(--miro-blue)]/15 pb-4">
+        <CardTitle className="flex items-center gap-2.5">
+          <span className="rounded-full bg-[var(--miro-blue)] px-3 py-0.5 text-xs font-semibold text-white">
+            AI Co-Pilot
+          </span>
+          <span>Intelligent Adjustment &amp; Q&amp;A</span>
+        </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-3.5 pt-5">
         <div className="flex flex-wrap gap-3 items-end">
           <div className="flex-1 min-w-[240px]">
-            <label className="block text-xs font-medium mb-1.5 text-slate-600">
+            <label className="block text-xs font-medium mb-1.5 text-[var(--miro-slate)]">
               Target Day or Question
             </label>
             <Select value={editScope} onValueChange={setEditScope}>
@@ -134,7 +142,7 @@ export default function AiAdjustmentCard({
               </SelectContent>
             </Select>
           </div>
-          <Button disabled={editing} onClick={handleEditOrQuestion}>
+          <Button variant="blue" disabled={editing} onClick={handleEditOrQuestion}>
             {editing
               ? "Working..."
               : editScope === "ask_question"
@@ -155,16 +163,16 @@ export default function AiAdjustmentCard({
         />
 
         {qaHistory.length > 0 && (
-          <div className="space-y-2 max-h-64 overflow-y-auto pt-1">
+          <div className="space-y-2.5 max-h-64 overflow-y-auto pt-1">
             {qaHistory.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-sm space-y-1"
+                className="rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-3.5 text-sm space-y-1.5"
               >
-                <div className="text-xs font-semibold text-blue-900">
+                <div className="text-xs font-semibold text-[var(--miro-blue)]">
                   You: {item.question}
                 </div>
-                <div className="text-slate-800 whitespace-pre-wrap">
+                <div className="text-[var(--miro-ink)] whitespace-pre-wrap leading-relaxed">
                   {item.answer}
                 </div>
               </div>

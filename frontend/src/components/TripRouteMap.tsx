@@ -1,6 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  SegmentedPillGroup,
+  useSegmentedPillItem,
+} from "@/components/ui/SegmentedPillGroup";
 import type { TravelLeg } from "../types";
+
+function MapDayPill({
+  value,
+  label,
+  onClick,
+}: {
+  value: string;
+  label: string;
+  onClick: () => void;
+}) {
+  const { ref, isActive, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(value);
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-pressed={isActive}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      onClick={onClick}
+      className={`relative z-10 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
+        isActive
+          ? "text-white"
+          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
 
 export interface TripMapPoint {
   key: string;
@@ -90,19 +125,19 @@ function buildPopupElement(
 ): HTMLElement {
   const wrap = document.createElement("div");
   wrap.style.maxWidth = "230px";
-  wrap.style.fontFamily = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+  wrap.style.fontFamily = "'Roobert PRO', 'Plus Jakarta Sans', -apple-system, sans-serif";
   wrap.style.fontSize = "12px";
   wrap.style.lineHeight = "1.4";
 
   const title = document.createElement("div");
-  title.style.fontWeight = "700";
+  title.style.fontWeight = "600";
   title.style.marginBottom = "2px";
   title.textContent = titleText;
   wrap.appendChild(title);
 
   if (metaText) {
     const meta = document.createElement("div");
-    meta.style.color = "#475569";
+    meta.style.color = "#555a6a";
     meta.style.marginBottom = "2px";
     meta.textContent = metaText;
     wrap.appendChild(meta);
@@ -110,7 +145,7 @@ function buildPopupElement(
 
   if (subText) {
     const sub = document.createElement("div");
-    sub.style.color = "#64748b";
+    sub.style.color = "#6b6f7e";
     sub.style.marginBottom = "4px";
     sub.textContent = subText;
     wrap.appendChild(sub);
@@ -122,7 +157,7 @@ function buildPopupElement(
   )}`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.style.color = "#1d4ed8";
+  link.style.color = "#4262ff";
   link.style.fontWeight = "600";
   link.textContent = "Open in Google Maps ↗";
   wrap.appendChild(link);
@@ -309,12 +344,12 @@ export default function TripRouteMap({
         const mode = (leg.mode || "flight").toLowerCase();
         const strokeColor =
           mode === "flight"
-            ? "#2563eb"
+            ? "#4262ff"
             : mode === "vessel"
-              ? "#0d9488"
+              ? "#0fbcb0"
               : mode === "train"
-                ? "#7c3aed"
-                : "#059669";
+                ? "#1c1c1e"
+                : "#fcb900";
         const dashArray =
           mode === "flight" ? "8, 6" : mode === "vessel" ? "3, 6" : undefined;
 
@@ -362,8 +397,8 @@ export default function TripRouteMap({
         ];
         const originPin = L.circleMarker(originCoord, {
           radius: 8,
-          fillColor: "#0f172a",
-          color: "#ffffff",
+          fillColor: "#ffd02f",
+          color: "#1c1c1e",
           weight: 2,
           fillOpacity: 1,
         });
@@ -391,8 +426,8 @@ export default function TripRouteMap({
 
       const isHotel = point.kind === "hotel";
       const iconHtml = isHotel
-        ? `<div style="background:#0f172a;color:#fff;border:2px solid #fff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.25);white-space:nowrap;">🏨</div>`
-        : `<div style="background:#1d4ed8;color:#fff;border:2px solid #fff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,0.25);white-space:nowrap;">D${point.dayIndex}</div>`;
+        ? `<div style="background:#1c1c1e;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">🏨</div>`
+        : `<div style="background:#4262ff;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">D${point.dayIndex}</div>`;
 
       const icon = L.divIcon({
         className: "custom-trip-pin",
@@ -418,9 +453,9 @@ export default function TripRouteMap({
       pointsByDay.forEach((coords) => {
         if (coords.length >= 2) {
           L.polyline(coords, {
-            color: "#3b82f6",
+            color: "#4262ff",
             weight: 3,
-            opacity: 0.75,
+            opacity: 0.82,
           }).addTo(group);
         }
       });
@@ -453,7 +488,7 @@ export default function TripRouteMap({
           const cityName = dayCities?.[activeDay] || targetCity;
           const cityMarker = L.circleMarker(cityCoord, {
             radius: 8,
-            fillColor: "#1d4ed8",
+            fillColor: "#4262ff",
             color: "#ffffff",
             weight: 2,
             fillOpacity: 0.95,
@@ -521,7 +556,7 @@ export default function TripRouteMap({
 
   if (validPoints.length === 0 && validLegs.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+      <div className="rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-6 text-center text-sm text-[var(--miro-slate)]">
         No coordinates available for map pins yet.
       </div>
     );
@@ -530,27 +565,27 @@ export default function TripRouteMap({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          <Button
-            type="button"
-            size="sm"
-            variant={activeDay === "all" ? "default" : "outline"}
+        <SegmentedPillGroup
+          value={String(activeDay)}
+          role="group"
+          aria-label="Route day filter"
+          className="flex-wrap gap-1 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1"
+          pillClassName="bg-[var(--miro-blue)]"
+        >
+          <MapDayPill
+            value="all"
+            label={`Full Route${validLegs.length > 0 ? ` (${validLegs.length} legs)` : ""}`}
             onClick={() => setDay("all")}
-          >
-            Full Route {validLegs.length > 0 ? `(${validLegs.length} legs)` : ""}
-          </Button>
+          />
           {dayTabs.map(([dayIdx, label]) => (
-            <Button
+            <MapDayPill
               key={dayIdx}
-              type="button"
-              size="sm"
-              variant={activeDay === dayIdx ? "default" : "outline"}
+              value={String(dayIdx)}
+              label={label}
               onClick={() => setDay(dayIdx)}
-            >
-              {label}
-            </Button>
+            />
           ))}
-        </div>
+        </SegmentedPillGroup>
         <Button
           type="button"
           size="sm"
@@ -562,7 +597,7 @@ export default function TripRouteMap({
       </div>
 
       {loadError ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800">
+        <div className="rounded-xl border border-[var(--miro-yellow-deep)]/40 bg-[var(--miro-surface-yellow)] p-4 text-xs text-[var(--miro-yellow-dark)]">
           Map tile script could not load ({loadError}). Route coordinates summary:{" "}
           {validLegs.length > 0
             ? validLegs.map((l) => `${l.from_city} -> ${l.to_city}`).join(" | ")
@@ -571,33 +606,33 @@ export default function TripRouteMap({
       ) : (
         <div
           ref={mapContainer}
-          className="w-full rounded-xl border border-slate-200 overflow-hidden bg-slate-100"
+          className="w-full rounded-xl border border-[var(--miro-hairline)] overflow-hidden bg-[var(--miro-surface)]"
           style={{ height, zIndex: 1 }}
         />
       )}
 
       {fallbackNotice && !loadError && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-800">
+        <div className="rounded-xl border border-[var(--miro-blue)]/30 bg-[var(--miro-surface-featured)] px-3 py-1.5 text-xs text-[var(--miro-blue)]">
           {fallbackNotice}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--miro-slate)]">
         <div className="flex flex-wrap items-center gap-3">
           <span>🔵 Day Spot</span>
           <span>🏨 Hotel</span>
           {validLegs.length > 0 && (
             <>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-4 border-t-2 border-dashed border-blue-600" />
+                <span className="inline-block w-4 border-t-2 border-dashed border-[var(--miro-blue)]" />
                 Flight
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-4 border-t-2 border-violet-600" />
+                <span className="inline-block w-4 border-t-2 border-[var(--miro-ink)]" />
                 Train
               </span>
               <span className="inline-flex items-center gap-1">
-                <span className="inline-block w-4 border-t-2 border-emerald-600" />
+                <span className="inline-block w-4 border-t-2 border-[#fcb900]" />
                 Car
               </span>
             </>

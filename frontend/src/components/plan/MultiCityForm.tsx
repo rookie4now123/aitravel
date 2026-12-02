@@ -316,20 +316,25 @@ export default function MultiCityForm({
 
   return (
     <div className="space-y-5">
-      <Card>
-        <CardHeader>
+      <Card className="border-[var(--miro-hairline)]">
+        <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
           <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>📍 Worldwide Route, Stops &amp; Dates</span>
-            <span className="text-xs font-normal text-slate-500">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]">
+                Step 1
+              </span>
+              <span>Worldwide Route, Stops &amp; Dates</span>
+            </div>
+            <span className="text-xs font-normal text-[var(--miro-slate)]">
               Single-city or ordered multi-city stops
             </span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-5 pt-5">
           {/* Origin, Mode, Return */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Departure Origin (optional)
               </label>
               <Input
@@ -341,7 +346,7 @@ export default function MultiCityForm({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Inter-City Transport
               </label>
               <Select
@@ -362,8 +367,8 @@ export default function MultiCityForm({
                 </SelectContent>
               </Select>
             </div>
-            <div className="flex items-end pb-2">
-              <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <div className="flex items-end pb-2.5">
+              <label className="flex items-center gap-2.5 text-sm cursor-pointer">
                 <Checkbox
                   checked={returnToOrigin}
                   disabled={!origin.trim()}
@@ -371,7 +376,13 @@ export default function MultiCityForm({
                     setReturnToOrigin(Boolean(checked))
                   }
                 />
-                <span className={!origin.trim() ? "text-slate-400" : ""}>
+                <span
+                  className={
+                    !origin.trim()
+                      ? "text-[var(--miro-muted)]"
+                      : "text-[var(--miro-ink)]"
+                  }
+                >
                   Return to origin at end (Round-trip)
                 </span>
               </label>
@@ -379,9 +390,9 @@ export default function MultiCityForm({
           </div>
 
           {/* Ordered Destination Stops */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">
+              <label className="text-sm font-medium text-[var(--miro-ink)]">
                 Destination Stops (Ordered)
               </label>
               <Button
@@ -399,11 +410,11 @@ export default function MultiCityForm({
               </Button>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {stops.map((stop, idx) => (
                 <div
                   key={stop.id}
-                  className="grid grid-cols-1 md:grid-cols-[1fr_130px_auto] gap-2 items-center"
+                  className="grid grid-cols-1 md:grid-cols-[1fr_140px_auto] gap-2.5 items-center"
                 >
                   <Input
                     value={stop.city}
@@ -434,7 +445,7 @@ export default function MultiCityForm({
                       )
                     }
                   />
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     {stops.length > 1 && (
                       <>
                         <Button
@@ -480,7 +491,7 @@ export default function MultiCityForm({
           {/* Dates, Travelers, Duration */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Start Date
               </label>
               <Input
@@ -490,7 +501,7 @@ export default function MultiCityForm({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 End Date
               </label>
               <Input
@@ -500,7 +511,7 @@ export default function MultiCityForm({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Travelers
               </label>
               <Input
@@ -514,14 +525,14 @@ export default function MultiCityForm({
               />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Duration
               </label>
               <div
-                className={`flex items-center justify-center h-10 px-3 rounded-md text-sm font-semibold border ${
+                className={`flex items-center justify-center h-11 px-3 rounded-lg text-sm font-semibold border ${
                   hasInvalidDates || hasDaysMismatch
-                    ? "bg-amber-50 border-amber-300 text-amber-900"
-                    : "bg-slate-100 border-transparent text-slate-800"
+                    ? "bg-[var(--miro-surface-yellow)] border-[var(--miro-yellow-deep)]/40 text-[var(--miro-yellow-dark)]"
+                    : "bg-[var(--miro-surface)] border-[var(--miro-hairline)] text-[var(--miro-ink)]"
                 }`}
               >
                 {hasInvalidDates
@@ -534,7 +545,7 @@ export default function MultiCityForm({
           </div>
 
           {hasDaysMismatch && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="rounded-lg border border-[var(--miro-yellow-deep)]/40 bg-[var(--miro-surface-yellow)] px-3.5 py-2.5 text-xs font-medium text-[var(--miro-yellow-dark)]">
               Assigned stop days ({specifiedDaysSum}) exceed total trip duration (
               {dayCount} days). Extend your end date or reduce stop days.
             </div>
@@ -542,14 +553,19 @@ export default function MultiCityForm({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>⚙️ Preferences &amp; Budget</CardTitle>
+      <Card className="border-[var(--miro-hairline)]">
+        <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
+          <CardTitle className="flex items-center gap-2.5">
+            <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
+              Step 2
+            </span>
+            <span>Preferences &amp; Budget</span>
+          </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-5">
+        <CardContent className="space-y-5 pt-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Pace Preference
               </label>
               <Select value={pace} onValueChange={setPace}>
@@ -564,7 +580,7 @@ export default function MultiCityForm({
               </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Accommodation
               </label>
               <Select value={hotelLevel} onValueChange={setHotelLevel}>
@@ -580,7 +596,7 @@ export default function MultiCityForm({
               </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label className="block text-sm font-medium mb-1.5 text-[var(--miro-ink)]">
                 Total Group Budget (USD)
               </label>
               <Input
@@ -590,7 +606,7 @@ export default function MultiCityForm({
                 onChange={(e) => setBudget(Math.max(0, Number(e.target.value) || 0))}
               />
               {travelers > 1 && budget > 0 && (
-                <div className="mt-1 text-[11px] text-slate-500">
+                <div className="mt-1.5 text-xs text-[var(--miro-slate)]">
                   ~${Math.round(budget / travelers).toLocaleString()} per person
                 </div>
               )}
@@ -598,67 +614,88 @@ export default function MultiCityForm({
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="block text-sm font-medium mb-2.5 text-[var(--miro-ink)]">
               Travel Preferences
             </label>
-            <div className="flex flex-wrap gap-3">
-              {PREFERENCE_OPTIONS.map((option) => (
-                <label
-                  key={option}
-                  className="flex items-center gap-2 text-sm cursor-pointer"
-                >
-                  <Checkbox
-                    checked={preferences.includes(option)}
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        setPreferences((prev) => [...prev, option]);
-                      } else {
-                        setPreferences((prev) =>
-                          prev.filter((p) => p !== option)
-                        );
-                      }
-                    }}
-                  />
-                  <span>{option}</span>
-                </label>
-              ))}
+            <div className="flex flex-wrap gap-2.5">
+              {PREFERENCE_OPTIONS.map((option) => {
+                const checked = preferences.includes(option);
+                return (
+                  <label
+                    key={option}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium cursor-pointer transition ${
+                      checked
+                        ? "border-[var(--miro-primary)] bg-[var(--miro-primary)] text-[var(--miro-on-primary)]"
+                        : "border-[var(--miro-hairline)] bg-[var(--miro-canvas)] text-[var(--miro-steel)] hover:bg-[var(--miro-surface)]"
+                    }`}
+                  >
+                    <Checkbox
+                      className="sr-only"
+                      checked={checked}
+                      onCheckedChange={(isChecked) => {
+                        if (isChecked) {
+                          setPreferences((prev) => [...prev, option]);
+                        } else {
+                          setPreferences((prev) =>
+                            prev.filter((p) => p !== option)
+                          );
+                        }
+                      }}
+                    />
+                    <span>{option}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">
+            <label className="block text-sm font-medium mb-2.5 text-[var(--miro-ink)]">
               Dietary Preferences
             </label>
-            <div className="flex flex-wrap gap-3">
-              {DIETARY_OPTIONS.map((option) => (
-                <label
-                  key={option}
-                  className="flex items-center gap-2 text-sm cursor-pointer"
-                >
-                  <Checkbox
-                    checked={dietaryPreferences.includes(option)}
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        setDietaryPreferences((prev) => [...prev, option]);
-                      } else {
-                        setDietaryPreferences((prev) =>
-                          prev.filter((p) => p !== option)
-                        );
-                      }
-                    }}
-                  />
-                  <span>{option}</span>
-                </label>
-              ))}
+            <div className="flex flex-wrap gap-2.5">
+              {DIETARY_OPTIONS.map((option) => {
+                const checked = dietaryPreferences.includes(option);
+                return (
+                  <label
+                    key={option}
+                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium cursor-pointer transition ${
+                      checked
+                        ? "border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]"
+                        : "border-[var(--miro-hairline)] bg-[var(--miro-canvas)] text-[var(--miro-steel)] hover:bg-[var(--miro-surface)]"
+                    }`}
+                  >
+                    <Checkbox
+                      className="sr-only"
+                      checked={checked}
+                      onCheckedChange={(isChecked) => {
+                        if (isChecked) {
+                          setDietaryPreferences((prev) => [...prev, option]);
+                        } else {
+                          setDietaryPreferences((prev) =>
+                            prev.filter((p) => p !== option)
+                          );
+                        }
+                      }}
+                    />
+                    <span>{option}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-            <span>💬 Additional Requirements &amp; Engine</span>
+      <Card className="border-[var(--miro-hairline)]">
+        <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
+          <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]">
+                Step 3
+              </span>
+              <span>Additional Requirements &amp; Engine</span>
+            </div>
             <div className="w-72">
               <Select
                 value={engineMode}
@@ -681,14 +718,14 @@ export default function MultiCityForm({
             </div>
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-5">
           <Textarea
             rows={3}
             value={notes}
             placeholder="Optional: special requests, jet-lag pacing, sunset viewpoints, accessibility needs..."
             onChange={(e) => setNotes(e.target.value)}
           />
-          <div className="flex gap-2">
+          <div className="flex gap-2.5">
             <Button
               type="button"
               className="flex-1"

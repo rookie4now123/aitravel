@@ -21,25 +21,29 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
   }, [itinerary]);
 
   return (
-    <Card id="sec-budget">
-      <CardHeader>
+    <Card id="sec-budget" className="border-[var(--miro-hairline)]">
+      <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>💰 Budget Details</span>
-          <span className="text-base font-extrabold text-blue-700">
+          <span className="rounded-full border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] px-4 py-1 text-sm font-semibold text-[var(--miro-blue)]">
             Est. Total: ${itinerary.estimated_budget.toFixed(2)} (
             {itinerary.days.length}d)
           </span>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="pt-5">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {budgetItems.map((item) => (
             <div
               key={item.label}
-              className="text-center p-3.5 bg-slate-50 border rounded-xl"
+              className="text-center p-4 bg-[var(--miro-surface)] border border-[var(--miro-hairline-soft)] rounded-2xl"
             >
-              <div className="text-xs text-slate-500">{item.label}</div>
-              <div className="text-lg font-bold mt-1">{item.value}</div>
+              <div className="text-xs font-medium text-[var(--miro-slate)]">
+                {item.label}
+              </div>
+              <div className="text-2xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
+                {item.value}
+              </div>
             </div>
           ))}
         </div>
@@ -52,47 +56,50 @@ export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
   const dayBudgetItems = useMemo(() => computeDayBudgets(itinerary), [itinerary]);
 
   return (
-    <Card id="sec-expenses">
-      <CardHeader>
+    <Card id="sec-expenses" className="border-[var(--miro-hairline)]">
+      <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle>🧾 Day-by-Day Expenses</CardTitle>
       </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+      <CardContent className="pt-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {dayBudgetItems.map((item) => (
-            <div key={item.key} className="p-4 border rounded-xl bg-white">
+            <div
+              key={item.key}
+              className="p-4 border border-[var(--miro-hairline)] rounded-2xl bg-[var(--miro-surface-soft)]"
+            >
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5">
-                  <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-bold text-white">
+                  <span className="rounded-full bg-[var(--miro-primary)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-on-primary)]">
                     {item.title}
                   </span>
                   {item.city && (
-                    <span className="rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                    <span className="rounded-full bg-[var(--miro-teal-light)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-moss-dark)]">
                       {item.city}
                     </span>
                   )}
                 </div>
               </div>
-              <div className="text-xs font-medium text-slate-600 mb-2 truncate">
+              <div className="text-xs font-medium text-[var(--miro-slate)] mb-3 truncate">
                 {item.subtitle}
               </div>
-              <div className="space-y-1 text-xs">
+              <div className="space-y-1.5 text-xs text-[var(--miro-ink)]">
                 <div className="flex justify-between">
-                  <span>Tickets</span>
-                  <strong>${item.tickets.toFixed(0)}</strong>
+                  <span className="text-[var(--miro-slate)]">Tickets</span>
+                  <strong className="font-medium">${item.tickets.toFixed(0)}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Meals</span>
-                  <strong>${item.meals.toFixed(0)}</strong>
+                  <span className="text-[var(--miro-slate)]">Meals</span>
+                  <strong className="font-medium">${item.meals.toFixed(0)}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Transport</span>
-                  <strong>${item.transport.toFixed(0)}</strong>
+                  <span className="text-[var(--miro-slate)]">Transport</span>
+                  <strong className="font-medium">${item.transport.toFixed(0)}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Hotel</span>
-                  <strong>${item.hotel.toFixed(0)}</strong>
+                  <span className="text-[var(--miro-slate)]">Hotel</span>
+                  <strong className="font-medium">${item.hotel.toFixed(0)}</strong>
                 </div>
-                <div className="flex justify-between border-t pt-1 font-bold text-sm">
+                <div className="flex justify-between border-t border-[var(--miro-hairline)] pt-2 font-semibold text-sm text-[var(--miro-blue)]">
                   <span>Day Total</span>
                   <span>${item.total.toFixed(0)}</span>
                 </div>
