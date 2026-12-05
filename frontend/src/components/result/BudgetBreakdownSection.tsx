@@ -1,24 +1,24 @@
-import { useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Itinerary } from "../../types";
-import { computeDayBudgets } from "../../utils/tripFormatters";
+import { useMemo } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { Itinerary } from '../../types'
+import { computeDayBudgets } from '../../utils/tripFormatters'
 
 export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
   const budgetItems = useMemo(() => {
-    const b = itinerary.budget_breakdown;
+    const b = itinerary.budget_breakdown
     return [
-      { label: "Attraction Tickets", value: `$${b.tickets.toFixed(0)}` },
-      { label: "Accommodation", value: `$${b.hotel.toFixed(0)}` },
-      { label: "Meals", value: `$${b.meals.toFixed(0)}` },
+      { label: 'Attraction Tickets', value: `$${b.tickets.toFixed(0)}` },
+      { label: 'Accommodation', value: `$${b.hotel.toFixed(0)}` },
+      { label: 'Meals', value: `$${b.meals.toFixed(0)}` },
       {
         label:
           itinerary.intercity_legs.length > 0
-            ? "Transport (Local + Inter-City)"
-            : "Transportation",
+            ? 'Transport (Local + Inter-City)'
+            : 'Transportation',
         value: `$${b.transport.toFixed(0)}`,
       },
-    ];
-  }, [itinerary]);
+    ]
+  }, [itinerary])
 
   return (
     <Card id="sec-budget" className="border-[var(--miro-hairline)]">
@@ -49,11 +49,14 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
         </div>
       </CardContent>
     </Card>
-  );
+  )
 }
 
 export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
-  const dayBudgetItems = useMemo(() => computeDayBudgets(itinerary), [itinerary]);
+  const dayBudgetItems = useMemo(
+    () => computeDayBudgets(itinerary),
+    [itinerary],
+  )
 
   return (
     <Card id="sec-expenses" className="border-[var(--miro-hairline)]">
@@ -85,19 +88,27 @@ export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
               <div className="space-y-1.5 text-xs text-[var(--miro-ink)]">
                 <div className="flex justify-between">
                   <span className="text-[var(--miro-slate)]">Tickets</span>
-                  <strong className="font-medium">${item.tickets.toFixed(0)}</strong>
+                  <strong className="font-medium">
+                    ${item.tickets.toFixed(0)}
+                  </strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--miro-slate)]">Meals</span>
-                  <strong className="font-medium">${item.meals.toFixed(0)}</strong>
+                  <strong className="font-medium">
+                    ${item.meals.toFixed(0)}
+                  </strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--miro-slate)]">Transport</span>
-                  <strong className="font-medium">${item.transport.toFixed(0)}</strong>
+                  <strong className="font-medium">
+                    ${item.transport.toFixed(0)}
+                  </strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[var(--miro-slate)]">Hotel</span>
-                  <strong className="font-medium">${item.hotel.toFixed(0)}</strong>
+                  <strong className="font-medium">
+                    ${item.hotel.toFixed(0)}
+                  </strong>
                 </div>
                 <div className="flex justify-between border-t border-[var(--miro-hairline)] pt-2 font-semibold text-sm text-[var(--miro-blue)]">
                   <span>Day Total</span>
@@ -109,5 +120,5 @@ export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
         </div>
       </CardContent>
     </Card>
-  );
+  )
 }

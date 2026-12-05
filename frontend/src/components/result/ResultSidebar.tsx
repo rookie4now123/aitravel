@@ -1,18 +1,18 @@
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 type Props = {
-  hasLegs: boolean;
-  saving: boolean;
-  isDirty: boolean;
-  exportingPdf: boolean;
-  exportingMarkdown: boolean;
-  onSave: () => void;
-  onExportPdf: () => void;
-  onExportMarkdown: () => void;
-  onBackHome: () => void;
-  onViewHistory: () => void;
-};
+  hasLegs: boolean
+  saving: boolean
+  isDirty: boolean
+  exportingPdf: boolean
+  exportingMarkdown: boolean
+  onSave: () => void
+  onExportPdf: () => void
+  onExportMarkdown: () => void
+  onBackHome: () => void
+  onViewHistory: () => void
+}
 
 export default function ResultSidebar({
   hasLegs,
@@ -35,15 +35,20 @@ export default function ResultSidebar({
             ← Plan
           </Button>
           <Button size="sm" disabled={saving} onClick={onSave}>
-            {saving ? "Saving..." : isDirty ? "Save*" : "Saved ✓"}
+            {saving ? 'Saving...' : isDirty ? 'Save*' : 'Saved ✓'}
           </Button>
           <Button size="sm" variant="outline" onClick={onViewHistory}>
             Saved Trips
           </Button>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="blue" disabled={exportingPdf} onClick={onExportPdf}>
-            {exportingPdf ? "PDF..." : "PDF"}
+          <Button
+            size="sm"
+            variant="blue"
+            disabled={exportingPdf}
+            onClick={onExportPdf}
+          >
+            {exportingPdf ? 'PDF...' : 'PDF'}
           </Button>
           <Button
             size="sm"
@@ -51,7 +56,7 @@ export default function ResultSidebar({
             disabled={exportingMarkdown}
             onClick={onExportMarkdown}
           >
-            {exportingMarkdown ? "MD..." : "MD"}
+            {exportingMarkdown ? 'MD...' : 'MD'}
           </Button>
         </div>
       </div>
@@ -65,11 +70,11 @@ export default function ResultSidebar({
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   isDirty
-                    ? "bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]"
-                    : "bg-[var(--miro-success)] text-white"
+                    ? 'bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]'
+                    : 'bg-[var(--miro-success)] text-white'
                 }`}
               >
-                {isDirty ? "Unsaved" : "Saved"}
+                {isDirty ? 'Unsaved' : 'Saved'}
               </span>
             </CardTitle>
           </CardHeader>
@@ -118,10 +123,10 @@ export default function ResultSidebar({
             <div className="space-y-2 pt-3 border-t border-[var(--miro-hairline-soft)]">
               <Button disabled={saving} onClick={onSave} className="w-full">
                 {saving
-                  ? "Saving..."
+                  ? 'Saving...'
                   : isDirty
-                    ? "Save Itinerary"
-                    : "Save Update"}
+                    ? 'Save Itinerary'
+                    : 'Save Update'}
               </Button>
               <Button
                 variant="blue"
@@ -129,7 +134,7 @@ export default function ResultSidebar({
                 onClick={onExportPdf}
                 className="w-full"
               >
-                {exportingPdf ? "Preparing PDF..." : "Export PDF"}
+                {exportingPdf ? 'Preparing PDF...' : 'Export PDF'}
               </Button>
               <Button
                 variant="outline"
@@ -137,7 +142,7 @@ export default function ResultSidebar({
                 onClick={onExportMarkdown}
                 className="w-full"
               >
-                {exportingMarkdown ? "Preparing..." : "Export Markdown"}
+                {exportingMarkdown ? 'Preparing...' : 'Export Markdown'}
               </Button>
               <Button
                 variant="outline"
@@ -154,5 +159,5 @@ export default function ResultSidebar({
         </Card>
       </aside>
     </>
-  );
+  )
 }

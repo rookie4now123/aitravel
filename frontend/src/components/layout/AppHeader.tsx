@@ -1,28 +1,35 @@
-import { useState } from "react";
-import { Menu, Monitor, Moon, Sparkles, Sun, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { Menu, Monitor, Moon, Sparkles, Sun, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
-} from "@/components/ui/SegmentedPillGroup";
-import type { ThemeMode } from "../../utils/theme";
+} from '@/components/ui/SegmentedPillGroup'
+import { getPanelUnfoldTiming } from '../../utils/motion'
+import type { ThemeMode } from '../../utils/theme'
 
-export type PageView = "home" | "result" | "history" | "memory";
+export type PageView = 'home' | 'result' | 'history' | 'memory'
 
 type Props = {
-  currentView: PageView;
-  hasTrip: boolean;
-  tripLabel?: string | null;
-  activeUserId: string | null;
-  activeMemCount: number;
-  isDirty?: boolean;
-  themeMode: ThemeMode;
-  onChangeThemeMode: (mode: ThemeMode) => void;
-  onShowHome: () => void;
-  onShowResult: () => void;
-  onShowHistory: () => void;
-  onShowMemory: () => void;
-};
+  currentView: PageView
+  hasTrip: boolean
+  tripLabel?: string | null
+  activeUserId: string | null
+  activeMemCount: number
+  isDirty?: boolean
+  themeMode: ThemeMode
+  onChangeThemeMode: (mode: ThemeMode) => void
+  onShowHome: () => void
+  onShowResult: () => void
+  onShowHistory: () => void
+  onShowMemory: () => void
+}
 
 function NavPillButton({
   value,
@@ -30,27 +37,27 @@ function NavPillButton({
   dirtyDot,
   onClick,
 }: {
-  value: PageView;
-  label: string;
-  dirtyDot?: boolean;
-  onClick: () => void;
+  value: PageView
+  label: string
+  dirtyDot?: boolean
+  onClick: () => void
 }) {
-  const { ref, isActive, onPointerDown, onKeyDown } =
-    useSegmentedPillItem(value);
+  const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(value)
 
   return (
     <button
       ref={ref}
       type="button"
-      aria-current={isActive ? "page" : undefined}
+      aria-current={isActive ? 'page' : undefined}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onClick={onClick}
-      className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer max-w-[220px] ${
+      className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3 xl:px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer max-w-[165px] xl:max-w-[220px] ${
         isActive
-          ? "text-[var(--miro-on-primary)]"
-          : "text-[var(--miro-slate)] hover:text-[var(--miro-ink)]"
-      }`}
+          ? 'text-[var(--miro-on-primary)]'
+          : 'text-[var(--miro-slate)] hover:text-[var(--miro-ink)]'
+      } ${fallbackClassName}`}
     >
       <span className="truncate">{label}</span>
       {dirtyDot && (
@@ -60,7 +67,7 @@ function NavPillButton({
         />
       )}
     </button>
-  );
+  )
 }
 
 function ThemePillButton({
@@ -71,15 +78,15 @@ function ThemePillButton({
   hideLabelClass,
   onClick,
 }: {
-  mode: ThemeMode;
-  title: string;
-  icon: React.ReactNode;
-  label: string;
-  hideLabelClass: string;
-  onClick: () => void;
+  mode: ThemeMode
+  title: string
+  icon: React.ReactNode
+  label: string
+  hideLabelClass: string
+  onClick: () => void
 }) {
-  const { ref, isActive, onPointerDown, onKeyDown } =
-    useSegmentedPillItem(mode);
+  const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(mode)
 
   return (
     <button
@@ -92,14 +99,14 @@ function ThemePillButton({
       onClick={onClick}
       className={`relative z-10 inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-colors duration-150 cursor-pointer ${
         isActive
-          ? "text-[var(--miro-ink)]"
-          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
-      }`}
+          ? 'text-[var(--miro-ink)]'
+          : 'text-[var(--miro-steel)] hover:text-[var(--miro-ink)]'
+      } ${fallbackClassName}`}
     >
       {icon}
       <span className={hideLabelClass}>{label}</span>
     </button>
-  );
+  )
 }
 
 export default function AppHeader({
@@ -116,56 +123,254 @@ export default function AppHeader({
   onShowHistory,
   onShowMemory,
 }: Props) {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [drawerMounted, setDrawerMounted] = useState(false)
+  const hamburgerRef = useRef<HTMLButtonElement | null>(null)
+  const drawerRef = useRef<HTMLDivElement | null>(null)
+  const drawerAnimationsRef = useRef<Set<Animation>>(new Set())
+  const closeTimerRef = useRef<number | null>(null)
+  const keyboardOpenedRef = useRef(false)
+  const prevOpenRef = useRef(false)
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }, [])
+
+  const cancelDrawerAnimations = useCallback(() => {
+    clearCloseTimer()
+    for (const anim of drawerAnimationsRef.current) {
+      anim.cancel()
+    }
+    drawerAnimationsRef.current.clear()
+  }, [clearCloseTimer])
+
+  useEffect(() => cancelDrawerAnimations, [cancelDrawerAnimations])
+
+  function toggleMobileDrawer(viaKeyboard = false) {
+    setMobileMenuOpen((prev) => {
+      const next = !prev
+      if (next) {
+        keyboardOpenedRef.current = viaKeyboard
+        setDrawerMounted(true)
+      }
+      return next
+    })
+  }
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      return
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false)
+        hamburgerRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileMenuOpen])
+
+  useLayoutEffect(() => {
+    const wasOpen = prevOpenRef.current
+    prevOpenRef.current = mobileMenuOpen
+
+    const drawerEl = drawerRef.current
+    if (!drawerMounted || !drawerEl) {
+      return
+    }
+
+    cancelDrawerAnimations()
+
+    function trackAnim(anim: Animation, onDone?: () => void) {
+      drawerAnimationsRef.current.add(anim)
+      const cleanup = () => {
+        drawerAnimationsRef.current.delete(anim)
+        onDone?.()
+      }
+      anim.onfinish = cleanup
+      anim.oncancel = cleanup
+    }
+
+    const { durationMs, staggerMs, easing, reduced } =
+      getPanelUnfoldTiming('drawer')
+
+    const triggerRect = hamburgerRef.current?.getBoundingClientRect()
+    const drawerRect = drawerEl.getBoundingClientRect()
+    const originX =
+      triggerRect && drawerRect.width > 0
+        ? Math.max(
+            0,
+            Math.min(
+              drawerRect.width,
+              triggerRect.left + triggerRect.width / 2 - drawerRect.left,
+            ),
+          )
+        : null
+    drawerEl.style.transformOrigin =
+      originX !== null ? `${Math.round(originX)}px 0px` : 'top right'
+
+    if (mobileMenuOpen) {
+      if (typeof drawerEl.animate === 'function') {
+        if (reduced) {
+          trackAnim(
+            drawerEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+              duration: durationMs,
+              easing,
+            }),
+            () => {
+              drawerEl.style.transformOrigin = ''
+            },
+          )
+        } else {
+          // Expanding panel stays opaque while unfolding from trigger corner
+          trackAnim(
+            drawerEl.animate(
+              [
+                {
+                  transform: 'translate3d(0, -8px, 0) scale(0.94, 0.78)',
+                },
+                {
+                  transform: 'translate3d(0, 0, 0) scale(1, 1)',
+                },
+              ],
+              { duration: durationMs, easing },
+            ),
+            () => {
+              drawerEl.style.transformOrigin = ''
+            },
+          )
+
+          const baseDelay = Math.round(durationMs * 0.4)
+          const items = drawerEl.querySelectorAll<HTMLElement>(
+            "[data-drawer-item='true']",
+          )
+          items.forEach((itemEl, idx) => {
+            if (typeof itemEl.animate !== 'function') {
+              return
+            }
+            trackAnim(
+              itemEl.animate(
+                [
+                  { opacity: 0, transform: 'translate3d(0, 6px, 0)' },
+                  { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+                ],
+                {
+                  duration: Math.max(160, Math.round(durationMs * 0.65)),
+                  delay: baseDelay + idx * staggerMs,
+                  easing,
+                  fill: 'backwards',
+                },
+              ),
+            )
+          })
+        }
+      }
+
+      if (keyboardOpenedRef.current) {
+        keyboardOpenedRef.current = false
+        const activeOrFirst =
+          drawerEl.querySelector<HTMLButtonElement>(
+            "button[aria-current='page']",
+          ) ?? drawerEl.querySelector<HTMLButtonElement>('nav button')
+        activeOrFirst?.focus()
+      }
+      return
+    }
+
+    if (wasOpen && typeof drawerEl.animate === 'function') {
+      let finished = false
+      const finishClose = () => {
+        if (finished) {
+          return
+        }
+        finished = true
+        clearCloseTimer()
+        drawerEl.style.transformOrigin = ''
+        setDrawerMounted(false)
+      }
+      const closeDuration = reduced
+        ? durationMs
+        : Math.max(160, Math.round(durationMs * 0.72))
+      const anim = drawerEl.animate(
+        reduced
+          ? [{ opacity: 1 }, { opacity: 0 }]
+          : [
+              { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1, 1)' },
+              {
+                opacity: 0,
+                transform: 'translate3d(0, -6px, 0) scale(0.95, 0.84)',
+              },
+            ],
+        { duration: closeDuration, easing, fill: 'forwards' },
+      )
+      drawerAnimationsRef.current.add(anim)
+      anim.onfinish = () => {
+        drawerAnimationsRef.current.delete(anim)
+        finishClose()
+      }
+      anim.oncancel = () => {
+        drawerAnimationsRef.current.delete(anim)
+        drawerEl.style.transformOrigin = ''
+      }
+      closeTimerRef.current = window.setTimeout(finishClose, closeDuration + 40)
+      return
+    }
+
+    setDrawerMounted(false)
+  }, [cancelDrawerAnimations, clearCloseTimer, drawerMounted, mobileMenuOpen])
 
   const navItems: Array<{
-    key: PageView;
-    label: string;
-    onClick: () => void;
-    visible: boolean;
-    dirtyDot?: boolean;
+    key: PageView
+    label: string
+    onClick: () => void
+    visible: boolean
+    dirtyDot?: boolean
   }> = [
     {
-      key: "home",
-      label: "Workspace",
+      key: 'home',
+      label: 'Workspace',
       onClick: () => {
-        onShowHome();
-        setMobileMenuOpen(false);
+        onShowHome()
+        setMobileMenuOpen(false)
       },
       visible: true,
     },
     {
-      key: "result",
-      label: tripLabel ? `Board: ${tripLabel}` : "Trip Board",
+      key: 'result',
+      label: tripLabel ? `Board: ${tripLabel}` : 'Trip Board',
       onClick: () => {
-        onShowResult();
-        setMobileMenuOpen(false);
+        onShowResult()
+        setMobileMenuOpen(false)
       },
       visible: hasTrip,
       dirtyDot: isDirty,
     },
     {
-      key: "history",
-      label: "Saved Trips",
+      key: 'history',
+      label: 'Saved Trips',
       onClick: () => {
-        onShowHistory();
-        setMobileMenuOpen(false);
+        onShowHistory()
+        setMobileMenuOpen(false)
       },
       visible: true,
     },
     {
-      key: "memory",
-      label: "Preferences & Metrics",
+      key: 'memory',
+      label: 'Preferences & Metrics',
       onClick: () => {
-        onShowMemory();
-        setMobileMenuOpen(false);
+        onShowMemory()
+        setMobileMenuOpen(false)
       },
       visible: true,
     },
-  ];
+  ]
 
   return (
-    <div className="sticky top-0 z-40">
+    <div className="miro-site-header sticky top-0 z-40">
       {/* Top Promo Strip (Miro signature: #1c1c1e bar + canary-yellow pill badge) */}
       <div className="bg-[#1c1c1e] text-white px-4 sm:px-8 py-2 text-xs sm:text-sm font-medium border-b border-white/10">
         <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-center gap-2.5 text-center">
@@ -174,7 +379,8 @@ export default function AppHeader({
             AI WORKSPACE
           </span>
           <span className="text-white/90 truncate max-w-[640px]">
-            Plan multi-city trips visually with 5 live tools, Critic checks, and interactive route boards.
+            Plan multi-city trips visually with 5 live tools, Critic checks, and
+            interactive route boards.
           </span>
           <button
             type="button"
@@ -190,13 +396,13 @@ export default function AppHeader({
       <header className="border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)]/95 backdrop-blur-md">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           {/* Left: Canary-Yellow Wordmark + Desktop Nav */}
-          <div className="flex items-center gap-6 min-w-0">
+          <div className="flex items-center gap-3 xl:gap-6 min-w-0">
             <button
               type="button"
               onClick={onShowHome}
               className="flex items-center gap-2.5 text-left group cursor-pointer shrink-0"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold shadow-xs transition-transform group-hover:-rotate-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold shadow-xs transition-transform group-hover:-rotate-3 motion-reduce:transform-none motion-reduce:transition-none">
                 <svg
                   width="20"
                   height="20"
@@ -217,13 +423,16 @@ export default function AppHeader({
                 <span className="text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
                   ai.travel
                 </span>
-                <span className="hidden sm:inline-block rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
+                <span className="hidden sm:inline-block lg:hidden xl:inline-block rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
                   Visual Board
                 </span>
               </div>
             </button>
 
-            <nav className="hidden lg:block" aria-label="Primary navigation">
+            <nav
+              className="hidden lg:block min-w-0"
+              aria-label="Primary navigation"
+            >
               <SegmentedPillGroup
                 value={currentView}
                 className="gap-1"
@@ -258,16 +467,16 @@ export default function AppHeader({
                 title="Light Mode"
                 icon={<Sun className="h-3.5 w-3.5" />}
                 label="Light"
-                hideLabelClass="hidden md:inline"
-                onClick={() => onChangeThemeMode("light")}
+                hideLabelClass="hidden md:inline lg:hidden xl:inline"
+                onClick={() => onChangeThemeMode('light')}
               />
               <ThemePillButton
                 mode="dark"
                 title="Dark Mode"
                 icon={<Moon className="h-3.5 w-3.5" />}
                 label="Dark"
-                hideLabelClass="hidden md:inline"
-                onClick={() => onChangeThemeMode("dark")}
+                hideLabelClass="hidden md:inline lg:hidden xl:inline"
+                onClick={() => onChangeThemeMode('dark')}
               />
               <ThemePillButton
                 mode="auto"
@@ -275,7 +484,7 @@ export default function AppHeader({
                 icon={<Monitor className="h-3.5 w-3.5" />}
                 label="Auto"
                 hideLabelClass="hidden xl:inline"
-                onClick={() => onChangeThemeMode("auto")}
+                onClick={() => onChangeThemeMode('auto')}
               />
             </SegmentedPillGroup>
 
@@ -286,24 +495,24 @@ export default function AppHeader({
               className="inline-flex items-center gap-2 rounded-full border border-[var(--miro-hairline-strong)] bg-[var(--miro-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--miro-ink)] hover:bg-[var(--miro-surface)] transition cursor-pointer"
             >
               <span className="truncate max-w-[110px]">
-                {activeUserId ? activeUserId : "Visitor"}
+                {activeUserId ? activeUserId : 'Visitor'}
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                   activeUserId
-                    ? "bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]"
-                    : "bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]"
+                    ? 'bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]'
+                    : 'bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]'
                 }`}
               >
-                {activeMemCount} {activeUserId ? "mem" : "prefs"}
+                {activeMemCount} {activeUserId ? 'mem' : 'prefs'}
               </span>
             </button>
 
-            {currentView !== "home" && (
+            {currentView !== 'home' && (
               <Button
                 size="sm"
                 onClick={onShowHome}
-                className="hidden md:inline-flex"
+                className="hidden md:inline-flex lg:hidden xl:inline-flex"
               >
                 Plan new trip
               </Button>
@@ -311,10 +520,17 @@ export default function AppHeader({
 
             {/* Mobile Hamburger Button (< 1024px) */}
             <button
+              ref={hamburgerRef}
               type="button"
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileMenuOpen}
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-controls="mobile-nav-drawer"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  keyboardOpenedRef.current = true
+                }
+              }}
+              onClick={() => toggleMobileDrawer(keyboardOpenedRef.current)}
               className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] text-[var(--miro-ink)] cursor-pointer"
             >
               {mobileMenuOpen ? (
@@ -327,23 +543,34 @@ export default function AppHeader({
         </div>
 
         {/* Mobile Drawer Menu */}
-        {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] px-4 py-4 space-y-3">
-            <nav className="flex flex-col gap-1.5" aria-label="Mobile navigation">
+        {drawerMounted && (
+          <div
+            ref={drawerRef}
+            id="mobile-nav-drawer"
+            data-drawer-state={mobileMenuOpen ? 'open' : 'closed'}
+            className={`lg:hidden border-t border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] px-4 py-4 space-y-3 ${
+              mobileMenuOpen ? '' : 'pointer-events-none'
+            }`}
+          >
+            <nav
+              className="flex flex-col gap-1.5"
+              aria-label="Mobile navigation"
+            >
               {navItems
                 .filter((item) => item.visible)
                 .map((item) => {
-                  const isActive = currentView === item.key;
+                  const isActive = currentView === item.key
                   return (
                     <button
                       key={item.key}
                       type="button"
-                      aria-current={isActive ? "page" : undefined}
+                      data-drawer-item="true"
+                      aria-current={isActive ? 'page' : undefined}
                       onClick={item.onClick}
-                      className={`flex items-center justify-between rounded-full px-4 py-2.5 text-sm font-medium transition cursor-pointer ${
+                      className={`flex items-center justify-between rounded-full px-4 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
                         isActive
-                          ? "bg-[var(--miro-primary)] text-[var(--miro-on-primary)]"
-                          : "bg-[var(--miro-surface)] text-[var(--miro-ink)]"
+                          ? 'bg-[var(--miro-primary)] text-[var(--miro-on-primary)]'
+                          : 'bg-[var(--miro-surface)] text-[var(--miro-ink)]'
                       }`}
                     >
                       <span>{item.label}</span>
@@ -351,11 +578,14 @@ export default function AppHeader({
                         <span className="h-2 w-2 rounded-full bg-[#ffd02f]" />
                       )}
                     </button>
-                  );
+                  )
                 })}
             </nav>
 
-            <div className="flex items-center justify-between pt-2 border-t border-[var(--miro-hairline-soft)]">
+            <div
+              data-drawer-item="true"
+              className="flex items-center justify-between pt-2 border-t border-[var(--miro-hairline-soft)]"
+            >
               <span className="text-xs font-medium text-[var(--miro-slate)]">
                 Appearance
               </span>
@@ -366,7 +596,7 @@ export default function AppHeader({
                 className="inline-flex rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1 text-xs"
                 pillClassName="bg-[var(--miro-canvas)] shadow-xs"
               >
-                {(["light", "dark", "auto"] as ThemeMode[]).map((mode) => (
+                {(['light', 'dark', 'auto'] as ThemeMode[]).map((mode) => (
                   <ThemePillButton
                     key={mode}
                     mode={mode}
@@ -383,5 +613,5 @@ export default function AppHeader({
         )}
       </header>
     </div>
-  );
+  )
 }

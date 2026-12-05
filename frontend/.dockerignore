@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-ssr/
+.tanstack/
+.content-collections/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo

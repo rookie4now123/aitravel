@@ -1,14 +1,14 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { TravelLeg } from "../../types";
-import { MODE_BADGE } from "../../utils/tripFormatters";
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { TravelLeg } from '../../types'
+import { MODE_BADGE } from '../../utils/tripFormatters'
 
 type Props = {
-  legs: TravelLeg[];
-};
+  legs: TravelLeg[]
+}
 
 export default function IntercityLegsSection({ legs }: Props) {
   if (legs.length === 0) {
-    return null;
+    return null
   }
 
   return (
@@ -24,9 +24,8 @@ export default function IntercityLegsSection({ legs }: Props) {
       <CardContent className="space-y-3 pt-5">
         {legs.map((leg, idx) => {
           const meta =
-            (leg.mode
-              ? MODE_BADGE[leg.mode.toLowerCase()]
-              : undefined) ?? MODE_BADGE.flight;
+            (leg.mode ? MODE_BADGE[leg.mode.toLowerCase()] : undefined) ??
+            MODE_BADGE.flight
           return (
             <div
               key={`${leg.from_city}-${leg.to_city}-${idx}`}
@@ -84,9 +83,9 @@ export default function IntercityLegsSection({ legs }: Props) {
                 </p>
               )}
             </div>
-          );
+          )
         })}
       </CardContent>
     </Card>
-  );
+  )
 }

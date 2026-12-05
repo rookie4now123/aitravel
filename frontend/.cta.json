@@ -12,10 +12,5 @@
   "routerOnly": false,
   "version": 1,
   "framework": "react",
-  "chosenAddOns": [
-    "eslint",
-    "compiler",
-    "shadcn",
-    "resume"
-  ]
+  "chosenAddOns": ["eslint", "compiler", "shadcn", "resume"]
 }

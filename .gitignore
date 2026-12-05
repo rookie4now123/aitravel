@@ -5,12 +5,14 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
-
+*.jpg
+*.jpeg
+*.html
 # Environment files and secrets
 **/.env
 **/.env.local
 **/.env.*.local
-
+DESIGN/
 # Python
 __pycache__/
 *.py[cod]
@@ -31,7 +33,11 @@ backend/db/*.db
 backend/logs/
 backend/eval/
 backend/scripts/
-backend/tests/
+backend/secrets/
+
+# Nginx / Certbot runtime state
+nginx/certs/
+nginx/certbot-www/
 
 # Frontend dependencies and build output
 frontend/node_modules/

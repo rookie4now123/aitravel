@@ -1,22 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
-} from "@/components/ui/SegmentedPillGroup";
-import type { TravelLeg } from "../types";
+} from '@/components/ui/SegmentedPillGroup'
+import type { TravelLeg } from '../types'
+import { prefersReducedMotion } from '../utils/motion'
 
 function MapDayPill({
   value,
   label,
   onClick,
 }: {
-  value: string;
-  label: string;
-  onClick: () => void;
+  value: string
+  label: string
+  onClick: () => void
 }) {
-  const { ref, isActive, onPointerDown, onKeyDown } =
-    useSegmentedPillItem(value);
+  const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(value)
 
   return (
     <button
@@ -28,92 +29,93 @@ function MapDayPill({
       onClick={onClick}
       className={`relative z-10 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
         isActive
-          ? "text-white"
-          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
-      }`}
+          ? 'text-white'
+          : 'text-[var(--miro-steel)] hover:text-[var(--miro-ink)]'
+      } ${fallbackClassName}`}
     >
       {label}
     </button>
-  );
+  )
 }
 
 export interface TripMapPoint {
-  key: string;
-  dayIndex: number;
-  city?: string | null;
-  date: string;
-  theme: string;
-  name: string;
-  address: string;
-  latitude: number | null | undefined;
-  longitude: number | null | undefined;
-  poiId?: string | null;
-  imageUrl?: string | null;
-  description: string;
-  kind?: "spot" | "hotel";
+  key: string
+  dayIndex: number
+  city?: string | null
+  date: string
+  theme: string
+  name: string
+  address: string
+  latitude: number | null | undefined
+  longitude: number | null | undefined
+  poiId?: string | null
+  imageUrl?: string | null
+  description: string
+  kind?: 'spot' | 'hotel'
 }
 
 declare global {
   interface Window {
-    L?: any;
+    L?: any
   }
 }
 
 type Props = {
-  points: TripMapPoint[];
-  intercityLegs?: TravelLeg[];
-  origin?: string | null;
-  dayCities?: Record<number, string>;
-  selectedDay?: number | "all";
-  onSelectDay?: (day: number | "all") => void;
-  height?: string;
-};
+  points: TripMapPoint[]
+  intercityLegs?: TravelLeg[]
+  origin?: string | null
+  dayCities?: Record<number, string>
+  selectedDay?: number | 'all'
+  onSelectDay?: (day: number | 'all') => void
+  height?: string
+}
 
-let leafletLoadPromise: Promise<void> | null = null;
+let leafletLoadPromise: Promise<void> | null = null
 
 function ensureLeafletAssets(): Promise<void> {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("Map renders in browser only."));
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Map renders in browser only.'))
   }
   if (window.L) {
-    return Promise.resolve();
+    return Promise.resolve()
   }
   if (leafletLoadPromise) {
-    return leafletLoadPromise;
+    return leafletLoadPromise
   }
 
   leafletLoadPromise = new Promise((resolve, reject) => {
     if (!document.querySelector('link[data-leaflet-css="true"]')) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-      link.dataset.leafletCss = "true";
-      document.head.appendChild(link);
+      const link = document.createElement('link')
+      link.rel = 'stylesheet'
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+      link.dataset.leafletCss = 'true'
+      document.head.appendChild(link)
     }
 
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[data-leaflet-js="true"]'
-    );
+      'script[data-leaflet-js="true"]',
+    )
     if (existingScript) {
-      existingScript.addEventListener("load", () => resolve(), { once: true });
+      existingScript.addEventListener('load', () => resolve(), { once: true })
       existingScript.addEventListener(
-        "error",
-        () => reject(new Error("Failed to load Leaflet map library.")),
-        { once: true }
-      );
-      return;
+        'error',
+        () => reject(new Error('Failed to load Leaflet map library.')),
+        { once: true },
+      )
+      return
     }
 
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    script.async = true;
-    script.dataset.leafletJs = "true";
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Failed to load Leaflet map library."));
-    document.head.appendChild(script);
-  });
+    const script = document.createElement('script')
+    script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    script.async = true
+    script.dataset.leafletJs = 'true'
+    script.onload = () => resolve()
+    script.onerror = () =>
+      reject(new Error('Failed to load Leaflet map library.'))
+    document.head.appendChild(script)
+  })
 
-  return leafletLoadPromise;
+  return leafletLoadPromise
 }
 
 function buildPopupElement(
@@ -121,48 +123,49 @@ function buildPopupElement(
   metaText: string,
   subText: string,
   lat: number,
-  lng: number
+  lng: number,
 ): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.style.maxWidth = "230px";
-  wrap.style.fontFamily = "'Roobert PRO', 'Plus Jakarta Sans', -apple-system, sans-serif";
-  wrap.style.fontSize = "12px";
-  wrap.style.lineHeight = "1.4";
+  const wrap = document.createElement('div')
+  wrap.style.maxWidth = '230px'
+  wrap.style.fontFamily =
+    "'Roobert PRO', 'Plus Jakarta Sans', -apple-system, sans-serif"
+  wrap.style.fontSize = '12px'
+  wrap.style.lineHeight = '1.4'
 
-  const title = document.createElement("div");
-  title.style.fontWeight = "600";
-  title.style.marginBottom = "2px";
-  title.textContent = titleText;
-  wrap.appendChild(title);
+  const title = document.createElement('div')
+  title.style.fontWeight = '600'
+  title.style.marginBottom = '2px'
+  title.textContent = titleText
+  wrap.appendChild(title)
 
   if (metaText) {
-    const meta = document.createElement("div");
-    meta.style.color = "#555a6a";
-    meta.style.marginBottom = "2px";
-    meta.textContent = metaText;
-    wrap.appendChild(meta);
+    const meta = document.createElement('div')
+    meta.style.color = '#555a6a'
+    meta.style.marginBottom = '2px'
+    meta.textContent = metaText
+    wrap.appendChild(meta)
   }
 
   if (subText) {
-    const sub = document.createElement("div");
-    sub.style.color = "#6b6f7e";
-    sub.style.marginBottom = "4px";
-    sub.textContent = subText;
-    wrap.appendChild(sub);
+    const sub = document.createElement('div')
+    sub.style.color = '#6b6f7e'
+    sub.style.marginBottom = '4px'
+    sub.textContent = subText
+    wrap.appendChild(sub)
   }
 
-  const link = document.createElement("a");
+  const link = document.createElement('a')
   link.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    `${titleText} ${lat},${lng}`
-  )}`;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  link.style.color = "#4262ff";
-  link.style.fontWeight = "600";
-  link.textContent = "Open in Google Maps ↗";
-  wrap.appendChild(link);
+    `${titleText} ${lat},${lng}`,
+  )}`
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  link.style.color = '#4262ff'
+  link.style.fontWeight = '600'
+  link.textContent = 'Open in Google Maps ↗'
+  wrap.appendChild(link)
 
-  return wrap;
+  return wrap
 }
 
 export default function TripRouteMap({
@@ -172,221 +175,228 @@ export default function TripRouteMap({
   dayCities,
   selectedDay: controlledDay,
   onSelectDay,
-  height = "380px",
+  height = '380px',
 }: Props) {
-  const mapContainer = useRef<HTMLDivElement | null>(null);
-  const mapInstance = useRef<any>(null);
-  const overlayLayer = useRef<any>(null);
-  const hasFittedInitialView = useRef(false);
-  const [internalDay, setInternalDay] = useState<number | "all">("all");
-  const [recenterTick, setRecenterTick] = useState(0);
-  const [fallbackNotice, setFallbackNotice] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [ready, setReady] = useState(false);
+  const mapContainer = useRef<HTMLDivElement | null>(null)
+  const mapInstance = useRef<any>(null)
+  const overlayLayer = useRef<any>(null)
+  const hasFittedInitialView = useRef(false)
+  const [internalDay, setInternalDay] = useState<number | 'all'>('all')
+  const [recenterTick, setRecenterTick] = useState(0)
+  const [fallbackNotice, setFallbackNotice] = useState('')
+  const [loadError, setLoadError] = useState('')
+  const [ready, setReady] = useState(false)
 
-  const activeDay = controlledDay ?? internalDay;
-  const setDay = (val: number | "all") => {
-    setInternalDay(val);
-    onSelectDay?.(val);
-  };
+  const activeDay = controlledDay ?? internalDay
+  const setDay = (val: number | 'all') => {
+    setInternalDay(val)
+    onSelectDay?.(val)
+  }
 
   const validPoints = useMemo(
     () =>
       points.filter(
         (point) =>
-          typeof point.latitude === "number" &&
-          typeof point.longitude === "number" &&
+          typeof point.latitude === 'number' &&
+          typeof point.longitude === 'number' &&
           !Number.isNaN(point.latitude) &&
-          !Number.isNaN(point.longitude)
+          !Number.isNaN(point.longitude),
       ),
-    [points]
-  );
+    [points],
+  )
 
   const validLegs = useMemo(
     () =>
       intercityLegs.filter(
         (leg) =>
-          typeof leg.from_latitude === "number" &&
-          typeof leg.from_longitude === "number" &&
-          typeof leg.to_latitude === "number" &&
-          typeof leg.to_longitude === "number"
+          typeof leg.from_latitude === 'number' &&
+          typeof leg.from_longitude === 'number' &&
+          typeof leg.to_latitude === 'number' &&
+          typeof leg.to_longitude === 'number',
       ),
-    [intercityLegs]
-  );
+    [intercityLegs],
+  )
 
   const dayTabs = useMemo(() => {
-    const map = new Map<number, string>();
+    const map = new Map<number, string>()
     for (const pt of validPoints) {
       if (!map.has(pt.dayIndex)) {
-        map.set(pt.dayIndex, pt.city ? `Day ${pt.dayIndex} · ${pt.city}` : `Day ${pt.dayIndex}`);
+        map.set(
+          pt.dayIndex,
+          pt.city ? `Day ${pt.dayIndex} · ${pt.city}` : `Day ${pt.dayIndex}`,
+        )
       }
     }
-    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
-  }, [validPoints]);
+    return Array.from(map.entries()).sort((a, b) => a[0] - b[0])
+  }, [validPoints])
 
-  const hasMapData = validPoints.length > 0 || validLegs.length > 0;
+  const hasMapData = validPoints.length > 0 || validLegs.length > 0
 
   useEffect(() => {
     if (!hasMapData) {
-      return;
+      return
     }
-    let cancelled = false;
-    const isCancelled = () => cancelled;
+    let cancelled = false
+    const isCancelled = () => cancelled
 
     async function initLeaflet() {
       if (!mapContainer.current) {
-        return;
+        return
       }
       try {
-        setLoadError("");
-        await ensureLeafletAssets();
+        setLoadError('')
+        await ensureLeafletAssets()
         if (isCancelled() || !window.L) {
-          return;
+          return
         }
         if (!mapInstance.current) {
-          const firstPoint = validPoints.at(0);
-          const firstLeg = validLegs.at(0);
+          const firstPoint = validPoints.at(0)
+          const firstLeg = validLegs.at(0)
           const initialLatLng: [number, number] = firstPoint
             ? [firstPoint.latitude as number, firstPoint.longitude as number]
             : firstLeg &&
                 firstLeg.from_latitude != null &&
                 firstLeg.from_longitude != null
               ? [firstLeg.from_latitude, firstLeg.from_longitude]
-              : [48.8566, 2.3522];
+              : [48.8566, 2.3522]
+          const reduced = prefersReducedMotion()
           const map = window.L.map(mapContainer.current, {
             center: initialLatLng,
             zoom: 4,
             zoomControl: true,
             scrollWheelZoom: false,
-          });
-          window.L.tileLayer(
-            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            {
-              attribution: "&copy; OpenStreetMap contributors",
-              maxZoom: 19,
-            }
-          ).addTo(map);
-          overlayLayer.current = window.L.layerGroup().addTo(map);
-          mapInstance.current = map;
-          hasFittedInitialView.current = false;
+            zoomAnimation: !reduced,
+            markerZoomAnimation: !reduced,
+          })
+          window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19,
+          }).addTo(map)
+          overlayLayer.current = window.L.layerGroup().addTo(map)
+          mapInstance.current = map
+          hasFittedInitialView.current = false
         }
         if (!isCancelled()) {
-          setReady(true);
+          setReady(true)
         }
       } catch (err) {
         if (!isCancelled()) {
           setLoadError(
-            err instanceof Error ? err.message : "Interactive map tiles are currently unavailable."
-          );
+            err instanceof Error
+              ? err.message
+              : 'Interactive map tiles are currently unavailable.',
+          )
         }
       }
     }
 
-    void initLeaflet();
+    void initLeaflet()
 
     return () => {
-      cancelled = true;
-    };
-  }, [hasMapData]);
+      cancelled = true
+    }
+  }, [hasMapData])
 
   useEffect(() => {
     return () => {
       if (mapInstance.current) {
-        mapInstance.current.remove();
-        mapInstance.current = null;
-        overlayLayer.current = null;
-        hasFittedInitialView.current = false;
+        mapInstance.current.remove()
+        mapInstance.current = null
+        overlayLayer.current = null
+        hasFittedInitialView.current = false
       }
-    };
-  }, []);
+    }
+  }, [])
 
   useEffect(() => {
     if (!ready || !window.L || !mapInstance.current || !overlayLayer.current) {
-      return;
+      return
     }
 
-    const L = window.L;
-    const group = overlayLayer.current;
-    group.clearLayers();
-    setFallbackNotice("");
+    const L = window.L
+    const group = overlayLayer.current
+    group.clearLayers()
+    setFallbackNotice('')
 
-    const boundsCoords: Array<[number, number]> = [];
+    const boundsCoords: Array<[number, number]> = []
     const filteredPoints =
-      activeDay === "all"
+      activeDay === 'all'
         ? validPoints
-        : validPoints.filter((p) => p.dayIndex === activeDay);
+        : validPoints.filter((p) => p.dayIndex === activeDay)
 
     // Draw inter-city legs when viewing full route, or matching leg(s) if a focused day has no spot coords
     const legsToDraw =
-      activeDay === "all"
+      activeDay === 'all'
         ? validLegs
         : filteredPoints.length === 0
           ? validLegs.filter((leg) => leg.departure_day === activeDay)
-          : [];
+          : []
 
     if (legsToDraw.length > 0) {
-      if (activeDay !== "all") {
+      if (activeDay !== 'all') {
         setFallbackNotice(
-          `Showing inter-city travel leg for Day ${activeDay} (no spot-level pins).`
-        );
+          `Showing inter-city travel leg for Day ${activeDay} (no spot-level pins).`,
+        )
       }
       legsToDraw.forEach((leg) => {
         const fromCoord: [number, number] = [
           leg.from_latitude as number,
           leg.from_longitude as number,
-        ];
+        ]
         const toCoord: [number, number] = [
           leg.to_latitude as number,
           leg.to_longitude as number,
-        ];
-        boundsCoords.push(fromCoord, toCoord);
+        ]
+        boundsCoords.push(fromCoord, toCoord)
 
-        const mode = (leg.mode || "flight").toLowerCase();
+        const mode = (leg.mode || 'flight').toLowerCase()
         const strokeColor =
-          mode === "flight"
-            ? "#4262ff"
-            : mode === "vessel"
-              ? "#0fbcb0"
-              : mode === "train"
-                ? "#1c1c1e"
-                : "#fcb900";
+          mode === 'flight'
+            ? '#4262ff'
+            : mode === 'vessel'
+              ? '#0fbcb0'
+              : mode === 'train'
+                ? '#1c1c1e'
+                : '#fcb900'
         const dashArray =
-          mode === "flight" ? "8, 6" : mode === "vessel" ? "3, 6" : undefined;
+          mode === 'flight' ? '8, 6' : mode === 'vessel' ? '3, 6' : undefined
 
         const polyline = L.polyline([fromCoord, toCoord], {
           color: strokeColor,
           weight: 3,
           opacity: 0.85,
           dashArray,
-        });
+        })
         polyline.bindTooltip(
           `${leg.from_city} -> ${leg.to_city} (${mode.toUpperCase()}${
-            leg.estimated_duration_hours ? ` · ~${leg.estimated_duration_hours}h` : ""
-          })`
-        );
-        polyline.addTo(group);
+            leg.estimated_duration_hours
+              ? ` · ~${leg.estimated_duration_hours}h`
+              : ''
+          })`,
+        )
+        polyline.addTo(group)
 
         const cityMarker = L.circleMarker(toCoord, {
           radius: 7,
           fillColor: strokeColor,
-          color: "#ffffff",
+          color: '#ffffff',
           weight: 2,
           fillOpacity: 0.95,
-        });
+        })
         cityMarker.bindPopup(
           buildPopupElement(
             leg.to_city,
-            `Arrival via ${mode.toUpperCase()} (Day ${leg.departure_day ?? "-"})`,
-            leg.notes || "",
+            `Arrival via ${mode.toUpperCase()} (Day ${leg.departure_day ?? '-'})`,
+            leg.notes || '',
             toCoord[0],
-            toCoord[1]
-          )
-        );
-        cityMarker.addTo(group);
-      });
+            toCoord[1],
+          ),
+        )
+        cityMarker.addTo(group)
+      })
 
       if (
-        activeDay === "all" &&
+        activeDay === 'all' &&
         origin &&
         validLegs[0].from_latitude != null &&
         validLegs[0].from_longitude != null
@@ -394,85 +404,91 @@ export default function TripRouteMap({
         const originCoord: [number, number] = [
           validLegs[0].from_latitude,
           validLegs[0].from_longitude,
-        ];
+        ]
         const originPin = L.circleMarker(originCoord, {
           radius: 8,
-          fillColor: "#ffd02f",
-          color: "#1c1c1e",
+          fillColor: '#ffd02f',
+          color: '#1c1c1e',
           weight: 2,
           fillOpacity: 1,
-        });
+        })
         originPin.bindPopup(
-          buildPopupElement(origin, "Trip Origin", "Door-to-door start & return", originCoord[0], originCoord[1])
-        );
-        originPin.addTo(group);
+          buildPopupElement(
+            origin,
+            'Trip Origin',
+            'Door-to-door start & return',
+            originCoord[0],
+            originCoord[1],
+          ),
+        )
+        originPin.addTo(group)
       }
     }
 
     // Group spot polyline by day when focusing on a day or single city
-    const pointsByDay = new Map<number, Array<[number, number]>>();
+    const pointsByDay = new Map<number, Array<[number, number]>>()
     filteredPoints.forEach((point) => {
       const coord: [number, number] = [
         point.latitude as number,
         point.longitude as number,
-      ];
-      boundsCoords.push(coord);
+      ]
+      boundsCoords.push(coord)
 
-      if (point.kind !== "hotel") {
-        const arr = pointsByDay.get(point.dayIndex) ?? [];
-        arr.push(coord);
-        pointsByDay.set(point.dayIndex, arr);
+      if (point.kind !== 'hotel') {
+        const arr = pointsByDay.get(point.dayIndex) ?? []
+        arr.push(coord)
+        pointsByDay.set(point.dayIndex, arr)
       }
 
-      const isHotel = point.kind === "hotel";
+      const isHotel = point.kind === 'hotel'
       const iconHtml = isHotel
         ? `<div style="background:#1c1c1e;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">🏨</div>`
-        : `<div style="background:#4262ff;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">D${point.dayIndex}</div>`;
+        : `<div style="background:#4262ff;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">D${point.dayIndex}</div>`
 
       const icon = L.divIcon({
-        className: "custom-trip-pin",
+        className: 'custom-trip-pin',
         html: iconHtml,
         iconSize: [28, 24],
         iconAnchor: [14, 12],
-      });
+      })
 
-      const marker = L.marker(coord, { icon });
+      const marker = L.marker(coord, { icon })
       marker.bindPopup(
         buildPopupElement(
           point.name,
-          `Day ${point.dayIndex}${point.city ? ` (${point.city})` : ""} · ${point.theme}`,
+          `Day ${point.dayIndex}${point.city ? ` (${point.city})` : ''} · ${point.theme}`,
           point.address,
           coord[0],
-          coord[1]
-        )
-      );
-      marker.addTo(group);
-    });
+          coord[1],
+        ),
+      )
+      marker.addTo(group)
+    })
 
-    if (activeDay !== "all" || validLegs.length === 0) {
+    if (activeDay !== 'all' || validLegs.length === 0) {
       pointsByDay.forEach((coords) => {
         if (coords.length >= 2) {
           L.polyline(coords, {
-            color: "#4262ff",
+            color: '#4262ff',
             weight: 3,
             opacity: 0.82,
-          }).addTo(group);
+          }).addTo(group)
         }
-      });
+      })
     }
 
     // If focused on a day that has neither spot pins nor a departure leg, fall back to its city coordinate or trip bounds (never Europe!)
-    let cityZoomTarget = false;
-    if (activeDay !== "all" && boundsCoords.length === 0) {
-      let foundFallbackCity = false;
-      const targetCity = dayCities?.[activeDay]?.trim().toLowerCase();
+    let cityZoomTarget = false
+    if (activeDay !== 'all' && boundsCoords.length === 0) {
+      let foundFallbackCity = false
+      const targetCity = dayCities?.[activeDay]?.trim().toLowerCase()
       if (targetCity) {
         const matchedTo = validLegs.find(
-          (leg) => leg.to_city.trim().toLowerCase() === targetCity
-        );
+          (leg) => leg.to_city.trim().toLowerCase() === targetCity,
+        )
         const matchedFrom = validLegs.find(
-          (leg) => leg.from_city.trim().toLowerCase() === targetCity
-        );
+          (leg) => leg.from_city.trim().toLowerCase() === targetCity,
+        )
         const cityCoord: [number, number] | null = matchedTo
           ? [matchedTo.to_latitude as number, matchedTo.to_longitude as number]
           : matchedFrom
@@ -480,86 +496,115 @@ export default function TripRouteMap({
                 matchedFrom.from_latitude as number,
                 matchedFrom.from_longitude as number,
               ]
-            : null;
+            : null
         if (cityCoord) {
-          boundsCoords.push(cityCoord);
-          cityZoomTarget = true;
-          foundFallbackCity = true;
-          const cityName = dayCities?.[activeDay] || targetCity;
+          boundsCoords.push(cityCoord)
+          cityZoomTarget = true
+          foundFallbackCity = true
+          const cityName = dayCities?.[activeDay] || targetCity
           const cityMarker = L.circleMarker(cityCoord, {
             radius: 8,
-            fillColor: "#4262ff",
-            color: "#ffffff",
+            fillColor: '#4262ff',
+            color: '#ffffff',
             weight: 2,
             fillOpacity: 0.95,
-          });
+          })
           cityMarker.bindPopup(
             buildPopupElement(
               cityName,
               `Day ${activeDay} City Overview`,
-              "No spot-level coordinates for this day",
+              'No spot-level coordinates for this day',
               cityCoord[0],
-              cityCoord[1]
-            )
-          );
-          cityMarker.addTo(group);
+              cityCoord[1],
+            ),
+          )
+          cityMarker.addTo(group)
           setFallbackNotice(
-            `Showing ${cityName} area for Day ${activeDay} (no spot-level pins).`
-          );
+            `Showing ${cityName} area for Day ${activeDay} (no spot-level pins).`,
+          )
         }
       }
 
-      if (!foundFallbackCity && (validPoints.length > 0 || validLegs.length > 0)) {
+      if (
+        !foundFallbackCity &&
+        (validPoints.length > 0 || validLegs.length > 0)
+      ) {
         for (const p of validPoints) {
-          boundsCoords.push([p.latitude as number, p.longitude as number]);
+          boundsCoords.push([p.latitude as number, p.longitude as number])
         }
         for (const l of validLegs) {
           boundsCoords.push(
             [l.from_latitude as number, l.from_longitude as number],
-            [l.to_latitude as number, l.to_longitude as number]
-          );
+            [l.to_latitude as number, l.to_longitude as number],
+          )
         }
         setFallbackNotice(
-          `Day ${activeDay} has no coordinates; showing full trip route.`
-        );
+          `Day ${activeDay} has no coordinates; showing full trip route.`,
+        )
       }
     }
 
     try {
-      const animate = hasFittedInitialView.current && Boolean(mapInstance.current._loaded);
-      const singleZoom = cityZoomTarget ? 11 : 13;
+      const reduced = prefersReducedMotion()
+      const animate =
+        !reduced &&
+        hasFittedInitialView.current &&
+        Boolean(mapInstance.current._loaded)
+      const singleZoom = cityZoomTarget ? 11 : 13
       if (boundsCoords.length === 1) {
         if (animate) {
-          mapInstance.current.flyTo(boundsCoords[0], singleZoom, { duration: 0.6 });
+          mapInstance.current.flyTo(boundsCoords[0], singleZoom, {
+            duration: 0.6,
+          })
         } else {
-          mapInstance.current.setView(boundsCoords[0], singleZoom);
+          mapInstance.current.setView(boundsCoords[0], singleZoom, {
+            animate: !reduced,
+          })
         }
       } else if (boundsCoords.length > 1) {
-        const bounds = L.latLngBounds(boundsCoords);
+        const bounds = L.latLngBounds(boundsCoords)
         if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
           if (animate) {
-            mapInstance.current.flyTo(bounds.getCenter(), singleZoom, { duration: 0.6 });
+            mapInstance.current.flyTo(bounds.getCenter(), singleZoom, {
+              duration: 0.6,
+            })
           } else {
-            mapInstance.current.setView(bounds.getCenter(), singleZoom);
+            mapInstance.current.setView(bounds.getCenter(), singleZoom, {
+              animate: !reduced,
+            })
           }
         } else if (animate) {
-          mapInstance.current.flyToBounds(bounds, { padding: [40, 40], duration: 0.6 });
+          mapInstance.current.flyToBounds(bounds, {
+            padding: [40, 40],
+            duration: 0.6,
+          })
         } else {
-          mapInstance.current.fitBounds(bounds, { padding: [40, 40] });
+          mapInstance.current.fitBounds(bounds, {
+            padding: [40, 40],
+            animate: !reduced,
+          })
         }
       }
-      hasFittedInitialView.current = true;
+      hasFittedInitialView.current = true
     } catch {
       // Keep existing viewport if bounds fit fails
     }
-  }, [activeDay, dayCities, origin, ready, recenterTick, validLegs, validPoints]);
+  }, [
+    activeDay,
+    dayCities,
+    origin,
+    ready,
+    recenterTick,
+    validLegs,
+    validPoints,
+  ])
 
   if (validPoints.length === 0 && validLegs.length === 0) {
     return (
       <div className="rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-6 text-center text-sm text-[var(--miro-slate)]">
         No coordinates available for map pins yet.
       </div>
-    );
+    )
   }
 
   return (
@@ -574,8 +619,8 @@ export default function TripRouteMap({
         >
           <MapDayPill
             value="all"
-            label={`Full Route${validLegs.length > 0 ? ` (${validLegs.length} legs)` : ""}`}
-            onClick={() => setDay("all")}
+            label={`Full Route${validLegs.length > 0 ? ` (${validLegs.length} legs)` : ''}`}
+            onClick={() => setDay('all')}
           />
           {dayTabs.map(([dayIdx, label]) => (
             <MapDayPill
@@ -598,10 +643,11 @@ export default function TripRouteMap({
 
       {loadError ? (
         <div className="rounded-xl border border-[var(--miro-yellow-deep)]/40 bg-[var(--miro-surface-yellow)] p-4 text-xs text-[var(--miro-yellow-dark)]">
-          Map tile script could not load ({loadError}). Route coordinates summary:{" "}
+          Map tile script could not load ({loadError}). Route coordinates
+          summary:{' '}
           {validLegs.length > 0
-            ? validLegs.map((l) => `${l.from_city} -> ${l.to_city}`).join(" | ")
-            : validPoints.map((p) => `D${p.dayIndex} ${p.name}`).join(" · ")}
+            ? validLegs.map((l) => `${l.from_city} -> ${l.to_city}`).join(' | ')
+            : validPoints.map((p) => `D${p.dayIndex} ${p.name}`).join(' · ')}
         </div>
       ) : (
         <div
@@ -641,5 +687,5 @@ export default function TripRouteMap({
         <span>OpenStreetMap · $0 API key</span>
       </div>
     </div>
-  );
+  )
 }

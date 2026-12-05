@@ -4,15 +4,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
-html {
-  scrollbar-gutter: stable;
-}
-
 body {
   @apply m-0;
   font-family:
-    'Roobert PRO', 'Plus Jakarta Sans', 'Noto Sans', -apple-system,
-    BlinkMacSystemFont, sans-serif;
+    'Roobert PRO',
+    'Plus Jakarta Sans',
+    'Noto Sans',
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -227,11 +227,28 @@ code {
   * {
     @apply border-border outline-ring/50;
   }
+  html,
+  body {
+    overflow-x: clip;
+  }
   html {
-  scrollbar-gutter: stable;
-}
-
-body {
+    scrollbar-gutter: stable;
+  }
+  /* html already reserves scrollbar-gutter: stable; keep body overflow untouched so Radix RemoveScroll never hides/doubles the right scrollbar */
+  html body[data-scroll-locked] {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+    position: static !important;
+    margin-right: 0 !important;
+    padding-right: 0 !important;
+    --removed-body-scroll-bar-size: 0px !important;
+  }
+  html .with-scroll-bars-hidden {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
+    padding-right: 0 !important;
+  }
+  body {
     @apply bg-background text-foreground;
   }
 }
@@ -239,10 +256,7 @@ body {
 /* Miro Whiteboard & Surface Signatures */
 .miro-board-grid {
   background-color: var(--miro-surface-soft);
-  background-image: radial-gradient(
-    var(--miro-hairline) 1px,
-    transparent 1px
-  );
+  background-image: radial-gradient(var(--miro-hairline) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
@@ -259,7 +273,9 @@ body {
 }
 
 .miro-sticky-note {
-  transition: transform 160ms ease, box-shadow 160ms ease;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .miro-sticky-note:active {
@@ -287,11 +303,222 @@ body {
 :root {
   --miro-vt-dir: 1;
   --miro-vt-duration: 265ms;
+  --miro-card-vt-duration: 340ms;
   --miro-vt-easing: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .miro-tab-pane {
   min-height: 62vh;
+}
+
+/* Pattern b / a & Pattern c: Card / Mini-Bar Expansion -> ResultOverview View Transition */
+:root[data-vt-scope='card'] .miro-site-header {
+  view-transition-name: miro-site-header;
+}
+
+@media (min-width: 768px) {
+  :root[data-vt-scope='bar'] .miro-site-header {
+    view-transition-name: miro-site-header;
+  }
+}
+
+:root[data-vt-scope='card'] [data-vt-card='true'],
+:root[data-vt-scope='bar'] [data-vt-card='true'] {
+  view-transition-name: miro-trip-card;
+}
+
+:root[data-vt-scope='card'] [data-vt-accent='true'] {
+  view-transition-name: miro-trip-accent;
+}
+
+:root[data-vt-scope='bar'] [data-vt-badge='true'] {
+  view-transition-name: miro-trip-badge;
+}
+
+:root[data-vt-scope='card'] [data-vt-title='true'],
+:root[data-vt-scope='bar'] [data-vt-title='true'] {
+  view-transition-name: miro-trip-title;
+}
+
+:root[data-vt-scope='bar'] [data-vt-meta='true'] {
+  view-transition-name: miro-trip-meta;
+}
+
+::view-transition-group(miro-site-header) {
+  z-index: 30;
+  animation: none;
+}
+
+::view-transition-old(miro-site-header),
+::view-transition-new(miro-site-header) {
+  animation-duration: 150ms;
+}
+
+::view-transition-group(miro-trip-card) {
+  z-index: 20;
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-image-pair(miro-trip-card) {
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  animation: miro-card-radius var(--miro-card-vt-duration) var(--miro-vt-easing)
+    both;
+}
+
+::view-transition-group(miro-trip-accent) {
+  z-index: 21;
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-image-pair(miro-trip-accent) {
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  animation: miro-accent-radius var(--miro-card-vt-duration)
+    var(--miro-vt-easing) both;
+}
+
+::view-transition-group(miro-trip-badge),
+::view-transition-group(miro-trip-meta) {
+  z-index: 21;
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-group(miro-trip-title) {
+  z-index: 22;
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-old(miro-trip-card),
+::view-transition-new(miro-trip-card),
+::view-transition-old(miro-trip-accent),
+::view-transition-new(miro-trip-accent) {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+::view-transition-old(miro-trip-card),
+::view-transition-old(miro-trip-accent),
+::view-transition-old(miro-trip-badge),
+::view-transition-old(miro-trip-title),
+::view-transition-old(miro-trip-meta) {
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-new(miro-trip-card),
+::view-transition-new(miro-trip-accent),
+::view-transition-new(miro-trip-badge),
+::view-transition-new(miro-trip-title),
+::view-transition-new(miro-trip-meta) {
+  animation-duration: var(--miro-card-vt-duration);
+  animation-timing-function: var(--miro-vt-easing);
+}
+
+::view-transition-old(miro-trip-badge),
+::view-transition-new(miro-trip-badge),
+::view-transition-old(miro-trip-title),
+::view-transition-new(miro-trip-title),
+::view-transition-old(miro-trip-meta),
+::view-transition-new(miro-trip-meta) {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+@keyframes miro-card-radius {
+  from {
+    border-radius: 16px;
+  }
+  to {
+    border-radius: 28px;
+  }
+}
+
+@keyframes miro-accent-radius {
+  from {
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+  }
+  to {
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+  }
+}
+
+@keyframes miro-card-bg-exit {
+  0% {
+    opacity: 1;
+  }
+  32% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes miro-bar-bg-exit-mobile {
+  0% {
+    transform: scale(1);
+    filter: brightness(1);
+    opacity: 1;
+  }
+  48% {
+    transform: scale(0.94);
+    filter: brightness(0.7);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(0.94);
+    filter: brightness(0.7);
+    opacity: 0;
+  }
+}
+
+@keyframes miro-card-secondary-enter {
+  0% {
+    opacity: 0;
+  }
+  48% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+:root[data-vt-scope='card']::view-transition-old(root) {
+  animation: miro-card-bg-exit var(--miro-card-vt-duration)
+    var(--miro-vt-easing) both;
+}
+
+:root[data-vt-scope='bar']::view-transition-old(root) {
+  transform-origin: center center;
+  animation: miro-bar-bg-exit-mobile var(--miro-card-vt-duration)
+    var(--miro-vt-easing) both;
+}
+
+@media (min-width: 768px) {
+  :root[data-vt-scope='bar']::view-transition-old(root) {
+    animation: miro-card-bg-exit var(--miro-card-vt-duration)
+      var(--miro-vt-easing) both;
+  }
+}
+
+:root[data-vt-scope='card']::view-transition-new(root),
+:root[data-vt-scope='bar']::view-transition-new(root) {
+  animation: miro-card-secondary-enter var(--miro-card-vt-duration)
+    var(--miro-vt-easing) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -302,6 +529,18 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 150ms !important;
     scroll-behavior: auto !important;
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+  }
+
+  .animate-pulse,
+  .animate-bounce,
+  .animate-ping {
+    animation: none !important;
   }
 
   .miro-sticky-note:hover,

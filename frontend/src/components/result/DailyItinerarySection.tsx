@@ -1,26 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Itinerary, WeatherForecastResponse } from "../../types";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { Itinerary, WeatherForecastResponse } from '../../types'
+import { getAccordionTransitionTiming } from '../../utils/motion'
 import {
   computeDayBudgets,
   findDayWeather,
   formatShortDate,
   googleMapsLink,
-} from "../../utils/tripFormatters";
+} from '../../utils/tripFormatters'
 
 type Props = {
-  itinerary: Itinerary;
-  weatherByCity: Record<string, WeatherForecastResponse>;
-  selectedMapDay: number | "all";
-  focusableDays: Set<number>;
-  onFocusDayOnMap: (dayIndex: number) => void;
-};
+  itinerary: Itinerary
+  weatherByCity: Record<string, WeatherForecastResponse>
+  selectedMapDay: number | 'all'
+  focusableDays: Set<number>
+  onFocusDayOnMap: (dayIndex: number) => void
+}
 
 function SpotImage({ src, alt }: { src: string; alt: string }) {
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(false)
   if (hidden) {
-    return null;
+    return null
   }
   return (
     <img
@@ -30,7 +38,7 @@ function SpotImage({ src, alt }: { src: string; alt: string }) {
       onError={() => setHidden(true)}
       className="w-full max-h-48 object-cover rounded-xl border border-[var(--miro-hairline-soft)]"
     />
-  );
+  )
 }
 
 export default function DailyItinerarySection({
@@ -43,51 +51,207 @@ export default function DailyItinerarySection({
   const [expandedDays, setExpandedDays] = useState<Set<number>>(
     () =>
       new Set(
-        itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index)
-      )
-  );
+        itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index),
+      ),
+  )
+  const dayCardRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+  const dayBodyRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+  const activeAnimationsRef = useRef<Set<Animation>>(new Set())
+  const pendingTransitionRef = useRef<{
+    prevTops: Map<number, number>
+    openedDays: Set<number>
+  } | null>(null)
+
+  const cancelActiveAnimations = useCallback(() => {
+    for (const anim of activeAnimationsRef.current) {
+      anim.cancel()
+    }
+    activeAnimationsRef.current.clear()
+  }, [])
 
   useEffect(() => {
+    cancelActiveAnimations()
+    pendingTransitionRef.current = null
     setExpandedDays(
       new Set(
-        itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index)
-      )
-    );
-  }, [itinerary.trip_id]);
+        itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index),
+      ),
+    )
+  }, [cancelActiveAnimations, itinerary.trip_id])
+
+  useEffect(() => cancelActiveAnimations, [cancelActiveAnimations])
 
   const dayTotalsMap = useMemo(() => {
-    const map = new Map<number, number>();
+    const map = new Map<number, number>()
     for (const row of computeDayBudgets(itinerary)) {
-      map.set(row.key, row.total);
+      map.set(row.key, row.total)
     }
-    return map;
-  }, [itinerary]);
+    return map
+  }, [itinerary])
 
   const allExpanded =
     itinerary.days.length > 0 &&
-    itinerary.days.every((d) => expandedDays.has(d.day_index));
+    itinerary.days.every((d) => expandedDays.has(d.day_index))
+
+  function captureDayPositions(openedDays: number[]) {
+    const prevTops = new Map<number, number>()
+    for (const [dayIndex, el] of dayCardRefs.current.entries()) {
+      if (el.isConnected) {
+        prevTops.set(dayIndex, el.getBoundingClientRect().top)
+      }
+    }
+    pendingTransitionRef.current = {
+      prevTops,
+      openedDays: new Set(openedDays),
+    }
+  }
 
   function toggleDay(dayIndex: number) {
+    const isOpening = !expandedDays.has(dayIndex)
+    captureDayPositions(isOpening ? [dayIndex] : [])
     setExpandedDays((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev)
       if (next.has(dayIndex)) {
-        next.delete(dayIndex);
+        next.delete(dayIndex)
       } else {
-        next.add(dayIndex);
+        next.add(dayIndex)
       }
-      return next;
-    });
+      return next
+    })
   }
 
   function toggleAll() {
     if (allExpanded) {
-      setExpandedDays(new Set());
+      captureDayPositions([])
+      setExpandedDays(new Set())
     } else {
-      setExpandedDays(new Set(itinerary.days.map((d) => d.day_index)));
+      const newlyOpened = itinerary.days
+        .filter((d) => !expandedDays.has(d.day_index))
+        .map((d) => d.day_index)
+      captureDayPositions(newlyOpened)
+      setExpandedDays(new Set(itinerary.days.map((d) => d.day_index)))
     }
   }
 
-  const fallbackCity = itinerary.destinations[0] || itinerary.destination;
+  useLayoutEffect(() => {
+    const pending = pendingTransitionRef.current
+    if (!pending) {
+      return
+    }
+    pendingTransitionRef.current = null
+
+    const { durationMs, staggerMs, easing, reduced } =
+      getAccordionTransitionTiming()
+    const { prevTops, openedDays } = pending
+
+    function trackAnimation(anim: Animation, onDone?: () => void) {
+      activeAnimationsRef.current.add(anim)
+      const cleanup = () => {
+        activeAnimationsRef.current.delete(anim)
+        onDone?.()
+      }
+      anim.onfinish = cleanup
+      anim.oncancel = cleanup
+    }
+
+    // Cancel running animations before reading settled resting rects
+    cancelActiveAnimations()
+
+    // 1. FLIP sibling day cards via translateY (transform only)
+    if (!reduced) {
+      for (const day of itinerary.days) {
+        const cardEl = dayCardRefs.current.get(day.day_index)
+        const prevTop = prevTops.get(day.day_index)
+        if (
+          !cardEl ||
+          prevTop === undefined ||
+          typeof cardEl.animate !== 'function'
+        ) {
+          continue
+        }
+        const deltaY = prevTop - cardEl.getBoundingClientRect().top
+        if (Math.abs(deltaY) < 0.5) {
+          continue
+        }
+        trackAnimation(
+          cardEl.animate(
+            [
+              { transform: `translate3d(0, ${deltaY}px, 0)` },
+              { transform: 'translate3d(0, 0, 0)' },
+            ],
+            { duration: durationMs, easing },
+          ),
+        )
+      }
+    }
+
+    // 2. Unfold newly opened day body and stagger spot/meal/detail blocks
+    const staggerBaseDelay = Math.round(durationMs * 0.38)
+    const staggerDuration = Math.max(160, Math.round(durationMs * 0.72))
+
+    for (const dayIndex of openedDays) {
+      const bodyEl = dayBodyRefs.current.get(dayIndex)
+      if (!bodyEl || typeof bodyEl.animate !== 'function') {
+        continue
+      }
+
+      if (reduced) {
+        trackAnimation(
+          bodyEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: durationMs,
+            easing,
+          }),
+        )
+        continue
+      }
+
+      bodyEl.style.transformOrigin = 'top center'
+      trackAnimation(
+        bodyEl.animate(
+          [
+            {
+              opacity: 0,
+              transform: 'translate3d(0, -10px, 0) scaleY(0.96)',
+            },
+            {
+              opacity: 1,
+              transform: 'translate3d(0, 0, 0) scaleY(1)',
+            },
+          ],
+          { duration: durationMs, easing },
+        ),
+        () => {
+          bodyEl.style.transformOrigin = ''
+        },
+      )
+
+      const staggerBlocks = bodyEl.querySelectorAll<HTMLElement>(
+        "[data-itinerary-block='true']",
+      )
+      staggerBlocks.forEach((block, idx) => {
+        if (typeof block.animate !== 'function') {
+          return
+        }
+        const delay = staggerBaseDelay + Math.min(idx, 8) * staggerMs
+        trackAnimation(
+          block.animate(
+            [
+              { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
+              { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+            ],
+            {
+              duration: staggerDuration,
+              delay,
+              easing,
+              fill: 'backwards',
+            },
+          ),
+        )
+      })
+    }
+  }, [cancelActiveAnimations, expandedDays, itinerary.days])
+
+  const fallbackCity = itinerary.destinations[0] || itinerary.destination
 
   return (
     <Card id="sec-daily" className="border-[var(--miro-hairline)]">
@@ -95,29 +259,37 @@ export default function DailyItinerarySection({
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>📅 Daily Itinerary</span>
           <Button type="button" size="sm" variant="outline" onClick={toggleAll}>
-            {allExpanded ? "Collapse All" : "Expand All"}
+            {allExpanded ? 'Collapse All' : 'Expand All'}
           </Button>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 pt-5">
         {itinerary.days.map((day) => {
-          const isOpen = expandedDays.has(day.day_index);
-          const isFocused = selectedMapDay === day.day_index;
+          const isOpen = expandedDays.has(day.day_index)
+          const isFocused = selectedMapDay === day.day_index
           const dayWeather = findDayWeather(
             weatherByCity,
             day.city,
             day.date,
-            fallbackCity
-          );
-          const dayTotal = dayTotalsMap.get(day.day_index) ?? 0;
+            fallbackCity,
+          )
+          const dayTotal = dayTotalsMap.get(day.day_index) ?? 0
 
           return (
             <div
               key={day.day_index}
-              className={`border rounded-2xl bg-[var(--miro-canvas)] transition ${
+              ref={(el) => {
+                if (el) {
+                  dayCardRefs.current.set(day.day_index, el)
+                } else {
+                  dayCardRefs.current.delete(day.day_index)
+                }
+              }}
+              data-day-index={day.day_index}
+              className={`relative overflow-hidden border rounded-2xl bg-[var(--miro-canvas)] transition-colors ${
                 isFocused
-                  ? "border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]/30"
-                  : "border-[var(--miro-hairline)]"
+                  ? 'border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]/30'
+                  : 'border-[var(--miro-hairline)]'
               }`}
             >
               {/* Accessible non-nested header bar */}
@@ -129,7 +301,7 @@ export default function DailyItinerarySection({
                   className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-[200px] cursor-pointer"
                 >
                   <span className="text-xs text-[var(--miro-steel)] w-3">
-                    {isOpen ? "▾" : "▸"}
+                    {isOpen ? '▾' : '▸'}
                   </span>
                   <span className="rounded-full bg-[var(--miro-primary)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-on-primary)]">
                     Day {day.day_index}
@@ -140,7 +312,7 @@ export default function DailyItinerarySection({
                     </span>
                   )}
                   <span className="font-medium text-[var(--miro-ink-deep)]">
-                    {day.theme || "Daily Exploration"}
+                    {day.theme || 'Daily Exploration'}
                   </span>
                 </button>
 
@@ -150,8 +322,9 @@ export default function DailyItinerarySection({
                       title={`Weather in ${day.city || fallbackCity}`}
                       className="rounded-full bg-[var(--miro-surface-featured)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-blue)]"
                     >
-                      {dayWeather.day_weather || "Weather"} ·{" "}
-                      {dayWeather.day_temp || "-"}°/{dayWeather.night_temp || "-"}°
+                      {dayWeather.day_weather || 'Weather'} ·{' '}
+                      {dayWeather.day_temp || '-'}°/
+                      {dayWeather.night_temp || '-'}°
                     </span>
                   )}
                   {dayTotal > 0 && (
@@ -165,29 +338,40 @@ export default function DailyItinerarySection({
                   <Button
                     type="button"
                     size="sm"
-                    variant={isFocused ? "blue" : "outline"}
+                    variant={isFocused ? 'blue' : 'outline'}
                     disabled={!focusableDays.has(day.day_index)}
                     title={
                       !focusableDays.has(day.day_index)
-                        ? "No map coordinates for this day"
+                        ? 'No map coordinates for this day'
                         : isFocused
-                          ? "Click to show full route"
+                          ? 'Click to show full route'
                           : `Zoom map to Day ${day.day_index}`
                     }
                     className="h-7 px-3 text-[11px]"
                     onClick={() => onFocusDayOnMap(day.day_index)}
                   >
-                    {isFocused ? "Focused ✓" : "Focus Map"}
+                    {isFocused ? 'Focused ✓' : 'Focus Map'}
                   </Button>
                 </div>
               </div>
 
               {isOpen && (
-                <div className="px-4 pb-4 pt-3 border-t border-[var(--miro-hairline-soft)] space-y-3 text-sm">
+                <div
+                  ref={(el) => {
+                    if (el) {
+                      dayBodyRefs.current.set(day.day_index, el)
+                    } else {
+                      dayBodyRefs.current.delete(day.day_index)
+                    }
+                  }}
+                  data-day-body={day.day_index}
+                  className="px-4 pb-4 pt-3 border-t border-[var(--miro-hairline-soft)] space-y-3 text-sm"
+                >
                   {/* Spots */}
                   {day.spots.map((spot, idx) => (
                     <div
                       key={`${day.day_index}-spot-${idx}`}
+                      data-itinerary-block="true"
                       className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-3.5 space-y-2"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -196,7 +380,7 @@ export default function DailyItinerarySection({
                             📍 {spot.name}
                             {spot.start_time && spot.end_time
                               ? ` (${spot.start_time} – ${spot.end_time})`
-                              : ""}
+                              : ''}
                           </strong>
                           {(spot.estimated_cost ?? 0) > 0 && (
                             <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
@@ -206,7 +390,7 @@ export default function DailyItinerarySection({
                         </div>
                         <a
                           href={googleMapsLink(
-                            `${spot.name} ${spot.address || day.city || itinerary.destination}`
+                            `${spot.name} ${spot.address || day.city || itinerary.destination}`,
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -242,6 +426,7 @@ export default function DailyItinerarySection({
                         {day.meals.map((m, idx) => (
                           <div
                             key={`${day.day_index}-meal-${idx}`}
+                            data-itinerary-block="true"
                             className="rounded-xl border border-[#f5cfa8]/60 bg-[var(--miro-orange-light)] px-3.5 py-2.5 flex items-start justify-between gap-2"
                           >
                             <div className="min-w-0">
@@ -250,7 +435,7 @@ export default function DailyItinerarySection({
                               </div>
                               <div className="text-[11px] text-[var(--miro-orange-dark)]">
                                 {m.meal_type}
-                                {m.notes ? ` · ${m.notes}` : ""}
+                                {m.notes ? ` · ${m.notes}` : ''}
                               </div>
                             </div>
                             <div className="shrink-0 flex flex-col items-end gap-1">
@@ -261,7 +446,7 @@ export default function DailyItinerarySection({
                               )}
                               <a
                                 href={googleMapsLink(
-                                  `${m.name} ${day.city || itinerary.destination}`
+                                  `${m.name} ${day.city || itinerary.destination}`,
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -278,11 +463,14 @@ export default function DailyItinerarySection({
 
                   {/* Hotel */}
                   {day.hotel && (
-                    <div className="rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      data-itinerary-block="true"
+                      className="rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                    >
                       <div>
                         <div className="text-xs font-semibold text-[var(--miro-ink)]">
                           🏨 {day.hotel.name}
-                          {day.hotel.level ? ` (${day.hotel.level})` : ""}
+                          {day.hotel.level ? ` (${day.hotel.level})` : ''}
                         </div>
                         {day.hotel.address && (
                           <div className="text-[11px] text-[var(--miro-slate)]">
@@ -298,7 +486,7 @@ export default function DailyItinerarySection({
                         )}
                         <a
                           href={googleMapsLink(
-                            `${day.hotel.name} ${day.hotel.address || day.city || itinerary.destination}`
+                            `${day.hotel.name} ${day.hotel.address || day.city || itinerary.destination}`,
                           )}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -312,7 +500,10 @@ export default function DailyItinerarySection({
 
                   {/* Local Transport */}
                   {day.transport.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--miro-slate)]">
+                    <div
+                      data-itinerary-block="true"
+                      className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--miro-slate)]"
+                    >
                       <strong className="font-medium text-[var(--miro-ink)]">
                         🚇 Transit:
                       </strong>
@@ -323,7 +514,7 @@ export default function DailyItinerarySection({
                         >
                           {t.distance_km != null
                             ? `${t.mode} (${t.distance_km.toFixed(1)} km / ${t.estimated_minutes ?? 0} min)`
-                            : `${t.mode}${t.duration ? ` (${t.duration})` : ""}`}
+                            : `${t.mode}${t.duration ? ` (${t.duration})` : ''}`}
                         </span>
                       ))}
                     </div>
@@ -331,17 +522,20 @@ export default function DailyItinerarySection({
 
                   {/* Notes */}
                   {day.notes.length > 0 && (
-                    <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface-yellow)] px-3.5 py-2.5 text-xs text-[var(--miro-yellow-dark)]">
-                      <strong className="font-semibold">📝 Notes:</strong>{" "}
-                      {day.notes.join(" | ")}
+                    <div
+                      data-itinerary-block="true"
+                      className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface-yellow)] px-3.5 py-2.5 text-xs text-[var(--miro-yellow-dark)]"
+                    >
+                      <strong className="font-semibold">📝 Notes:</strong>{' '}
+                      {day.notes.join(' | ')}
                     </div>
                   )}
                 </div>
               )}
             </div>
-          );
+          )
         })}
       </CardContent>
     </Card>
-  );
+  )
 }

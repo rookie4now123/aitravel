@@ -1,34 +1,34 @@
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import {
   editTrip,
   formatGuestMemoriesForApi,
   streamChatWithAgent,
-} from "../../services/api";
-import type { GuestMemoryItem, Itinerary } from "../../types";
+} from '../../services/api'
+import type { GuestMemoryItem, Itinerary } from '../../types'
 
 type QaExchange = {
-  id: string;
-  question: string;
-  answer: string;
-};
+  id: string
+  question: string
+  answer: string
+}
 
 type Props = {
-  itinerary: Itinerary;
-  activeUserId: string | null;
-  guestMemories: GuestMemoryItem[];
-  onUpdated: (itinerary: Itinerary) => void;
-};
+  itinerary: Itinerary
+  activeUserId: string | null
+  guestMemories: GuestMemoryItem[]
+  onUpdated: (itinerary: Itinerary) => void
+}
 
 export default function AiAdjustmentCard({
   itinerary,
@@ -36,28 +36,28 @@ export default function AiAdjustmentCard({
   guestMemories,
   onUpdated,
 }: Props) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(false)
   const [editScope, setEditScope] = useState(
-    `day_${itinerary.days[0]?.day_index ?? 1}`
-  );
-  const [editInstruction, setEditInstruction] = useState("");
-  const [qaHistory, setQaHistory] = useState<QaExchange[]>([]);
+    `day_${itinerary.days[0]?.day_index ?? 1}`,
+  )
+  const [editInstruction, setEditInstruction] = useState('')
+  const [qaHistory, setQaHistory] = useState<QaExchange[]>([])
 
   useEffect(() => {
-    setEditScope(`day_${itinerary.days[0]?.day_index ?? 1}`);
-    setQaHistory([]);
-  }, [itinerary.trip_id]);
+    setEditScope(`day_${itinerary.days[0]?.day_index ?? 1}`)
+    setQaHistory([])
+  }, [itinerary.trip_id])
 
   async function handleEditOrQuestion() {
-    const instruction = editInstruction.trim();
+    const instruction = editInstruction.trim()
     if (!instruction) {
-      toast.warning("Please enter an adjustment instruction or question.");
-      return;
+      toast.warning('Please enter an adjustment instruction or question.')
+      return
     }
 
-    setEditing(true);
+    setEditing(true)
     try {
-      if (editScope === "ask_question") {
+      if (editScope === 'ask_question') {
         const res = await streamChatWithAgent(
           {
             message: instruction,
@@ -67,8 +67,8 @@ export default function AiAdjustmentCard({
               : formatGuestMemoriesForApi(guestMemories),
             current_itinerary: itinerary,
           },
-          {}
-        );
+          {},
+        )
         setQaHistory((prev) => [
           ...prev,
           {
@@ -76,12 +76,12 @@ export default function AiAdjustmentCard({
             question: instruction,
             answer: res.assistant_message,
           },
-        ]);
-        setEditInstruction("");
+        ])
+        setEditInstruction('')
         if (res.itinerary) {
-          onUpdated(res.itinerary);
+          onUpdated(res.itinerary)
         }
-        toast.success("Assistant replied.");
+        toast.success('Assistant replied.')
       } else {
         const updatedItinerary = await editTrip({
           trip_id: itinerary.trip_id,
@@ -89,19 +89,19 @@ export default function AiAdjustmentCard({
           user_instruction: instruction,
           edit_scope: editScope,
           preserve_constraints: [
-            "Preserve budget structure",
-            "Preserve destinations and dates",
+            'Preserve budget structure',
+            'Preserve destinations and dates',
           ],
-        });
-        setEditInstruction("");
-        onUpdated(updatedItinerary);
-        toast.success("Itinerary adjusted!");
+        })
+        setEditInstruction('')
+        onUpdated(updatedItinerary)
+        toast.success('Itinerary adjusted!')
       }
     } catch (error) {
-      console.error(error);
-      toast.error("Failed to process request. Please try again.");
+      console.error(error)
+      toast.error('Failed to process request. Please try again.')
     } finally {
-      setEditing(false);
+      setEditing(false)
     }
   }
 
@@ -130,10 +130,13 @@ export default function AiAdjustmentCard({
               </SelectTrigger>
               <SelectContent>
                 {itinerary.days.map((day) => (
-                  <SelectItem key={day.day_index} value={`day_${day.day_index}`}>
+                  <SelectItem
+                    key={day.day_index}
+                    value={`day_${day.day_index}`}
+                  >
                     Day {day.day_index}
-                    {day.city ? ` (${day.city})` : ""} ·{" "}
-                    {day.theme || "Explore"}
+                    {day.city ? ` (${day.city})` : ''} ·{' '}
+                    {day.theme || 'Explore'}
                   </SelectItem>
                 ))}
                 <SelectItem value="ask_question">
@@ -142,12 +145,16 @@ export default function AiAdjustmentCard({
               </SelectContent>
             </Select>
           </div>
-          <Button variant="blue" disabled={editing} onClick={handleEditOrQuestion}>
+          <Button
+            variant="blue"
+            disabled={editing}
+            onClick={handleEditOrQuestion}
+          >
             {editing
-              ? "Working..."
-              : editScope === "ask_question"
-                ? "Ask Assistant"
-                : "Apply Adjustment"}
+              ? 'Working...'
+              : editScope === 'ask_question'
+                ? 'Ask Assistant'
+                : 'Apply Adjustment'}
           </Button>
         </div>
 
@@ -155,7 +162,7 @@ export default function AiAdjustmentCard({
           rows={2}
           value={editInstruction}
           placeholder={
-            editScope === "ask_question"
+            editScope === 'ask_question'
               ? "e.g., 'What should I pack for Miami?' or 'Swap Day 2 and Day 3'"
               : "e.g., 'Make this day more relaxed with indoor museums and a sunset dinner spot'"
           }
@@ -181,5 +188,5 @@ export default function AiAdjustmentCard({
         )}
       </CardContent>
     </Card>
-  );
+  )
 }

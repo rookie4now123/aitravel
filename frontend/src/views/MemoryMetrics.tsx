@@ -1,33 +1,33 @@
-import { useRef, useState } from "react";
+import { useRef, useState } from 'react'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
-} from "@/components/ui/SegmentedPillGroup";
-import AccountMemoryPanel from "../components/memory/AccountMemoryPanel";
-import AgentObservabilityPanel from "../components/memory/AgentObservabilityPanel";
-import type { GuestMemoryItem } from "../types";
-import { runDirectionalPaneTransition } from "../utils/motion";
+} from '@/components/ui/SegmentedPillGroup'
+import AccountMemoryPanel from '../components/memory/AccountMemoryPanel'
+import AgentObservabilityPanel from '../components/memory/AgentObservabilityPanel'
+import type { GuestMemoryItem } from '../types'
+import { runDirectionalPaneTransition } from '../utils/motion'
 
 type Props = {
-  active: boolean;
-  activeUserId: string | null;
-  guestMemories: GuestMemoryItem[];
-  onSwitchAccount: (userId: string | null) => void;
-  onUpdateGuestMemories: (items: GuestMemoryItem[]) => void;
-  onMemberMemoryCountChange: (count: number) => void;
-};
+  active: boolean
+  activeUserId: string | null
+  guestMemories: GuestMemoryItem[]
+  onSwitchAccount: (userId: string | null) => void
+  onUpdateGuestMemories: (items: GuestMemoryItem[]) => void
+  onMemberMemoryCountChange: (count: number) => void
+}
 
 function MemoryTabButton({
   value,
   label,
   onClick,
 }: {
-  value: "profile" | "metrics";
-  label: string;
-  onClick: () => void;
+  value: 'profile' | 'metrics'
+  label: string
+  onClick: () => void
 }) {
-  const { ref, isActive, onPointerDown, onKeyDown } =
-    useSegmentedPillItem(value);
+  const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(value)
 
   return (
     <button
@@ -40,13 +40,13 @@ function MemoryTabButton({
       onClick={onClick}
       className={`relative z-10 rounded-full px-5 py-2 text-sm font-medium transition-colors duration-150 cursor-pointer ${
         isActive
-          ? "text-[var(--miro-on-primary)]"
-          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
-      }`}
+          ? 'text-[var(--miro-on-primary)]'
+          : 'text-[var(--miro-steel)] hover:text-[var(--miro-ink)]'
+      } ${fallbackClassName}`}
     >
       {label}
     </button>
-  );
+  )
 }
 
 export default function MemoryMetrics({
@@ -57,22 +57,22 @@ export default function MemoryMetrics({
   onUpdateGuestMemories,
   onMemberMemoryCountChange,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<"profile" | "metrics">("profile");
-  const subtabPaneRef = useRef<HTMLDivElement | null>(null);
-  const activeTabRef = useRef<"profile" | "metrics">("profile");
-  activeTabRef.current = activeTab;
+  const [activeTab, setActiveTab] = useState<'profile' | 'metrics'>('profile')
+  const subtabPaneRef = useRef<HTMLDivElement | null>(null)
+  const activeTabRef = useRef<'profile' | 'metrics'>('profile')
+  activeTabRef.current = activeTab
 
-  function switchTab(nextTab: "profile" | "metrics") {
+  function switchTab(nextTab: 'profile' | 'metrics') {
     if (nextTab === activeTabRef.current) {
-      return;
+      return
     }
-    const direction: -1 | 1 = nextTab === "metrics" ? 1 : -1;
+    const direction: -1 | 1 = nextTab === 'metrics' ? 1 : -1
     runDirectionalPaneTransition({
       direction,
-      target: "subtab",
+      target: 'subtab',
       paneElement: subtabPaneRef.current,
       update: () => setActiveTab(nextTab),
-    });
+    })
   }
 
   return (
@@ -88,24 +88,24 @@ export default function MemoryMetrics({
           <MemoryTabButton
             value="profile"
             label="👤 Profile & Preferences"
-            onClick={() => switchTab("profile")}
+            onClick={() => switchTab('profile')}
           />
           <MemoryTabButton
             value="metrics"
             label="📊 Developer Metrics"
-            onClick={() => switchTab("metrics")}
+            onClick={() => switchTab('metrics')}
           />
         </SegmentedPillGroup>
         <span className="text-xs font-medium text-[var(--miro-slate)]">
-          {activeTab === "profile"
-            ? "Manage travel preferences & identity mode"
-            : "Internal LLM & tool execution telemetry"}
+          {activeTab === 'profile'
+            ? 'Manage travel preferences & identity mode'
+            : 'Internal LLM & tool execution telemetry'}
         </span>
       </div>
 
       <div className="overflow-x-clip">
         <div ref={subtabPaneRef} className="miro-subtab-pane">
-          {activeTab === "profile" ? (
+          {activeTab === 'profile' ? (
             <AccountMemoryPanel
               active={active}
               activeUserId={activeUserId}
@@ -120,5 +120,5 @@ export default function MemoryMetrics({
         </div>
       </div>
     </div>
-  );
+  )
 }

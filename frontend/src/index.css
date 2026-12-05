@@ -38,10 +38,18 @@ body,
 
 body {
   margin: 0;
-  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  font-family: 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif;
   background:
-    radial-gradient(circle at top left, rgba(175, 198, 255, 0.55), transparent 28%),
-    radial-gradient(circle at right 18%, rgba(181, 150, 255, 0.3), transparent 20%),
+    radial-gradient(
+      circle at top left,
+      rgba(175, 198, 255, 0.55),
+      transparent 28%
+    ),
+    radial-gradient(
+      circle at right 18%,
+      rgba(181, 150, 255, 0.3),
+      transparent 20%
+    ),
     linear-gradient(180deg, #eef4ff 0%, #edf2f9 100%);
   color: #1f2937;
 }
@@ -111,7 +119,7 @@ select {
 }
 
 .hero::before {
-  content: "";
+  content: '';
   position: absolute;
   inset: -24px 0 auto;
   height: 220px;
@@ -413,7 +421,11 @@ select {
   margin-top: 18px;
   padding: 14px 16px;
   border-radius: 16px;
-  background: linear-gradient(135deg, rgba(109, 130, 222, 0.08), rgba(138, 103, 207, 0.08));
+  background: linear-gradient(
+    135deg,
+    rgba(109, 130, 222, 0.08),
+    rgba(138, 103, 207, 0.08)
+  );
   border: 1px solid rgba(98, 116, 164, 0.08);
 }
 
@@ -628,7 +640,13 @@ select {
   place-items: center;
   color: #7b8494;
   font-weight: 700;
-  background: linear-gradient(135deg, rgba(129, 179, 255, 0.18), rgba(137, 108, 230, 0.15)), #f7f9ff;
+  background:
+    linear-gradient(
+      135deg,
+      rgba(129, 179, 255, 0.18),
+      rgba(137, 108, 230, 0.15)
+    ),
+    #f7f9ff;
 }
 
 .point-card__desc {
@@ -640,7 +658,7 @@ select {
 }
 
 .day-card__header::after {
-  content: "展开";
+  content: '展开';
   flex: 0 0 auto;
   padding: 4px 10px;
   border-radius: 999px;
@@ -650,7 +668,7 @@ select {
 }
 
 .day-card[open] .day-card__header::after {
-  content: "收起";
+  content: '收起';
 }
 
 .day-card__meta {

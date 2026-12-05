@@ -1,66 +1,66 @@
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getAgentMetrics } from "../../services/api";
-import type { AgentObservabilitySummary } from "../../types";
+import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { getAgentMetrics } from '../../services/api'
+import type { AgentObservabilitySummary } from '../../types'
 
 const EXPECTED_TOOLS = [
-  "fetch_weather_forecast",
-  "search_local_guide",
-  "fetch_wikivoyage_guide",
-  "search_places",
-  "plan_intercity_route",
-];
+  'fetch_weather_forecast',
+  'search_local_guide',
+  'fetch_wikivoyage_guide',
+  'search_places',
+  'plan_intercity_route',
+]
 
 const TOOL_BAR_COLORS = [
-  "var(--miro-blue)",
-  "var(--miro-teal)",
-  "#ffd02f",
-  "#ff9999",
-  "var(--miro-moss-dark)",
-  "var(--miro-primary)",
-];
+  'var(--miro-blue)',
+  'var(--miro-teal)',
+  '#ffd02f',
+  '#ff9999',
+  'var(--miro-moss-dark)',
+  'var(--miro-primary)',
+]
 
 type Props = {
-  active: boolean;
-};
+  active: boolean
+}
 
 export default function AgentObservabilityPanel({ active }: Props) {
-  const [metrics, setMetrics] = useState<AgentObservabilitySummary | null>(
-    null
-  );
-  const [metricsLoading, setMetricsLoading] = useState(false);
+  const [metrics, setMetrics] = useState<AgentObservabilitySummary | null>(null)
+  const [metricsLoading, setMetricsLoading] = useState(false)
 
   async function loadMetrics() {
-    setMetricsLoading(true);
+    setMetricsLoading(true)
     try {
-      const data = await getAgentMetrics(20);
-      setMetrics(data);
+      const data = await getAgentMetrics(20)
+      setMetrics(data)
     } catch (error) {
-      console.error(error);
-      toast.error("Failed to fetch agent metrics.");
+      console.error(error)
+      toast.error('Failed to fetch agent metrics.')
     } finally {
-      setMetricsLoading(false);
+      setMetricsLoading(false)
     }
   }
 
   useEffect(() => {
     if (active) {
-      void loadMetrics();
+      void loadMetrics()
     }
-  }, [active]);
+  }, [active])
 
   const toolNames = Array.from(
     new Set([
       ...EXPECTED_TOOLS,
       ...(metrics ? Object.keys(metrics.tool_usage_counts) : []),
-    ])
-  );
+    ]),
+  )
   const maxToolCount = Math.max(
     1,
-    ...toolNames.map((name) => (metrics ? metrics.tool_usage_counts[name] ?? 0 : 0))
-  );
+    ...toolNames.map((name) =>
+      metrics ? (metrics.tool_usage_counts[name] ?? 0) : 0,
+    ),
+  )
 
   return (
     <Card className="border-[var(--miro-hairline)]">
@@ -74,7 +74,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
             disabled={metricsLoading}
             onClick={loadMetrics}
           >
-            {metricsLoading ? "Refreshing..." : "Refresh Metrics"}
+            {metricsLoading ? 'Refreshing...' : 'Refresh Metrics'}
           </Button>
         </CardTitle>
       </CardHeader>
@@ -95,7 +95,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
             <div className="text-3xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
               {metrics
                 ? `${(metrics.avg_latency_ms / 1000).toFixed(1)} s`
-                : "0.0 s"}
+                : '0.0 s'}
             </div>
           </div>
           <div className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-5 text-center">
@@ -122,13 +122,14 @@ export default function AgentObservabilityPanel({ active }: Props) {
           </h4>
           <div className="space-y-3">
             {toolNames.map((toolName, toolIdx) => {
-              const count = metrics ? metrics.tool_usage_counts[toolName] ?? 0 : 0;
+              const count = metrics
+                ? (metrics.tool_usage_counts[toolName] ?? 0)
+                : 0
               const widthPct =
                 count > 0
                   ? Math.max(8, Math.round((count / maxToolCount) * 100))
-                  : 0;
-              const barColor =
-                TOOL_BAR_COLORS[toolIdx % TOOL_BAR_COLORS.length];
+                  : 0
+              const barColor = TOOL_BAR_COLORS[toolIdx % TOOL_BAR_COLORS.length]
               return (
                 <div
                   key={toolName}
@@ -138,14 +139,17 @@ export default function AgentObservabilityPanel({ active }: Props) {
                   <div className="h-2.5 rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline-soft)] overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all"
-                      style={{ width: `${widthPct}%`, backgroundColor: barColor }}
+                      style={{
+                        width: `${widthPct}%`,
+                        backgroundColor: barColor,
+                      }}
                     />
                   </div>
                   <strong className="text-right font-semibold text-[var(--miro-ink)]">
                     {count}
                   </strong>
                 </div>
-              );
+              )
             })}
           </div>
         </div>
@@ -185,7 +189,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
                         {run.run_id}
                       </td>
                       <td className="py-3 px-4 font-medium text-[var(--miro-ink)]">
-                        {run.destination || "-"}
+                        {run.destination || '-'}
                       </td>
                       <td className="py-3 px-4 font-mono text-[var(--miro-slate)]">
                         {run.endpoint}
@@ -229,5 +233,5 @@ export default function AgentObservabilityPanel({ active }: Props) {
         </div>
       </CardContent>
     </Card>
-  );
+  )
 }

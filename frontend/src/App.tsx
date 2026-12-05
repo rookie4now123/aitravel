@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import AppHeader from "./components/layout/AppHeader";
-import type { PageView } from "./components/layout/AppHeader";
+import { useEffect, useRef, useState } from 'react'
+import AppHeader from './components/layout/AppHeader'
+import type { PageView } from './components/layout/AppHeader'
 import {
   getTripDetail,
   listUserMemories,
@@ -8,366 +8,417 @@ import {
   readStoredUserId,
   writeGuestMemories,
   writeStoredUserId,
-} from "./services/api";
-import type { AgentRunMetrics, GuestMemoryItem, Itinerary } from "./types";
-import { runDirectionalPaneTransition } from "./utils/motion";
+} from './services/api'
+import type { AgentRunMetrics, GuestMemoryItem, Itinerary } from './types'
 import {
-  applyThemeMode,
-  readStoredThemeMode,
-} from "./utils/theme";
-import type { ThemeMode } from "./utils/theme";
-import History from "./views/History";
-import Home from "./views/Home";
-import MemoryMetrics from "./views/MemoryMetrics";
-import Result from "./views/Result";
+  runCardExpansionTransition,
+  runDirectionalPaneTransition,
+  runMiniBarExpansionTransition,
+} from './utils/motion'
+import type { MiniBarExpansionOrigin } from './utils/motion'
+import { applyThemeMode, readStoredThemeMode } from './utils/theme'
+import type { ThemeMode } from './utils/theme'
+import History from './views/History'
+import type { OpenTripOptions } from './views/History'
+import Home from './views/Home'
+import MemoryMetrics from './views/MemoryMetrics'
+import Result from './views/Result'
 
 type RouteState = {
-  view: PageView;
-  tripId: string | null;
-};
+  view: PageView
+  tripId: string | null
+}
 
-const viewValues: PageView[] = ["home", "result", "history", "memory"];
-const CHAT_SESSION_STORAGE_KEY = "ai_travel_chat_session_id";
-const canUseBrowser = typeof window !== "undefined";
+const viewValues: PageView[] = ['home', 'result', 'history', 'memory']
+const CHAT_SESSION_STORAGE_KEY = 'ai_travel_chat_session_id'
+const canUseBrowser = typeof window !== 'undefined'
+
+export function parsePageView(raw: string | null | undefined): PageView {
+  return viewValues.includes(raw as PageView) ? (raw as PageView) : 'home'
+}
 
 function readRouteState(): RouteState {
   if (!canUseBrowser) {
-    return { view: "home", tripId: null };
+    return { view: 'home', tripId: null }
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const requestedView = params.get("view");
-  const view = viewValues.includes(requestedView as PageView)
-    ? (requestedView as PageView)
-    : "home";
-
+  const params = new URLSearchParams(window.location.search)
   return {
-    view,
-    tripId: params.get("trip_id"),
-  };
+    view: parsePageView(params.get('view')),
+    tripId: params.get('trip_id'),
+  }
 }
 
 function writeRouteState(view: PageView, tripId?: string | null) {
   if (!canUseBrowser) {
-    return;
+    return
   }
 
-  const url = new URL(window.location.href);
+  const url = new URL(window.location.href)
 
-  if (view === "home") {
-    url.searchParams.delete("view");
-    url.searchParams.delete("trip_id");
+  if (view === 'home') {
+    url.searchParams.delete('view')
+    url.searchParams.delete('trip_id')
   } else {
-    url.searchParams.set("view", view);
-    if (view === "result" && tripId) {
-      url.searchParams.set("trip_id", tripId);
+    url.searchParams.set('view', view)
+    if (view === 'result' && tripId) {
+      url.searchParams.set('trip_id', tripId)
     } else {
-      url.searchParams.delete("trip_id");
+      url.searchParams.delete('trip_id')
     }
   }
+  url.hash = ''
 
-  window.history.pushState({}, "", url);
+  window.history.pushState({}, '', url)
 }
 
 function cacheItinerary(itinerary: Itinerary) {
   if (!canUseBrowser) {
-    return;
+    return
   }
 
   try {
     sessionStorage.setItem(
       `trip:${itinerary.trip_id}`,
-      JSON.stringify(itinerary)
-    );
+      JSON.stringify(itinerary),
+    )
   } catch (error) {
-    console.warn("Unable to cache itinerary in sessionStorage", error);
+    console.warn('Unable to cache itinerary in sessionStorage', error)
   }
 }
 
 function readCachedItinerary(tripId: string): Itinerary | null {
   if (!canUseBrowser) {
-    return null;
+    return null
   }
 
   try {
-    const cached = sessionStorage.getItem(`trip:${tripId}`);
-    return cached ? (JSON.parse(cached) as Itinerary) : null;
+    const cached = sessionStorage.getItem(`trip:${tripId}`)
+    return cached ? (JSON.parse(cached) as Itinerary) : null
   } catch (error) {
-    console.warn("Unable to read cached itinerary from sessionStorage", error);
-    return null;
+    console.warn('Unable to read cached itinerary from sessionStorage', error)
+    return null
   }
 }
 
 function readStoredChatSessionId(): string | null {
   if (!canUseBrowser) {
-    return null;
+    return null
   }
   try {
-    return sessionStorage.getItem(CHAT_SESSION_STORAGE_KEY);
+    return sessionStorage.getItem(CHAT_SESSION_STORAGE_KEY)
   } catch {
-    return null;
+    return null
   }
 }
 
 function writeStoredChatSessionId(sessionId: string | null) {
   if (!canUseBrowser) {
-    return;
+    return
   }
   try {
     if (sessionId) {
-      sessionStorage.setItem(CHAT_SESSION_STORAGE_KEY, sessionId);
+      sessionStorage.setItem(CHAT_SESSION_STORAGE_KEY, sessionId)
     } else {
-      sessionStorage.removeItem(CHAT_SESSION_STORAGE_KEY);
+      sessionStorage.removeItem(CHAT_SESSION_STORAGE_KEY)
     }
   } catch {
     // Ignore storage quota / privacy errors
   }
 }
 
-function App() {
-  const [currentView, setCurrentView] = useState<PageView>("home");
-  const [routeTripId, setRouteTripId] = useState<string | null>(null);
-  const [latestItinerary, setLatestItinerary] = useState<Itinerary | null>(
-    null
-  );
-  const [isItineraryDirty, setIsItineraryDirty] = useState(false);
+type AppProps = {
+  initialView?: PageView
+  initialTripId?: string | null
+}
+
+function App({ initialView = 'home', initialTripId = null }: AppProps) {
+  const [currentView, setCurrentView] = useState<PageView>(initialView)
+  const [routeTripId, setRouteTripId] = useState<string | null>(initialTripId)
+  const [latestItinerary, setLatestItinerary] = useState<Itinerary | null>(null)
+  const [isItineraryDirty, setIsItineraryDirty] = useState(false)
   const [latestRunMetrics, setLatestRunMetrics] =
-    useState<AgentRunMetrics | null>(null);
-  const [chatSessionId, setChatSessionId] = useState<string | null>(null);
-  const [routeLoading, setRouteLoading] = useState(false);
-  const [routeError, setRouteError] = useState("");
+    useState<AgentRunMetrics | null>(null)
+  const [resultAccentClass, setResultAccentClass] = useState<string | null>(
+    null,
+  )
+  const [chatSessionId, setChatSessionId] = useState<string | null>(null)
+  const [routeLoading, setRouteLoading] = useState(false)
+  const [routeError, setRouteError] = useState('')
 
-  const [activeUserId, setActiveUserId] = useState<string | null>(null);
-  const [guestMemories, setGuestMemories] = useState<GuestMemoryItem[]>([]);
-  const [memberMemoryCount, setMemberMemoryCount] = useState(0);
-  const [themeMode, setThemeMode] = useState<ThemeMode>("auto");
+  const [activeUserId, setActiveUserId] = useState<string | null>(null)
+  const [guestMemories, setGuestMemories] = useState<GuestMemoryItem[]>([])
+  const [memberMemoryCount, setMemberMemoryCount] = useState(0)
+  const [themeMode, setThemeMode] = useState<ThemeMode>('auto')
 
-  const viewPaneRef = useRef<HTMLDivElement | null>(null);
-  const currentViewRef = useRef<PageView>("home");
-  currentViewRef.current = currentView;
+  const viewPaneRef = useRef<HTMLDivElement | null>(null)
+  const currentViewRef = useRef<PageView>(initialView)
+  currentViewRef.current = currentView
+  const routeTripIdRef = useRef<string | null>(initialTripId)
+  routeTripIdRef.current = routeTripId
 
   function getViewDirection(from: PageView, to: PageView): -1 | 0 | 1 {
     if (from === to) {
-      return 0;
+      return 0
     }
-    return viewValues.indexOf(to) > viewValues.indexOf(from) ? 1 : -1;
+    return viewValues.indexOf(to) > viewValues.indexOf(from) ? 1 : -1
   }
 
-  function transitionToView(nextView: PageView, updateState: () => void) {
-    const dir = getViewDirection(currentViewRef.current, nextView);
+  function transitionToView(
+    nextView: PageView,
+    updateState: () => void,
+    options?: { resetScroll?: boolean },
+  ) {
+    const dir = getViewDirection(currentViewRef.current, nextView)
+    const shouldResetScroll =
+      options?.resetScroll ?? currentViewRef.current !== nextView
     runDirectionalPaneTransition({
       direction: dir,
-      target: "view",
+      target: 'view',
       paneElement: viewPaneRef.current,
+      resetScroll: shouldResetScroll,
       update: updateState,
-    });
+    })
   }
 
   // Hydrate browser-local identity, guest memories, chat session & theme on mount
   useEffect(() => {
-    setActiveUserId(readStoredUserId());
-    setGuestMemories(readGuestMemories());
-    setChatSessionId(readStoredChatSessionId());
-    const initialMode = readStoredThemeMode();
-    setThemeMode(initialMode);
-    applyThemeMode(initialMode);
-  }, []);
+    setActiveUserId(readStoredUserId())
+    setGuestMemories(readGuestMemories())
+    setChatSessionId(readStoredChatSessionId())
+    const initialMode = readStoredThemeMode()
+    setThemeMode(initialMode)
+    applyThemeMode(initialMode)
+  }, [])
 
   // Re-apply theme if system color scheme changes while set to "auto"
   useEffect(() => {
     if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
     ) {
-      return;
+      return
     }
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const handleChange = () => {
-      if (themeMode === "auto") {
-        applyThemeMode("auto");
+      if (themeMode === 'auto') {
+        applyThemeMode('auto')
       }
-    };
-    mq.addEventListener("change", handleChange);
-    return () => mq.removeEventListener("change", handleChange);
-  }, [themeMode]);
+    }
+    mq.addEventListener('change', handleChange)
+    return () => mq.removeEventListener('change', handleChange)
+  }, [themeMode])
 
   function handleChangeThemeMode(mode: ThemeMode) {
-    setThemeMode(mode);
-    applyThemeMode(mode);
+    setThemeMode(mode)
+    applyThemeMode(mode)
   }
 
   // Keep member memory count fresh for header pill
   useEffect(() => {
     if (!activeUserId) {
-      setMemberMemoryCount(0);
-      return;
+      setMemberMemoryCount(0)
+      return
     }
-    let cancelled = false;
+    let cancelled = false
     async function syncCount() {
       try {
-        const res = await listUserMemories(activeUserId as string);
+        const res = await listUserMemories(activeUserId as string)
         if (!cancelled) {
-          setMemberMemoryCount(res.total);
+          setMemberMemoryCount(res.total)
         }
       } catch {
         // Ignore network errors when backend is offline
       }
     }
-    void syncCount();
+    void syncCount()
     return () => {
-      cancelled = true;
-    };
-  }, [activeUserId, latestItinerary?.trip_id]);
+      cancelled = true
+    }
+  }, [activeUserId, latestItinerary?.trip_id])
 
   function handleChatSessionChange(sessionId: string | null) {
-    setChatSessionId(sessionId);
-    writeStoredChatSessionId(sessionId);
+    setChatSessionId(sessionId)
+    writeStoredChatSessionId(sessionId)
   }
 
   function showHome() {
-    transitionToView("home", () => {
-      setCurrentView("home");
-      setRouteTripId(null);
-      setRouteError("");
-      writeRouteState("home");
-    });
+    transitionToView('home', () => {
+      setCurrentView('home')
+      setRouteTripId(null)
+      setRouteError('')
+      writeRouteState('home')
+    })
   }
 
   function showHistory() {
-    transitionToView("history", () => {
-      setCurrentView("history");
-      setRouteTripId(null);
-      setRouteError("");
-      writeRouteState("history");
-    });
+    transitionToView('history', () => {
+      setCurrentView('history')
+      setRouteTripId(null)
+      setRouteError('')
+      writeRouteState('history')
+    })
   }
 
   function showMemoryMetrics() {
-    transitionToView("memory", () => {
-      setCurrentView("memory");
-      setRouteTripId(null);
-      setRouteError("");
-      writeRouteState("memory");
-    });
+    transitionToView('memory', () => {
+      setCurrentView('memory')
+      setRouteTripId(null)
+      setRouteError('')
+      writeRouteState('memory')
+    })
   }
 
-  function showResult(itinerary: Itinerary) {
-    cacheItinerary(itinerary);
-    transitionToView("result", () => {
-      setLatestItinerary(itinerary);
-      setCurrentView("result");
-      setRouteTripId(itinerary.trip_id);
-      setRouteError("");
-      writeRouteState("result", itinerary.trip_id);
-    });
+  function showResult(
+    itinerary: Itinerary,
+    options?: { transitionOrigin?: MiniBarExpansionOrigin },
+  ) {
+    cacheItinerary(itinerary)
+    const updateState = () => {
+      setLatestItinerary(itinerary)
+      setCurrentView('result')
+      setRouteTripId(itinerary.trip_id)
+      setRouteError('')
+      writeRouteState('result', itinerary.trip_id)
+    }
+
+    if (options?.transitionOrigin) {
+      runMiniBarExpansionTransition({
+        origin: options.transitionOrigin,
+        paneElement: viewPaneRef.current,
+        update: updateState,
+      })
+      return
+    }
+
+    transitionToView('result', updateState)
   }
 
   function handleGenerated(
     itinerary: Itinerary,
     metrics?: AgentRunMetrics | null,
-    openResultPage = false
+    openResultPage = false,
   ) {
-    cacheItinerary(itinerary);
-    setLatestItinerary(itinerary);
-    setIsItineraryDirty(true);
+    cacheItinerary(itinerary)
+    setResultAccentClass(null)
+    setLatestItinerary(itinerary)
+    setIsItineraryDirty(true)
     if (metrics !== undefined) {
-      setLatestRunMetrics(metrics);
+      setLatestRunMetrics(metrics)
     }
     if (openResultPage) {
-      showResult(itinerary);
+      showResult(itinerary)
     }
   }
 
-  function openTrip(itinerary: Itinerary) {
-    setLatestRunMetrics(null);
-    setIsItineraryDirty(false);
-    showResult(itinerary);
+  function openTrip(itinerary: Itinerary, options?: OpenTripOptions) {
+    cacheItinerary(itinerary)
+    runCardExpansionTransition({
+      origin: options?.transitionOrigin,
+      paneElement: viewPaneRef.current,
+      update: () => {
+        setLatestRunMetrics(null)
+        setIsItineraryDirty(false)
+        setResultAccentClass(options?.accentClass ?? null)
+        setLatestItinerary(itinerary)
+        setCurrentView('result')
+        setRouteTripId(itinerary.trip_id)
+        setRouteError('')
+        writeRouteState('result', itinerary.trip_id)
+      },
+    })
   }
 
   function updateCurrentItinerary(itinerary: Itinerary) {
-    setIsItineraryDirty(true);
-    showResult(itinerary);
+    setIsItineraryDirty(true)
+    showResult(itinerary)
   }
 
   function handleSwitchAccount(userId: string | null) {
-    writeStoredUserId(userId);
-    setActiveUserId(userId);
+    writeStoredUserId(userId)
+    setActiveUserId(userId)
   }
 
   function handleUpdateGuestMemories(items: GuestMemoryItem[]) {
-    const saved = writeGuestMemories(items);
-    setGuestMemories(saved);
+    const saved = writeGuestMemories(items)
+    setGuestMemories(saved)
   }
 
   useEffect(() => {
-    const initial = readRouteState();
-    setCurrentView(initial.view);
-    setRouteTripId(initial.tripId);
-    setRouteError("");
+    const initial = readRouteState()
+    if (initial.view !== currentViewRef.current) {
+      setCurrentView(initial.view)
+    }
+    if (initial.tripId !== routeTripIdRef.current) {
+      setRouteTripId(initial.tripId)
+    }
+    setRouteError('')
 
     function handlePopState() {
-      const nextRoute = readRouteState();
-      transitionToView(nextRoute.view, () => {
-        setCurrentView(nextRoute.view);
-        setRouteTripId(nextRoute.tripId);
-        setRouteError("");
-      });
+      const nextRoute = readRouteState()
+      transitionToView(
+        nextRoute.view,
+        () => {
+          setCurrentView(nextRoute.view)
+          setRouteTripId(nextRoute.tripId)
+          setRouteError('')
+        },
+        { resetScroll: false },
+      )
     }
 
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
 
   useEffect(() => {
-    if (currentView !== "result" || !routeTripId) {
-      return;
+    if (currentView !== 'result' || !routeTripId) {
+      return
     }
 
     if (latestItinerary?.trip_id === routeTripId) {
-      return;
+      return
     }
 
-    const tripId = routeTripId;
-    const cached = readCachedItinerary(tripId);
+    const tripId = routeTripId
+    const cached = readCachedItinerary(tripId)
     if (cached) {
-      setLatestItinerary(cached);
+      setLatestItinerary(cached)
     }
 
-    let cancelled = false;
+    let cancelled = false
     async function loadRouteTrip() {
-      setRouteLoading(true);
-      setRouteError("");
+      setRouteLoading(true)
+      setRouteError('')
       try {
-        const response = await getTripDetail(tripId);
+        const response = await getTripDetail(tripId)
         if (!cancelled) {
-          setLatestItinerary(response.itinerary);
-          setIsItineraryDirty(false);
-          cacheItinerary(response.itinerary);
+          setLatestItinerary(response.itinerary)
+          setIsItineraryDirty(false)
+          cacheItinerary(response.itinerary)
         }
       } catch (error) {
-        console.error(error);
+        console.error(error)
         if (!cancelled && !cached) {
-          setLatestItinerary(null);
+          setLatestItinerary(null)
           setRouteError(
-            "Unable to load this itinerary from link; please open the saved trip from Saved Trips."
-          );
+            'Unable to load this itinerary from link; please open the saved trip from Saved Trips.',
+          )
         }
       } finally {
         if (!cancelled) {
-          setRouteLoading(false);
+          setRouteLoading(false)
         }
       }
     }
 
-    void loadRouteTrip();
+    void loadRouteTrip()
     return () => {
-      cancelled = true;
-    };
-  }, [currentView, latestItinerary?.trip_id, routeTripId]);
+      cancelled = true
+    }
+  }, [currentView, latestItinerary?.trip_id, routeTripId])
 
-  const activeMemCount = activeUserId
-    ? memberMemoryCount
-    : guestMemories.length;
+  const activeMemCount = activeUserId ? memberMemoryCount : guestMemories.length
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--miro-canvas)] text-[var(--miro-ink)]">
@@ -383,7 +434,7 @@ function App() {
         onShowHome={showHome}
         onShowResult={() => {
           if (latestItinerary) {
-            showResult(latestItinerary);
+            showResult(latestItinerary)
           }
         }}
         onShowHistory={showHistory}
@@ -392,7 +443,7 @@ function App() {
 
       <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 pt-6 pb-16 overflow-x-clip">
         <div ref={viewPaneRef} className="miro-tab-pane">
-          {currentView === "home" && (
+          {currentView === 'home' && (
             <Home
               activeUserId={activeUserId}
               guestMemories={guestMemories}
@@ -400,30 +451,31 @@ function App() {
               latestItinerary={latestItinerary}
               onChatSessionChange={handleChatSessionChange}
               onGenerated={handleGenerated}
-              onOpenResult={() => {
+              onOpenResult={(transitionOrigin) => {
                 if (latestItinerary) {
-                  showResult(latestItinerary);
+                  showResult(latestItinerary, { transitionOrigin })
                 }
               }}
             />
           )}
 
-          {currentView === "result" && routeLoading && (
+          {currentView === 'result' && routeLoading && (
             <div className="mb-4 rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-4 py-3 text-sm text-[var(--miro-slate)]">
               Loading itinerary from link...
             </div>
           )}
-          {currentView === "result" && routeError && (
+          {currentView === 'result' && routeError && (
             <div className="mb-4 rounded-xl border border-[var(--miro-red-border)] bg-[var(--miro-red-bg)] px-4 py-3 text-sm text-[var(--miro-red-ink)]">
               {routeError}
             </div>
           )}
-          {currentView === "result" && (
+          {currentView === 'result' && (
             <Result
               itinerary={latestItinerary}
               activeUserId={activeUserId}
               guestMemories={guestMemories}
               latestRunMetrics={latestRunMetrics}
+              accentBarClass={resultAccentClass}
               isDirty={isItineraryDirty}
               onBackHome={showHome}
               onViewHistory={showHistory}
@@ -432,15 +484,11 @@ function App() {
             />
           )}
 
-          {currentView === "history" && (
-            <History
-              active
-              activeUserId={activeUserId}
-              onOpenTrip={openTrip}
-            />
+          {currentView === 'history' && (
+            <History active activeUserId={activeUserId} onOpenTrip={openTrip} />
           )}
 
-          {currentView === "memory" && (
+          {currentView === 'memory' && (
             <MemoryMetrics
               active
               activeUserId={activeUserId}
@@ -460,7 +508,13 @@ function App() {
             <div className="col-span-2 lg:col-span-2 space-y-4">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
                     <path
                       d="M4 19V5L9.5 13L15 5V19M15 11.5L20 5V19"
                       stroke="currentColor"
@@ -476,7 +530,8 @@ function App() {
               </div>
               <p className="text-sm text-[#a5a8b5] max-w-sm leading-relaxed">
                 The AI-powered visual trip workspace. Turn multi-city ideas into
-                weather-adapted itineraries, budget boards, and interactive maps.
+                weather-adapted itineraries, budget boards, and interactive
+                maps.
               </p>
               <div className="flex flex-wrap gap-2">
                 <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
@@ -551,7 +606,9 @@ function App() {
             </div>
 
             <div className="space-y-2.5">
-              <div className="text-sm font-medium text-white">Export &amp; Sync</div>
+              <div className="text-sm font-medium text-white">
+                Export &amp; Sync
+              </div>
               <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
                 <li>PDF Printable Dossier</li>
                 <li>Markdown Itinerary</li>
@@ -573,7 +630,7 @@ function App() {
         </div>
       </footer>
     </div>
-  );
+  )
 }
 
-export default App;
+export default App

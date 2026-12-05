@@ -1,295 +1,305 @@
-export type IntercityTransportMode = "auto" | "flight" | "train" | "car" | "vessel";
+export type IntercityTransportMode =
+  | 'auto'
+  | 'flight'
+  | 'train'
+  | 'car'
+  | 'vessel'
 
-export type MemoryCategory = "dietary" | "style" | "preference" | "budget" | "episodic";
+export type MemoryCategory =
+  | 'dietary'
+  | 'style'
+  | 'preference'
+  | 'budget'
+  | 'episodic'
 
 export interface DestinationStop {
-  city: string;
-  days?: number | null;
+  city: string
+  days?: number | null
 }
 
 export interface TripRequestPayload {
-  origin?: string | null;
-  destination: string;
-  destinations: DestinationStop[];
-  return_to_origin: boolean;
-  intercity_transport: IntercityTransportMode;
-  start_date: string;
-  end_date: string;
-  travelers: number;
-  budget: number;
-  preferences: string[];
-  pace?: string | null;
-  dietary_preferences: string[];
-  hotel_level?: string | null;
-  special_notes?: string | null;
-  user_id?: string | null;
-  guest_memories?: string[];
+  origin?: string | null
+  destination: string
+  destinations: DestinationStop[]
+  return_to_origin: boolean
+  intercity_transport: IntercityTransportMode
+  start_date: string
+  end_date: string
+  travelers: number
+  budget: number
+  preferences: string[]
+  pace?: string | null
+  dietary_preferences: string[]
+  hotel_level?: string | null
+  special_notes?: string | null
+  user_id?: string | null
+  guest_memories?: string[]
 }
 
 export interface TripEditPayload {
-  trip_id: string;
-  current_itinerary: Itinerary;
-  user_instruction: string;
-  edit_scope?: string | null;
-  preserve_constraints: string[];
+  trip_id: string
+  current_itinerary: Itinerary
+  user_instruction: string
+  edit_scope?: string | null
+  preserve_constraints: string[]
 }
 
 export interface SpotItem {
-  name: string;
-  start_time?: string | null;
-  end_time?: string | null;
-  description?: string | null;
-  estimated_cost?: number;
-  location?: string | null;
-  image_url?: string | null;
-  address?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  poi_id?: string | null;
+  name: string
+  start_time?: string | null
+  end_time?: string | null
+  description?: string | null
+  estimated_cost?: number
+  location?: string | null
+  image_url?: string | null
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  poi_id?: string | null
 }
 
 export interface MealItem {
-  name: string;
-  meal_type: string;
-  estimated_cost?: number;
-  notes?: string | null;
+  name: string
+  meal_type: string
+  estimated_cost?: number
+  notes?: string | null
 }
 
 export interface HotelItem {
-  name: string;
-  level?: string | null;
-  estimated_cost?: number;
-  location?: string | null;
-  address?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
+  name: string
+  level?: string | null
+  estimated_cost?: number
+  location?: string | null
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
 }
 
 export interface TransportItem {
-  mode: string;
-  from_place?: string | null;
-  to_place?: string | null;
-  estimated_cost?: number;
-  duration?: string | null;
-  distance_km?: number | null;
-  estimated_minutes?: number | null;
+  mode: string
+  from_place?: string | null
+  to_place?: string | null
+  estimated_cost?: number
+  duration?: string | null
+  distance_km?: number | null
+  estimated_minutes?: number | null
 }
 
 export interface TravelLeg {
-  from_city: string;
-  to_city: string;
-  mode: string;
-  departure_day?: number | null;
-  estimated_distance_km?: number | null;
-  estimated_duration_hours?: number | null;
-  estimated_cost: number;
-  from_latitude?: number | null;
-  from_longitude?: number | null;
-  to_latitude?: number | null;
-  to_longitude?: number | null;
-  booking_url?: string | null;
-  notes?: string | null;
+  from_city: string
+  to_city: string
+  mode: string
+  departure_day?: number | null
+  estimated_distance_km?: number | null
+  estimated_duration_hours?: number | null
+  estimated_cost: number
+  from_latitude?: number | null
+  from_longitude?: number | null
+  to_latitude?: number | null
+  to_longitude?: number | null
+  booking_url?: string | null
+  notes?: string | null
 }
 
 export interface DayPlan {
-  day_index: number;
-  date?: string | null;
-  city?: string | null;
-  theme?: string | null;
-  spots: SpotItem[];
-  meals: MealItem[];
-  hotel?: HotelItem | null;
-  transport: TransportItem[];
-  notes: string[];
+  day_index: number
+  date?: string | null
+  city?: string | null
+  theme?: string | null
+  spots: SpotItem[]
+  meals: MealItem[]
+  hotel?: HotelItem | null
+  transport: TransportItem[]
+  notes: string[]
 }
 
 export interface BudgetBreakdown {
-  transport: number;
-  hotel: number;
-  meals: number;
-  tickets: number;
-  other: number;
-  total: number;
+  transport: number
+  hotel: number
+  meals: number
+  tickets: number
+  other: number
+  total: number
 }
 
 export interface Itinerary {
-  trip_id: string;
-  destination: string;
-  origin?: string | null;
-  destinations: string[];
-  summary: string;
-  intercity_legs: TravelLeg[];
-  days: DayPlan[];
-  estimated_budget: number;
-  budget_breakdown: BudgetBreakdown;
-  tips: string[];
-  packing_tips: string[];
-  source_notes: string[];
+  trip_id: string
+  destination: string
+  origin?: string | null
+  destinations: string[]
+  summary: string
+  intercity_legs: TravelLeg[]
+  days: DayPlan[]
+  estimated_budget: number
+  budget_breakdown: BudgetBreakdown
+  tips: string[]
+  packing_tips: string[]
+  source_notes: string[]
 }
 
 export interface TripSaveResponse {
-  message: string;
-  trip_id: string;
+  message: string
+  trip_id: string
 }
 
 export interface TripSummaryItem {
-  trip_id: string;
-  user_id?: string | null;
-  destination: string;
-  summary: string;
-  created_at?: string | null;
-  updated_at?: string | null;
+  trip_id: string
+  user_id?: string | null
+  destination: string
+  summary: string
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface TripListResponse {
-  total: number;
-  items: TripSummaryItem[];
+  total: number
+  items: TripSummaryItem[]
 }
 
 export interface TripDetailResponse {
-  trip_id: string;
-  user_id?: string | null;
-  itinerary: Itinerary;
-  created_at?: string | null;
-  updated_at?: string | null;
+  trip_id: string
+  user_id?: string | null
+  itinerary: Itinerary
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface WeatherForecastDay {
-  date?: string | null;
-  week?: string | null;
-  day_weather?: string | null;
-  night_weather?: string | null;
-  day_temp?: string | null;
-  night_temp?: string | null;
-  day_wind?: string | null;
-  night_wind?: string | null;
+  date?: string | null
+  week?: string | null
+  day_weather?: string | null
+  night_weather?: string | null
+  day_temp?: string | null
+  night_temp?: string | null
+  day_wind?: string | null
+  night_wind?: string | null
 }
 
 export interface WeatherForecastResponse {
-  city: string;
-  province?: string | null;
-  adcode?: string | null;
-  report_time?: string | null;
-  days: WeatherForecastDay[];
+  city: string
+  province?: string | null
+  adcode?: string | null
+  report_time?: string | null
+  days: WeatherForecastDay[]
 }
 
 export interface ChatMessageItem {
-  role: "user" | "assistant";
-  content: string;
-  created_at: string;
+  role: 'user' | 'assistant'
+  content: string
+  created_at: string
 }
 
 export interface TripSlots {
-  origin?: string | null;
-  destination?: string | null;
-  destinations: DestinationStop[];
-  return_to_origin: boolean;
-  intercity_transport: IntercityTransportMode;
-  start_date?: string | null;
-  end_date?: string | null;
-  duration_days?: number | null;
-  travelers?: number | null;
-  budget?: number | null;
-  preferences: string[];
-  pace?: string | null;
-  dietary_preferences: string[];
-  hotel_level?: string | null;
-  special_notes?: string | null;
+  origin?: string | null
+  destination?: string | null
+  destinations: DestinationStop[]
+  return_to_origin: boolean
+  intercity_transport: IntercityTransportMode
+  start_date?: string | null
+  end_date?: string | null
+  duration_days?: number | null
+  travelers?: number | null
+  budget?: number | null
+  preferences: string[]
+  pace?: string | null
+  dietary_preferences: string[]
+  hotel_level?: string | null
+  special_notes?: string | null
 }
 
 export interface AgentChatRequestPayload {
-  message: string;
-  session_id?: string | null;
-  user_id?: string | null;
-  guest_memories?: string[];
-  current_itinerary?: Itinerary | null;
+  message: string
+  session_id?: string | null
+  user_id?: string | null
+  guest_memories?: string[]
+  current_itinerary?: Itinerary | null
 }
 
 export type AgentChatStatus =
-  | "needs_clarification"
-  | "itinerary_ready"
-  | "itinerary_updated"
-  | "answered";
+  | 'needs_clarification'
+  | 'itinerary_ready'
+  | 'itinerary_updated'
+  | 'answered'
 
 export interface AgentChatResponse {
-  session_id: string;
-  status: AgentChatStatus;
-  assistant_message: string;
-  missing_mandatory: string[];
-  awaiting_optional_preferences: boolean;
-  extracted_slots: TripSlots;
-  itinerary?: Itinerary | null;
-  history: ChatMessageItem[];
+  session_id: string
+  status: AgentChatStatus
+  assistant_message: string
+  missing_mandatory: string[]
+  awaiting_optional_preferences: boolean
+  extracted_slots: TripSlots
+  itinerary?: Itinerary | null
+  history: ChatMessageItem[]
 }
 
 export interface GuestMemoryItem {
-  id: string;
-  category: MemoryCategory;
-  content: string;
+  id: string
+  category: MemoryCategory
+  content: string
 }
 
 export interface UserMemoryCreatePayload {
-  category: MemoryCategory;
-  content: string;
+  category: MemoryCategory
+  content: string
 }
 
 export interface UserMemoryItem {
-  memory_id: string;
-  user_id: string;
-  category: MemoryCategory;
-  content: string;
-  created_at?: string | null;
-  updated_at?: string | null;
+  memory_id: string
+  user_id: string
+  category: MemoryCategory
+  content: string
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface UserMemoryListResponse {
-  user_id: string;
-  total: number;
-  items: UserMemoryItem[];
+  user_id: string
+  total: number
+  items: UserMemoryItem[]
 }
 
 export interface ToolCallMetric {
-  tool: string;
-  args: Record<string, unknown>;
-  duration_ms: number;
-  ok: boolean;
+  tool: string
+  args: Record<string, unknown>
+  duration_ms: number
+  ok: boolean
 }
 
 export interface AgentRunMetrics {
-  run_id: string;
-  endpoint: string;
-  destination?: string | null;
-  model: string;
-  started_at: string;
-  total_duration_ms: number;
-  llm_call_count: number;
-  tool_call_count: number;
-  prompt_tokens: number;
-  completion_tokens: number;
-  total_tokens: number;
-  estimated_cost_usd: number;
-  critic_passed?: boolean | null;
-  revision_triggered: boolean;
-  tool_calls: ToolCallMetric[];
+  run_id: string
+  endpoint: string
+  destination?: string | null
+  model: string
+  started_at: string
+  total_duration_ms: number
+  llm_call_count: number
+  tool_call_count: number
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  estimated_cost_usd: number
+  critic_passed?: boolean | null
+  revision_triggered: boolean
+  tool_calls: ToolCallMetric[]
 }
 
 export interface AgentObservabilitySummary {
-  total_runs_recorded: number;
-  avg_latency_ms: number;
-  total_tokens: number;
-  total_estimated_cost_usd: number;
-  tool_usage_counts: Record<string, number>;
-  recent_runs: AgentRunMetrics[];
+  total_runs_recorded: number
+  avg_latency_ms: number
+  total_tokens: number
+  total_estimated_cost_usd: number
+  tool_usage_counts: Record<string, number>
+  recent_runs: AgentRunMetrics[]
 }
 
 export interface SseProgressEvent {
-  stage: string;
-  message: string;
-  tool?: string;
-  args?: Record<string, unknown>;
-  duration_ms?: number;
-  ok?: boolean;
-  passed?: boolean;
-  scores?: Record<string, number>;
-  issues?: string[];
+  stage: string
+  message: string
+  tool?: string
+  args?: Record<string, unknown>
+  duration_ms?: number
+  ok?: boolean
+  passed?: boolean
+  scores?: Record<string, number>
+  issues?: string[]
 }

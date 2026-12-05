@@ -1,31 +1,31 @@
-import { useRef } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useRef } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
-} from "@/components/ui/SegmentedPillGroup";
-import type { WeatherForecastResponse } from "../../types";
-import { runDirectionalPaneTransition } from "../../utils/motion";
-import { formatWeatherDate } from "../../utils/tripFormatters";
+} from '@/components/ui/SegmentedPillGroup'
+import type { WeatherForecastResponse } from '../../types'
+import { runDirectionalPaneTransition } from '../../utils/motion'
+import { formatWeatherDate } from '../../utils/tripFormatters'
 
 type Props = {
-  weatherCities: string[];
-  weatherByCity: Record<string, WeatherForecastResponse>;
-  selectedWeatherCity: string;
-  weatherLoading: boolean;
-  weatherError: string;
-  onSelectCity: (city: string) => void;
-};
+  weatherCities: string[]
+  weatherByCity: Record<string, WeatherForecastResponse>
+  selectedWeatherCity: string
+  weatherLoading: boolean
+  weatherError: string
+  onSelectCity: (city: string) => void
+}
 
 function WeatherCityPill({
   city,
   onClick,
 }: {
-  city: string;
-  onClick: () => void;
+  city: string
+  onClick: () => void
 }) {
-  const { ref, isActive, onPointerDown, onKeyDown } =
-    useSegmentedPillItem(city);
+  const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
+    useSegmentedPillItem(city)
 
   return (
     <button
@@ -38,13 +38,13 @@ function WeatherCityPill({
       onClick={onClick}
       className={`relative z-10 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer ${
         isActive
-          ? "text-[var(--miro-on-primary)]"
-          : "text-[var(--miro-steel)] hover:text-[var(--miro-ink)]"
-      }`}
+          ? 'text-[var(--miro-on-primary)]'
+          : 'text-[var(--miro-steel)] hover:text-[var(--miro-ink)]'
+      } ${fallbackClassName}`}
     >
       {city}
     </button>
-  );
+  )
 }
 
 export default function WeatherForecastCard({
@@ -55,27 +55,27 @@ export default function WeatherForecastCard({
   weatherError,
   onSelectCity,
 }: Props) {
-  const weatherPaneRef = useRef<HTMLDivElement | null>(null);
+  const weatherPaneRef = useRef<HTMLDivElement | null>(null)
 
   const activeWeather = selectedWeatherCity
     ? weatherByCity[selectedWeatherCity]
-    : undefined;
+    : undefined
 
   function handleSelectCity(city: string) {
     if (city === selectedWeatherCity) {
-      return;
+      return
     }
-    const prevIdx = weatherCities.indexOf(selectedWeatherCity);
-    const nextIdx = weatherCities.indexOf(city);
+    const prevIdx = weatherCities.indexOf(selectedWeatherCity)
+    const nextIdx = weatherCities.indexOf(city)
     const direction: -1 | 0 | 1 =
-      prevIdx === -1 || nextIdx === -1 ? 0 : nextIdx > prevIdx ? 1 : -1;
+      prevIdx === -1 || nextIdx === -1 ? 0 : nextIdx > prevIdx ? 1 : -1
 
     runDirectionalPaneTransition({
       direction,
-      target: "weather",
+      target: 'weather',
       paneElement: weatherPaneRef.current,
       update: () => onSelectCity(city),
-    });
+    })
   }
 
   return (
@@ -115,11 +115,11 @@ export default function WeatherForecastCard({
           ) : activeWeather ? (
             <div className="space-y-3">
               <div className="text-xs text-[var(--miro-slate)]">
-                Showing live forecast for{" "}
+                Showing live forecast for{' '}
                 <strong className="font-semibold text-[var(--miro-ink)]">
                   {activeWeather.city}
                 </strong>
-                {activeWeather.province ? `, ${activeWeather.province}` : ""}
+                {activeWeather.province ? `, ${activeWeather.province}` : ''}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 {activeWeather.days.map((day, i) => (
@@ -131,13 +131,13 @@ export default function WeatherForecastCard({
                       {formatWeatherDate(day.date, day.week)}
                     </div>
                     <div className="text-base font-medium text-[var(--miro-blue)] my-1.5">
-                      {day.day_temp || "-"}° / {day.night_temp || "-"}°
+                      {day.day_temp || '-'}° / {day.night_temp || '-'}°
                     </div>
                     <div className="text-[11px] text-[var(--miro-ink)]/85">
-                      Day: {day.day_weather || "-"}
+                      Day: {day.day_weather || '-'}
                     </div>
                     <div className="text-[11px] text-[var(--miro-slate)]">
-                      Night: {day.night_weather || "-"}
+                      Night: {day.night_weather || '-'}
                     </div>
                   </div>
                 ))}
@@ -145,12 +145,12 @@ export default function WeatherForecastCard({
             </div>
           ) : (
             <div className="text-center py-4 text-sm text-[var(--miro-slate)]">
-              No weather data available for{" "}
-              {selectedWeatherCity || "this destination"}.
+              No weather data available for{' '}
+              {selectedWeatherCity || 'this destination'}.
             </div>
           )}
         </div>
       </CardContent>
     </Card>
-  );
+  )
 }

@@ -6,7 +6,8 @@ export const Route = createFileRoute('/api/resume-chat')({
       POST: async () =>
         new Response(
           JSON.stringify({
-            error: 'This TanStack Start app is configured for the trip planner.',
+            error:
+              'This TanStack Start app is configured for the trip planner.',
           }),
           {
             status: 404,

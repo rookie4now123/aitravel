@@ -98,3 +98,28 @@ EMBEDDING_LOCATION = os.getenv(
     else "us-central1",
 )
 EMBEDDING_DIMENSIONS = int(os.getenv("EMBEDDING_DIMENSIONS", "768"))
+
+# CORS configuration
+_DEFAULT_CORS_ORIGINS = [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "https://www.iebbei.com",
+    "https://iebbei.com",
+    "http://www.iebbei.com",
+    "http://iebbei.com",
+    "http://107.173.51.108:3000",
+]
+
+
+def _parse_cors_origins(raw: str) -> list[str]:
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    return origins or list(_DEFAULT_CORS_ORIGINS)
+
+
+CORS_ORIGINS = _parse_cors_origins(os.getenv("CORS_ORIGINS", ""))

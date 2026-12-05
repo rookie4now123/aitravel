@@ -1,46 +1,60 @@
-import { describe, expect, it } from "vitest";
-import { applySseProgressEvent } from "../components/plan/SseProgressPanel";
-import type { SseStepItem } from "../components/plan/SseProgressPanel";
-import type { Itinerary, WeatherForecastResponse } from "../types";
+import { describe, expect, it } from 'vitest'
+import { applySseProgressEvent } from '../components/plan/SseProgressPanel'
+import type { SseStepItem } from '../components/plan/SseProgressPanel'
+import type { Itinerary, WeatherForecastResponse } from '../types'
 import {
   computeDayBudgets,
   extractTrustSignals,
   findDayWeather,
   formatWeatherDate,
-} from "./tripFormatters";
+} from './tripFormatters'
 
-describe("tripFormatters", () => {
-  it("formats weather dates with weekday mapping", () => {
-    expect(formatWeatherDate("2026-12-10", "4")).toBe("12-10 · Thu");
-    expect(formatWeatherDate(null, "1")).toBe("TBA · Mon");
-  });
+describe('tripFormatters', () => {
+  it('formats weather dates with weekday mapping', () => {
+    expect(formatWeatherDate('2026-12-10', '4')).toBe('12-10 · Thu')
+    expect(formatWeatherDate(null, '1')).toBe('TBA · Mon')
+  })
 
-  it("matches day weather by city and exact date with fallback", () => {
+  it('matches day weather by city and exact date with fallback', () => {
     const weatherMap: Record<string, WeatherForecastResponse> = {
       Miami: {
-        city: "Miami",
+        city: 'Miami',
         days: [
-          { date: "2026-12-10", day_temp: "26", night_temp: "20", day_weather: "Sunny" },
-          { date: "2026-12-11", day_temp: "25", night_temp: "19", day_weather: "Breezy" },
+          {
+            date: '2026-12-10',
+            day_temp: '26',
+            night_temp: '20',
+            day_weather: 'Sunny',
+          },
+          {
+            date: '2026-12-11',
+            day_temp: '25',
+            night_temp: '19',
+            day_weather: 'Breezy',
+          },
         ],
       },
-    };
-    expect(findDayWeather(weatherMap, "miami", "2026-12-11")?.day_weather).toBe("Breezy");
-    expect(findDayWeather(weatherMap, "Miami", "2026-12-99")?.day_weather).toBe("Sunny");
-    expect(findDayWeather(weatherMap, "Tokyo", "2026-12-10")).toBeNull();
-  });
+    }
+    expect(findDayWeather(weatherMap, 'miami', '2026-12-11')?.day_weather).toBe(
+      'Breezy',
+    )
+    expect(findDayWeather(weatherMap, 'Miami', '2026-12-99')?.day_weather).toBe(
+      'Sunny',
+    )
+    expect(findDayWeather(weatherMap, 'Tokyo', '2026-12-10')).toBeNull()
+  })
 
-  it("computes per-day budgets including intercity departure leg costs", () => {
+  it('computes per-day budgets including intercity departure leg costs', () => {
     const itinerary: Itinerary = {
-      trip_id: "trip_1",
-      destination: "Miami",
-      destinations: ["Miami"],
-      summary: "Test",
+      trip_id: 'trip_1',
+      destination: 'Miami',
+      destinations: ['Miami'],
+      summary: 'Test',
       intercity_legs: [
         {
-          from_city: "Warsaw",
-          to_city: "Miami",
-          mode: "flight",
+          from_city: 'Warsaw',
+          to_city: 'Miami',
+          mode: 'flight',
           departure_day: 1,
           estimated_cost: 600,
         },
@@ -48,11 +62,11 @@ describe("tripFormatters", () => {
       days: [
         {
           day_index: 1,
-          city: "Miami",
-          spots: [{ name: "Beach", estimated_cost: 20 }],
-          meals: [{ name: "Cafe", meal_type: "lunch", estimated_cost: 30 }],
-          hotel: { name: "Inn", estimated_cost: 150 },
-          transport: [{ mode: "taxi", estimated_cost: 25 }],
+          city: 'Miami',
+          spots: [{ name: 'Beach', estimated_cost: 20 }],
+          meals: [{ name: 'Cafe', meal_type: 'lunch', estimated_cost: 30 }],
+          hotel: { name: 'Inn', estimated_cost: 150 },
+          transport: [{ mode: 'taxi', estimated_cost: 25 }],
           notes: [],
         },
       ],
@@ -68,44 +82,44 @@ describe("tripFormatters", () => {
       tips: [],
       packing_tips: [],
       source_notes: [
-        "fetch_weather_forecast",
-        "plan_intercity_route",
-        "[Agent Critic] Passed all checks",
+        'fetch_weather_forecast',
+        'plan_intercity_route',
+        '[Agent Critic] Passed all checks',
       ],
-    };
+    }
 
-    const rows = computeDayBudgets(itinerary);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].transport).toBe(625);
-    expect(rows[0].total).toBe(825);
+    const rows = computeDayBudgets(itinerary)
+    expect(rows).toHaveLength(1)
+    expect(rows[0].transport).toBe(625)
+    expect(rows[0].total).toBe(825)
 
-    const trust = extractTrustSignals(itinerary, null);
-    expect(trust.badges).toContain("🌦 Weather-Adapted");
-    expect(trust.badges).toContain("🛫 Inter-City Route Verified");
-    expect(trust.criticText).toBe("Passed all checks");
-  });
-});
+    const trust = extractTrustSignals(itinerary, null)
+    expect(trust.badges).toContain('🌦 Weather-Adapted')
+    expect(trust.badges).toContain('🛫 Inter-City Route Verified')
+    expect(trust.criticText).toBe('Passed all checks')
+  })
+})
 
-describe("applySseProgressEvent", () => {
-  it("pairs tool_start and tool_end events cleanly", () => {
-    let steps: SseStepItem[] = [];
+describe('applySseProgressEvent', () => {
+  it('pairs tool_start and tool_end events cleanly', () => {
+    let steps: SseStepItem[] = []
     steps = applySseProgressEvent(steps, {
-      stage: "tool_start",
-      tool: "search_places",
-      message: "Searching Miami venues...",
-    });
-    expect(steps).toHaveLength(1);
-    expect(steps[0].status).toBe("running");
+      stage: 'tool_start',
+      tool: 'search_places',
+      message: 'Searching Miami venues...',
+    })
+    expect(steps).toHaveLength(1)
+    expect(steps[0].status).toBe('running')
 
     steps = applySseProgressEvent(steps, {
-      stage: "tool_end",
-      tool: "search_places",
-      message: "Found 8 venues",
+      stage: 'tool_end',
+      tool: 'search_places',
+      message: 'Found 8 venues',
       ok: true,
       duration_ms: 420,
-    });
-    expect(steps).toHaveLength(1);
-    expect(steps[0].status).toBe("done");
-    expect(steps[0].durationMs).toBe(420);
-  });
-});
+    })
+    expect(steps).toHaveLength(1)
+    expect(steps[0].status).toBe('done')
+    expect(steps[0].durationMs).toBe(420)
+  })
+})

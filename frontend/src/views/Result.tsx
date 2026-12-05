@@ -1,158 +1,161 @@
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import TripRouteMap from "../components/TripRouteMap";
-import type { TripMapPoint } from "../components/TripRouteMap";
-import AiAdjustmentCard from "../components/result/AiAdjustmentCard";
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import TripRouteMap from '../components/TripRouteMap'
+import type { TripMapPoint } from '../components/TripRouteMap'
+import AiAdjustmentCard from '../components/result/AiAdjustmentCard'
 import {
   BudgetSummaryCard,
   DayExpensesCard,
-} from "../components/result/BudgetBreakdownSection";
-import DailyItinerarySection from "../components/result/DailyItinerarySection";
-import IntercityLegsSection from "../components/result/IntercityLegsSection";
-import ResultOverview from "../components/result/ResultOverview";
-import ResultSidebar from "../components/result/ResultSidebar";
-import WeatherForecastCard from "../components/result/WeatherForecastCard";
+} from '../components/result/BudgetBreakdownSection'
+import DailyItinerarySection from '../components/result/DailyItinerarySection'
+import IntercityLegsSection from '../components/result/IntercityLegsSection'
+import ResultOverview from '../components/result/ResultOverview'
+import ResultSidebar from '../components/result/ResultSidebar'
+import WeatherForecastCard from '../components/result/WeatherForecastCard'
 import {
   fetchWeatherForecast,
   getMarkdownExportUrl,
   getPdfExportUrl,
   saveTrip,
-} from "../services/api";
+} from '../services/api'
 import type {
   AgentRunMetrics,
   GuestMemoryItem,
   Itinerary,
   WeatherForecastResponse,
-} from "../types";
+} from '../types'
+import { prefersReducedMotion } from '../utils/motion'
 
 type Props = {
-  itinerary: Itinerary | null;
-  activeUserId: string | null;
-  guestMemories: GuestMemoryItem[];
-  latestRunMetrics: AgentRunMetrics | null;
-  isDirty: boolean;
-  onBackHome: () => void;
-  onViewHistory: () => void;
-  onUpdated: (itinerary: Itinerary) => void;
-  onSaved: () => void;
-};
+  itinerary: Itinerary | null
+  activeUserId: string | null
+  guestMemories: GuestMemoryItem[]
+  latestRunMetrics: AgentRunMetrics | null
+  accentBarClass?: string | null
+  isDirty: boolean
+  onBackHome: () => void
+  onViewHistory: () => void
+  onUpdated: (itinerary: Itinerary) => void
+  onSaved: () => void
+}
 
 export default function Result({
   itinerary,
   activeUserId,
   guestMemories,
   latestRunMetrics,
+  accentBarClass,
   isDirty,
   onBackHome,
   onViewHistory,
   onUpdated,
   onSaved,
 }: Props) {
-  const [saving, setSaving] = useState(false);
-  const [exportingPdf, setExportingPdf] = useState(false);
-  const [exportingMarkdown, setExportingMarkdown] = useState(false);
-  const [selectedMapDay, setSelectedMapDay] = useState<number | "all">("all");
+  const [saving, setSaving] = useState(false)
+  const [exportingPdf, setExportingPdf] = useState(false)
+  const [exportingMarkdown, setExportingMarkdown] = useState(false)
+  const [selectedMapDay, setSelectedMapDay] = useState<number | 'all'>('all')
 
   const [weatherByCity, setWeatherByCity] = useState<
     Record<string, WeatherForecastResponse>
-  >({});
-  const [selectedWeatherCity, setSelectedWeatherCity] = useState("");
-  const [weatherLoading, setWeatherLoading] = useState(false);
-  const [weatherError, setWeatherError] = useState("");
+  >({})
+  const [selectedWeatherCity, setSelectedWeatherCity] = useState('')
+  const [weatherLoading, setWeatherLoading] = useState(false)
+  const [weatherError, setWeatherError] = useState('')
 
   useEffect(() => {
     if (itinerary?.trip_id) {
-      setSelectedMapDay("all");
+      setSelectedMapDay('all')
     }
-  }, [itinerary?.trip_id]);
+  }, [itinerary?.trip_id])
 
   const weatherCities = useMemo(() => {
     if (!itinerary) {
-      return [];
+      return []
     }
-    const list: string[] = [];
+    const list: string[] = []
     const candidates = [
       ...itinerary.destinations,
-      ...itinerary.days.map((d) => d.city || ""),
-    ];
+      ...itinerary.days.map((d) => d.city || ''),
+    ]
     for (const raw of candidates) {
-      const city = raw.trim();
+      const city = raw.trim()
       if (
         city &&
         !list.some((existing) => existing.toLowerCase() === city.toLowerCase())
       ) {
-        list.push(city);
+        list.push(city)
       }
     }
     if (list.length === 0 && itinerary.destination) {
-      list.push(itinerary.destination.split("→")[0].trim());
+      list.push(itinerary.destination.split('→')[0].trim())
     }
-    return list;
-  }, [itinerary]);
+    return list
+  }, [itinerary])
 
-  const weatherKey = weatherCities.join("|");
+  const weatherKey = weatherCities.join('|')
 
   useEffect(() => {
     if (weatherCities.length === 0) {
-      setWeatherByCity({});
-      setSelectedWeatherCity("");
-      return;
+      setWeatherByCity({})
+      setSelectedWeatherCity('')
+      return
     }
 
     setSelectedWeatherCity((prev) =>
-      prev && weatherCities.includes(prev) ? prev : weatherCities[0]
-    );
+      prev && weatherCities.includes(prev) ? prev : weatherCities[0],
+    )
 
-    let cancelled = false;
+    let cancelled = false
     async function loadAllWeather() {
-      setWeatherLoading(true);
-      setWeatherError("");
-      const nextMap: Record<string, WeatherForecastResponse> = {};
+      setWeatherLoading(true)
+      setWeatherError('')
+      const nextMap: Record<string, WeatherForecastResponse> = {}
       try {
         await Promise.all(
           weatherCities.map(async (city) => {
             try {
-              const resp = await fetchWeatherForecast(city);
-              nextMap[city] = resp;
+              const resp = await fetchWeatherForecast(city)
+              nextMap[city] = resp
             } catch {
               // skip individual failed city so other stops still display
             }
-          })
-        );
+          }),
+        )
         if (!cancelled) {
-          setWeatherByCity(nextMap);
+          setWeatherByCity(nextMap)
           if (Object.keys(nextMap).length === 0) {
-            setWeatherError("Failed to load weather forecasts.");
+            setWeatherError('Failed to load weather forecasts.')
           }
         }
       } finally {
         if (!cancelled) {
-          setWeatherLoading(false);
+          setWeatherLoading(false)
         }
       }
     }
 
-    void loadAllWeather();
+    void loadAllWeather()
     return () => {
-      cancelled = true;
-    };
-  }, [weatherKey]);
+      cancelled = true
+    }
+  }, [weatherKey])
 
   const mapPoints = useMemo<TripMapPoint[]>(() => {
     if (!itinerary) {
-      return [];
+      return []
     }
-    const pts: TripMapPoint[] = [];
+    const pts: TripMapPoint[] = []
     for (const day of itinerary.days) {
       for (const spot of day.spots) {
         pts.push({
           key: `spot-${day.day_index}-${spot.name}`,
           dayIndex: day.day_index,
           city: day.city,
-          date: day.date || "TBA",
-          theme: day.theme || "Explore",
+          date: day.date || 'TBA',
+          theme: day.theme || 'Explore',
           name: spot.name,
           address:
             spot.address || spot.location || day.city || itinerary.destination,
@@ -160,9 +163,9 @@ export default function Result({
           longitude: spot.longitude,
           poiId: spot.poi_id,
           imageUrl: spot.image_url,
-          description: spot.description || "",
-          kind: "spot",
-        });
+          description: spot.description || '',
+          kind: 'spot',
+        })
       }
       if (
         day.hotel &&
@@ -173,135 +176,138 @@ export default function Result({
           key: `hotel-${day.day_index}-${day.hotel.name}`,
           dayIndex: day.day_index,
           city: day.city,
-          date: day.date || "TBA",
-          theme: "Accommodation",
+          date: day.date || 'TBA',
+          theme: 'Accommodation',
           name: day.hotel.name,
-          address: day.hotel.address || day.hotel.location || day.city || "",
+          address: day.hotel.address || day.hotel.location || day.city || '',
           latitude: day.hotel.latitude,
           longitude: day.hotel.longitude,
-          description: day.hotel.level ? `${day.hotel.level} hotel` : "Hotel",
-          kind: "hotel",
-        });
+          description: day.hotel.level ? `${day.hotel.level} hotel` : 'Hotel',
+          kind: 'hotel',
+        })
       }
     }
-    return pts;
-  }, [itinerary]);
+    return pts
+  }, [itinerary])
 
   const dayCities = useMemo(() => {
-    const map: Record<number, string> = {};
+    const map: Record<number, string> = {}
     if (!itinerary) {
-      return map;
+      return map
     }
     for (const day of itinerary.days) {
       if (day.city) {
-        map[day.day_index] = day.city;
+        map[day.day_index] = day.city
       }
     }
-    return map;
-  }, [itinerary]);
+    return map
+  }, [itinerary])
 
   const focusableDays = useMemo(() => {
-    const set = new Set<number>();
+    const set = new Set<number>()
     if (!itinerary) {
-      return set;
+      return set
     }
-    const legCities = new Set<string>();
-    const legDays = new Set<number>();
+    const legCities = new Set<string>()
+    const legDays = new Set<number>()
     for (const leg of itinerary.intercity_legs) {
       if (leg.from_latitude != null && leg.from_longitude != null) {
-        legCities.add(leg.from_city.trim().toLowerCase());
+        legCities.add(leg.from_city.trim().toLowerCase())
         if (leg.departure_day != null) {
-          legDays.add(leg.departure_day);
+          legDays.add(leg.departure_day)
         }
       }
       if (leg.to_latitude != null && leg.to_longitude != null) {
-        legCities.add(leg.to_city.trim().toLowerCase());
+        legCities.add(leg.to_city.trim().toLowerCase())
         if (leg.departure_day != null) {
-          legDays.add(leg.departure_day);
+          legDays.add(leg.departure_day)
         }
       }
     }
     for (const day of itinerary.days) {
       const hasSpot = day.spots.some(
-        (s) => typeof s.latitude === "number" && typeof s.longitude === "number"
-      );
+        (s) =>
+          typeof s.latitude === 'number' && typeof s.longitude === 'number',
+      )
       const hasHotel =
         day.hotel != null &&
-        typeof day.hotel.latitude === "number" &&
-        typeof day.hotel.longitude === "number";
+        typeof day.hotel.latitude === 'number' &&
+        typeof day.hotel.longitude === 'number'
       const hasCityCoord = Boolean(
-        day.city && legCities.has(day.city.trim().toLowerCase())
-      );
+        day.city && legCities.has(day.city.trim().toLowerCase()),
+      )
       if (hasSpot || hasHotel || hasCityCoord || legDays.has(day.day_index)) {
-        set.add(day.day_index);
+        set.add(day.day_index)
       }
     }
-    return set;
-  }, [itinerary]);
+    return set
+  }, [itinerary])
 
-  async function openExport(kind: "pdf" | "markdown") {
+  async function openExport(kind: 'pdf' | 'markdown') {
     if (!itinerary) {
-      return;
+      return
     }
-    const setBusy = kind === "pdf" ? setExportingPdf : setExportingMarkdown;
-    const exportWindow = window.open("about:blank", "_blank");
-    setBusy(true);
+    const setBusy = kind === 'pdf' ? setExportingPdf : setExportingMarkdown
+    const exportWindow = window.open('about:blank', '_blank')
+    setBusy(true)
     try {
-      await saveTrip(itinerary, activeUserId);
-      onSaved();
+      await saveTrip(itinerary, activeUserId)
+      onSaved()
       const url =
-        kind === "pdf"
+        kind === 'pdf'
           ? getPdfExportUrl(itinerary.trip_id)
-          : getMarkdownExportUrl(itinerary.trip_id);
+          : getMarkdownExportUrl(itinerary.trip_id)
       if (exportWindow) {
-        exportWindow.location.href = url;
+        exportWindow.location.href = url
       } else {
-        window.location.href = url;
+        window.location.href = url
       }
     } catch (error) {
-      console.error(error);
-      exportWindow?.close();
+      console.error(error)
+      exportWindow?.close()
       toast.error(
-        `Failed to synchronize itinerary before exporting ${kind.toUpperCase()}.`
-      );
+        `Failed to synchronize itinerary before exporting ${kind.toUpperCase()}.`,
+      )
     } finally {
-      setBusy(false);
+      setBusy(false)
     }
   }
 
   async function handleSave() {
     if (!itinerary) {
-      return;
+      return
     }
-    setSaving(true);
+    setSaving(true)
     try {
-      await saveTrip(itinerary, activeUserId);
-      onSaved();
+      await saveTrip(itinerary, activeUserId)
+      onSaved()
       toast.success(
         activeUserId
           ? `Itinerary saved to history for "${activeUserId}".`
-          : "Itinerary saved to history list."
-      );
+          : 'Itinerary saved to history list.',
+      )
     } catch (error) {
-      console.error(error);
-      toast.error("Failed to save itinerary.");
+      console.error(error)
+      toast.error('Failed to save itinerary.')
     } finally {
-      setSaving(false);
+      setSaving(false)
     }
   }
 
   function handleFocusDayOnMap(dayIndex: number) {
     setSelectedMapDay((prev) => {
-      const next = prev === dayIndex ? "all" : dayIndex;
+      const next = prev === dayIndex ? 'all' : dayIndex
       if (
-        next !== "all" &&
-        typeof window !== "undefined" &&
+        next !== 'all' &&
+        typeof window !== 'undefined' &&
         window.innerWidth < 1280
       ) {
-        document.getElementById("sec-map")?.scrollIntoView({ behavior: "smooth" });
+        document.getElementById('sec-map')?.scrollIntoView({
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        })
       }
-      return next;
-    });
+      return next
+    })
   }
 
   if (!itinerary) {
@@ -323,7 +329,7 @@ export default function Result({
           </CardContent>
         </Card>
       </div>
-    );
+    )
   }
 
   return (
@@ -335,8 +341,8 @@ export default function Result({
         exportingPdf={exportingPdf}
         exportingMarkdown={exportingMarkdown}
         onSave={handleSave}
-        onExportPdf={() => void openExport("pdf")}
-        onExportMarkdown={() => void openExport("markdown")}
+        onExportPdf={() => void openExport('pdf')}
+        onExportMarkdown={() => void openExport('markdown')}
         onBackHome={onBackHome}
         onViewHistory={onViewHistory}
       />
@@ -345,6 +351,7 @@ export default function Result({
         <ResultOverview
           itinerary={itinerary}
           latestRunMetrics={latestRunMetrics}
+          accentBarClass={accentBarClass}
         />
 
         <IntercityLegsSection legs={itinerary.intercity_legs} />
@@ -410,5 +417,5 @@ export default function Result({
         <DayExpensesCard itinerary={itinerary} />
       </div>
     </div>
-  );
+  )
 }

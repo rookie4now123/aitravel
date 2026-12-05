@@ -1,3 +1,9 @@
 package-lock.json
 pnpm-lock.yaml
 yarn.lock
+bun.lock
+dist/
+dist-ssr/
+.tanstack/
+.content-collections/
+src/routeTree.gen.ts

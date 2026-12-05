@@ -1,9 +1,9 @@
-import { useMemo, useRef, useState, useEffect } from "react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { getChatSession, streamChatWithAgent } from "../../services/api";
+import { useMemo, useRef, useState, useEffect } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { getChatSession, streamChatWithAgent } from '../../services/api'
 import type {
   AgentChatResponse,
   AgentRunMetrics,
@@ -11,59 +11,61 @@ import type {
   Itinerary,
   SseProgressEvent,
   TripSlots,
-} from "../../types";
-import SseProgressPanel from "./SseProgressPanel";
-import type { SseStepItem } from "./SseProgressPanel";
+} from '../../types'
+import SseProgressPanel from './SseProgressPanel'
+import type { SseStepItem } from './SseProgressPanel'
+import type { MiniBarExpansionOrigin } from '../../utils/motion'
+import { useCompactReflow } from '../../utils/useCompactReflow'
 
 function offsetDate(daysFromToday: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysFromToday);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  const d = new Date()
+  d.setDate(d.getDate() + daysFromToday)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }
 
 const STICKY_NOTE_STYLES = [
   {
-    bg: "bg-[var(--miro-yellow-light)] border-[var(--miro-yellow-deep)]/30",
-    tagBg: "bg-[#ffd02f] text-[#1c1c1e]",
-    label: "Multi-City",
+    bg: 'bg-[var(--miro-yellow-light)] border-[var(--miro-yellow-deep)]/30',
+    tagBg: 'bg-[#ffd02f] text-[#1c1c1e]',
+    label: 'Multi-City',
   },
   {
-    bg: "bg-[var(--miro-teal-light)] border-[var(--miro-teal)]/30",
-    tagBg: "bg-[var(--miro-canvas)] text-[var(--miro-moss-dark)]",
-    label: "City Break",
+    bg: 'bg-[var(--miro-teal-light)] border-[var(--miro-teal)]/30',
+    tagBg: 'bg-[var(--miro-canvas)] text-[var(--miro-moss-dark)]',
+    label: 'City Break',
   },
   {
-    bg: "bg-[var(--miro-rose-light)] border-[#e8a8d8]/50",
-    tagBg: "bg-[var(--miro-canvas)] text-[#1c1c1e]",
-    label: "Road Trip",
+    bg: 'bg-[var(--miro-rose-light)] border-[#e8a8d8]/50',
+    tagBg: 'bg-[var(--miro-canvas)] text-[#1c1c1e]',
+    label: 'Road Trip',
   },
-];
+]
 
 type Props = {
-  activeUserId: string | null;
-  guestMemoryStrings: string[];
-  chatSessionId: string | null;
-  latestItinerary: Itinerary | null;
-  sseSteps: SseStepItem[];
-  sseStatusText: string;
-  lastMetrics: AgentRunMetrics | null;
-  onChatSessionChange: (sessionId: string | null) => void;
+  activeUserId: string | null
+  guestMemoryStrings: string[]
+  chatSessionId: string | null
+  latestItinerary: Itinerary | null
+  sseSteps: SseStepItem[]
+  sseStatusText: string
+  lastMetrics: AgentRunMetrics | null
+  onChatSessionChange: (sessionId: string | null) => void
   onGenerated: (
     itinerary: Itinerary,
     metrics?: AgentRunMetrics | null,
-    openResultPage?: boolean
-  ) => void;
-  onOpenResult: () => void;
-  onUseSlotsInForm: (slots: TripSlots) => void;
-  onResetProgress: () => void;
-  onProgressEvent: (ev: SseProgressEvent) => void;
-  onMetricsReceived: (metrics: AgentRunMetrics) => void;
-  onProgressFinished: (metrics?: AgentRunMetrics | null) => void;
-  onProgressError: (msg: string) => void;
-};
+    openResultPage?: boolean,
+  ) => void
+  onOpenResult: (transitionOrigin?: MiniBarExpansionOrigin) => void
+  onUseSlotsInForm: (slots: TripSlots) => void
+  onResetProgress: () => void
+  onProgressEvent: (ev: SseProgressEvent) => void
+  onMetricsReceived: (metrics: AgentRunMetrics) => void
+  onProgressFinished: (metrics?: AgentRunMetrics | null) => void
+  onProgressError: (msg: string) => void
+}
 
 export default function ChatPlanner({
   activeUserId,
@@ -83,82 +85,223 @@ export default function ChatPlanner({
   onProgressFinished,
   onProgressError,
 }: Props) {
-  const [chatInput, setChatInput] = useState("");
-  const [chatHistory, setChatHistory] = useState<ChatMessageItem[]>([]);
-  const [chatSlots, setChatSlots] = useState<TripSlots | null>(null);
-  const [missingMandatory, setMissingMandatory] = useState<string[]>([]);
-  const [chatItineraryReady, setChatItineraryReady] = useState(false);
-  const [isChatStreaming, setIsChatStreaming] = useState(false);
+  const [chatInput, setChatInput] = useState('')
+  const [chatHistory, setChatHistory] = useState<ChatMessageItem[]>([])
+  const [chatSlots, setChatSlots] = useState<TripSlots | null>(null)
+  const [missingMandatory, setMissingMandatory] = useState<string[]>([])
+  const [chatItineraryReady, setChatItineraryReady] = useState(false)
+  const [isChatStreaming, setIsChatStreaming] = useState(false)
 
-  const chatFeedRef = useRef<HTMLDivElement | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const chatFeedRef = useRef<HTMLDivElement | null>(null)
+  const slotsContainerRef = useRef<HTMLDivElement | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
+  const readyBarRef = useRef<HTMLDivElement | null>(null)
+  const readyBadgeRef = useRef<HTMLDivElement | null>(null)
+  const readyTitleRef = useRef<HTMLDivElement | null>(null)
+  const readyMetaRef = useRef<HTMLDivElement | null>(null)
+
+  const slotChips = useMemo(() => {
+    if (!chatSlots) {
+      return []
+    }
+
+    const chips: Array<{ key: string; label: string; className: string }> = []
+
+    if (chatSlots.origin) {
+      chips.push({
+        key: 'origin',
+        label: `✓ Origin: ${chatSlots.origin}`,
+        className:
+          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
+      })
+    }
+
+    if (chatSlots.destinations.length > 0) {
+      chips.push({
+        key: 'destination',
+        label: `✓ Stops: ${chatSlots.destinations
+          .map((s) => (s.days ? `${s.city} (${s.days}d)` : s.city))
+          .join(' → ')}`,
+        className:
+          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
+      })
+    } else if (chatSlots.destination) {
+      chips.push({
+        key: 'destination',
+        label: `✓ Destination: ${chatSlots.destination}`,
+        className:
+          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
+      })
+    }
+
+    if (chatSlots.start_date && chatSlots.end_date) {
+      chips.push({
+        key: 'dates',
+        label: `✓ Dates: ${chatSlots.start_date} → ${chatSlots.end_date}`,
+        className:
+          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
+      })
+    }
+
+    if (chatSlots.intercity_transport !== 'auto') {
+      chips.push({
+        key: 'transport',
+        label: `🚆 Mode: ${chatSlots.intercity_transport}`,
+        className:
+          'rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]',
+      })
+    }
+
+    if (chatSlots.origin) {
+      chips.push({
+        key: 'trip_direction',
+        label: chatSlots.return_to_origin ? '🔄 Round-trip' : '➡ One-way',
+        className:
+          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
+      })
+    }
+
+    if (chatSlots.travelers) {
+      chips.push({
+        key: 'travelers',
+        label: `👥 ${chatSlots.travelers} Travelers`,
+        className:
+          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
+      })
+    }
+
+    if (chatSlots.budget != null) {
+      chips.push({
+        key: 'budget',
+        label: `💰 Budget: $${chatSlots.budget}`,
+        className:
+          'rounded-full bg-[var(--miro-orange-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-orange-dark)]',
+      })
+    }
+
+    if (chatSlots.pace) {
+      chips.push({
+        key: 'pace',
+        label: `⚡ Pace: ${chatSlots.pace}`,
+        className:
+          'rounded-full bg-[var(--miro-rose-light)] px-3 py-1 text-xs font-semibold text-[#1c1c1e] dark:text-[var(--miro-ink)]',
+      })
+    }
+
+    if (chatSlots.hotel_level) {
+      chips.push({
+        key: 'hotel_level',
+        label: `🏨 ${chatSlots.hotel_level}`,
+        className:
+          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
+      })
+    }
+
+    for (const field of missingMandatory) {
+      chips.push({
+        key: `missing:${field}`,
+        label: `Missing: ${field}`,
+        className:
+          'rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]',
+      })
+    }
+
+    return chips
+  }, [chatSlots, missingMandatory])
+
+  const slotKeys = useMemo(() => slotChips.map((c) => c.key), [slotChips])
+  const slotLayoutSignature = useMemo(
+    () => slotChips.map((c) => `${c.key}:${c.label}`).join('\u0000'),
+    [slotChips],
+  )
+
+  const { setItemRef: setSlotRef } = useCompactReflow({
+    keys: slotKeys,
+    layoutSignature: slotLayoutSignature,
+    axis: 'xy',
+    containerRef: slotsContainerRef,
+  })
+
+  function handleOpenBoardFromReadyBar() {
+    const barElement = readyBarRef.current
+    if (!barElement) {
+      onOpenResult()
+      return
+    }
+    onOpenResult({
+      barElement,
+      badgeElement: readyBadgeRef.current,
+      titleElement: readyTitleRef.current,
+      metaElement: readyMetaRef.current,
+    })
+  }
 
   const quickPrompts = useMemo(() => {
-    const startA = offsetDate(14);
-    const startB = offsetDate(21);
-    const endB = offsetDate(23);
-    const startC = offsetDate(10);
-    const endC = offsetDate(13);
+    const startA = offsetDate(14)
+    const startB = offsetDate(21)
+    const endB = offsetDate(23)
+    const startC = offsetDate(10)
+    const endC = offsetDate(13)
     return [
       `From Warsaw to Miami (3 days) and Los Angeles (4 days) starting ${startA}, 2 people, budget $4800`,
       `Plan 3 days in Krakow from ${startB} to ${endB}, 2 people, budget $900, love Old Town & cafes`,
       `One-way road trip from Los Angeles to San Francisco, ${startC} to ${endC}, driving by car`,
-    ];
-  }, []);
+    ]
+  }, [])
 
   useEffect(() => {
     if (!chatSessionId || chatHistory.length > 0) {
-      return;
+      return
     }
-    let cancelled = false;
+    let cancelled = false
     async function restoreChat() {
       try {
-        const res = await getChatSession(chatSessionId as string);
+        const res = await getChatSession(chatSessionId as string)
         if (!cancelled) {
-          setChatHistory(res.history);
-          setChatSlots(res.extracted_slots);
-          setMissingMandatory(res.missing_mandatory);
-          setChatItineraryReady(Boolean(res.itinerary));
+          setChatHistory(res.history)
+          setChatSlots(res.extracted_slots)
+          setMissingMandatory(res.missing_mandatory)
+          setChatItineraryReady(Boolean(res.itinerary))
         }
       } catch {
         if (!cancelled) {
-          onChatSessionChange(null);
+          onChatSessionChange(null)
         }
       }
     }
-    void restoreChat();
+    void restoreChat()
     return () => {
-      cancelled = true;
-    };
-  }, [chatSessionId, chatHistory.length, onChatSessionChange]);
+      cancelled = true
+    }
+  }, [chatSessionId, chatHistory.length, onChatSessionChange])
 
   useEffect(() => {
     if (chatFeedRef.current) {
-      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
+      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight
     }
-  }, [chatHistory, isChatStreaming, sseSteps.length, chatItineraryReady]);
+  }, [chatHistory, isChatStreaming, sseSteps.length, chatItineraryReady])
 
   async function handleSendChat(overrideMessage?: string) {
-    const raw = (overrideMessage ?? chatInput).trim();
+    const raw = (overrideMessage ?? chatInput).trim()
     if (!raw || isChatStreaming) {
-      return;
+      return
     }
 
     const optimisticMsg: ChatMessageItem = {
-      role: "user",
+      role: 'user',
       content: raw,
       created_at: new Date().toISOString(),
-    };
-    setChatHistory((prev) => [...prev, optimisticMsg]);
-    if (!overrideMessage) {
-      setChatInput("");
     }
-    setIsChatStreaming(true);
-    onResetProgress();
+    setChatHistory((prev) => [...prev, optimisticMsg])
+    if (!overrideMessage) {
+      setChatInput('')
+    }
+    setIsChatStreaming(true)
+    onResetProgress()
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let streamedMetrics: AgentRunMetrics | null = null;
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+    let streamedMetrics: AgentRunMetrics | null = null
 
     try {
       const response: AgentChatResponse = await streamChatWithAgent(
@@ -173,75 +316,75 @@ export default function ChatPlanner({
         {
           onProgress: onProgressEvent,
           onMetrics: (m) => {
-            streamedMetrics = m;
-            onMetricsReceived(m);
+            streamedMetrics = m
+            onMetricsReceived(m)
           },
         },
-        controller.signal
-      );
+        controller.signal,
+      )
 
-      onChatSessionChange(response.session_id);
-      setChatHistory(response.history);
-      setChatSlots(response.extracted_slots);
-      setMissingMandatory(response.missing_mandatory);
-      onProgressFinished(streamedMetrics);
+      onChatSessionChange(response.session_id)
+      setChatHistory(response.history)
+      setChatSlots(response.extracted_slots)
+      setMissingMandatory(response.missing_mandatory)
+      onProgressFinished(streamedMetrics)
 
       if (response.itinerary) {
-        setChatItineraryReady(true);
-        onGenerated(response.itinerary, streamedMetrics, false);
-        if (response.status === "itinerary_updated") {
-          toast.success("Itinerary updated from your message!");
+        setChatItineraryReady(true)
+        onGenerated(response.itinerary, streamedMetrics, false)
+        if (response.status === 'itinerary_updated') {
+          toast.success('Itinerary updated from your message!')
         } else {
-          toast.success("Your itinerary is ready!");
+          toast.success('Your itinerary is ready!')
         }
       }
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        onProgressError("Generation stopped by user.");
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onProgressError('Generation stopped by user.')
         setChatHistory((prev) => [
           ...prev,
           {
-            role: "assistant",
+            role: 'assistant',
             content:
-              "Generation stopped. Feel free to adjust your prompt and try again.",
+              'Generation stopped. Feel free to adjust your prompt and try again.',
             created_at: new Date().toISOString(),
           },
-        ]);
-        return;
+        ])
+        return
       }
 
-      console.error(err);
+      console.error(err)
       const msg =
         err instanceof Error
           ? err.message
-          : "Chat request failed. Check backend connection.";
-      onProgressError(msg);
-      toast.error(msg);
+          : 'Chat request failed. Check backend connection.'
+      onProgressError(msg)
+      toast.error(msg)
       setChatHistory((prev) => [
         ...prev,
         {
-          role: "assistant",
+          role: 'assistant',
           content: `Request error: ${msg}`,
           created_at: new Date().toISOString(),
         },
-      ]);
+      ])
     } finally {
-      abortControllerRef.current = null;
-      setIsChatStreaming(false);
+      abortControllerRef.current = null
+      setIsChatStreaming(false)
     }
   }
 
   function handleStopStreaming() {
-    abortControllerRef.current?.abort();
+    abortControllerRef.current?.abort()
   }
 
   function handleResetChat() {
-    onChatSessionChange(null);
-    setChatHistory([]);
-    setChatSlots(null);
-    setMissingMandatory([]);
-    setChatItineraryReady(false);
-    onResetProgress();
+    onChatSessionChange(null)
+    setChatHistory([])
+    setChatSlots(null)
+    setMissingMandatory([])
+    setChatItineraryReady(false)
+    onResetProgress()
   }
 
   return (
@@ -269,7 +412,12 @@ export default function ChatPlanner({
               </Button>
             )}
             {chatItineraryReady && latestItinerary && (
-              <Button type="button" size="sm" variant="blue" onClick={onOpenResult}>
+              <Button
+                type="button"
+                size="sm"
+                variant="blue"
+                onClick={handleOpenBoardFromReadyBar}
+              >
                 Open Trip Board →
               </Button>
             )}
@@ -291,66 +439,18 @@ export default function ChatPlanner({
       <CardContent className="space-y-4 pt-5">
         {/* Live Extracted Slots Bar */}
         {chatSlots && (
-          <div className="flex flex-wrap gap-2 border-b border-[var(--miro-hairline-soft)] pb-4">
-            {chatSlots.origin && (
-              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
-                ✓ Origin: {chatSlots.origin}
-              </span>
-            )}
-            {chatSlots.destinations.length > 0 ? (
-              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
-                ✓ Stops:{" "}
-                {chatSlots.destinations
-                  .map((s) => (s.days ? `${s.city} (${s.days}d)` : s.city))
-                  .join(" → ")}
-              </span>
-            ) : chatSlots.destination ? (
-              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
-                ✓ Destination: {chatSlots.destination}
-              </span>
-            ) : null}
-
-            {chatSlots.start_date && chatSlots.end_date && (
-              <span className="rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
-                ✓ Dates: {chatSlots.start_date} → {chatSlots.end_date}
-              </span>
-            )}
-            {chatSlots.intercity_transport !== "auto" && (
-              <span className="rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]">
-                🚆 Mode: {chatSlots.intercity_transport}
-              </span>
-            )}
-            {chatSlots.origin && (
-              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
-                {chatSlots.return_to_origin ? "🔄 Round-trip" : "➡ One-way"}
-              </span>
-            )}
-            {chatSlots.travelers && (
-              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
-                👥 {chatSlots.travelers} Travelers
-              </span>
-            )}
-            {chatSlots.budget != null && (
-              <span className="rounded-full bg-[var(--miro-orange-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-orange-dark)]">
-                💰 Budget: ${chatSlots.budget}
-              </span>
-            )}
-            {chatSlots.pace && (
-              <span className="rounded-full bg-[var(--miro-rose-light)] px-3 py-1 text-xs font-semibold text-[#1c1c1e] dark:text-[var(--miro-ink)]">
-                ⚡ Pace: {chatSlots.pace}
-              </span>
-            )}
-            {chatSlots.hotel_level && (
-              <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]">
-                🏨 {chatSlots.hotel_level}
-              </span>
-            )}
-            {missingMandatory.map((field) => (
+          <div
+            ref={slotsContainerRef}
+            className="flex flex-wrap gap-2 border-b border-[var(--miro-hairline-soft)] pb-4"
+          >
+            {slotChips.map((chip) => (
               <span
-                key={field}
-                className="rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]"
+                key={chip.key}
+                ref={(el) => setSlotRef(chip.key, el)}
+                data-slot-key={chip.key}
+                className={chip.className}
               >
-                Missing: {field}
+                {chip.label}
               </span>
             ))}
           </div>
@@ -365,16 +465,18 @@ export default function ChatPlanner({
             <div className="space-y-4 py-2">
               <p className="text-sm text-[var(--miro-slate)]">
                 Tell me your departure city, worldwide stops, dates, budget, or
-                transport style—or click a sticky note below to launch a live route:
+                transport style—or click a sticky note below to launch a live
+                route:
               </p>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {quickPrompts.map((prompt, idx) => {
-                  const style = STICKY_NOTE_STYLES[idx % STICKY_NOTE_STYLES.length];
+                  const style =
+                    STICKY_NOTE_STYLES[idx % STICKY_NOTE_STYLES.length]
                   return (
                     <button
                       key={prompt}
                       type="button"
-                      className={`miro-sticky-note rounded-2xl border p-4 text-left space-y-2.5 cursor-pointer hover:-translate-y-0.5 ${style.bg}`}
+                      className={`miro-sticky-note rounded-2xl border p-4 text-left space-y-2.5 cursor-pointer hover:-translate-y-0.5 motion-reduce:transform-none ${style.bg}`}
                       onClick={() => void handleSendChat(prompt)}
                     >
                       <span
@@ -386,7 +488,7 @@ export default function ChatPlanner({
                         {prompt}
                       </div>
                     </button>
-                  );
+                  )
                 })}
               </div>
             </div>
@@ -395,9 +497,9 @@ export default function ChatPlanner({
               <div
                 key={`${item.created_at}_${idx}`}
                 className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                  item.role === "user"
-                    ? "self-end rounded-br-sm bg-[var(--miro-primary)] text-[var(--miro-on-primary)]"
-                    : "self-start rounded-bl-sm bg-[var(--miro-surface)] border border-[var(--miro-hairline)] text-[var(--miro-ink)]"
+                  item.role === 'user'
+                    ? 'self-end rounded-br-sm bg-[var(--miro-primary)] text-[var(--miro-on-primary)]'
+                    : 'self-start rounded-bl-sm bg-[var(--miro-surface)] border border-[var(--miro-hairline)] text-[var(--miro-ink)]'
                 }`}
               >
                 {item.content}
@@ -421,22 +523,38 @@ export default function ChatPlanner({
 
           {/* Inline Itinerary Ready Callout */}
           {!isChatStreaming && chatItineraryReady && latestItinerary && (
-            <div className="self-start w-full max-w-[92%] rounded-2xl border border-[var(--miro-teal)]/40 bg-[var(--miro-teal-light)] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div
+              ref={readyBarRef}
+              className="self-start w-full max-w-[92%] rounded-2xl border border-[var(--miro-teal)]/40 bg-[var(--miro-teal-light)] p-4 flex flex-wrap items-center justify-between gap-3"
+            >
               <div className="space-y-1">
-                <div className="inline-block rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">
+                <div
+                  ref={readyBadgeRef}
+                  className="inline-block rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white"
+                >
                   Itinerary Ready
                 </div>
-                <div className="text-base font-medium text-[var(--miro-ink-deep)]">
+                <div
+                  ref={readyTitleRef}
+                  className="w-fit text-base font-medium text-[var(--miro-ink-deep)]"
+                >
                   {latestItinerary.origin
                     ? `${latestItinerary.origin} → ${latestItinerary.destination}`
                     : latestItinerary.destination}
                 </div>
-                <div className="text-xs text-[var(--miro-moss-dark)] font-medium">
+                <div
+                  ref={readyMetaRef}
+                  className="w-fit text-xs text-[var(--miro-moss-dark)] font-medium"
+                >
                   {latestItinerary.days.length} days · Est. $
                   {latestItinerary.estimated_budget.toFixed(0)}
                 </div>
               </div>
-              <Button type="button" size="sm" onClick={onOpenResult}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleOpenBoardFromReadyBar}
+              >
                 View Full Board &amp; Map →
               </Button>
             </div>
@@ -450,15 +568,19 @@ export default function ChatPlanner({
             disabled={isChatStreaming}
             onChange={(e) => setChatInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSendChat();
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                void handleSendChat()
               }
             }}
             placeholder="e.g., '2 weeks from Warsaw to Miami (4 days) and LA (5 days)' or 'Make Day 2 more relaxed'"
           />
           {isChatStreaming ? (
-            <Button type="button" variant="outline" onClick={handleStopStreaming}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleStopStreaming}
+            >
               Stop
             </Button>
           ) : (
@@ -473,5 +595,5 @@ export default function ChatPlanner({
         </div>
       </CardContent>
     </Card>
-  );
+  )
 }
