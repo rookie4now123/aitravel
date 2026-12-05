@@ -183,9 +183,10 @@ _recent_runs: deque[AgentRunMetrics] = deque(maxlen=MAX_STORED_RUNS)
 
 
 def record_run(metrics: AgentRunMetrics) -> None:
-    """Store finalized run metrics in the thread-safe in-memory ring buffer."""
+    from app.services.quota_service import record_global_usage
     with _metrics_lock:
         _recent_runs.appendleft(metrics)
+    record_global_usage(metrics.total_tokens, metrics.estimated_cost_usd)
 
 
 def get_observability_summary(limit: int = 20) -> dict[str, Any]:

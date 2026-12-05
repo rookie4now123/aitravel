@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { getAgentMetrics } from '../../services/api'
-import type { AgentObservabilitySummary } from '../../types'
+import { getAgentMetrics, getQuotaStatus } from '../../services/api'
+import type { AgentObservabilitySummary, QuotaStatus } from '../../types'
 
 const EXPECTED_TOOLS = [
   'fetch_weather_forecast',
@@ -28,16 +28,25 @@ type Props = {
 
 export default function AgentObservabilityPanel({ active }: Props) {
   const [metrics, setMetrics] = useState<AgentObservabilitySummary | null>(null)
+  const [quota, setQuota] = useState<QuotaStatus | null>(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
 
   async function loadMetrics() {
     setMetricsLoading(true)
     try {
-      const data = await getAgentMetrics(20)
-      setMetrics(data)
-    } catch (error) {
-      console.error(error)
-      toast.error('Failed to fetch agent metrics.')
+      const [metricsRes, quotaRes] = await Promise.allSettled([
+        getAgentMetrics(20),
+        getQuotaStatus(),
+      ])
+      if (metricsRes.status === 'fulfilled') {
+        setMetrics(metricsRes.value)
+      } else {
+        console.error(metricsRes.reason)
+        toast.error('Failed to fetch agent metrics.')
+      }
+      if (quotaRes.status === 'fulfilled') {
+        setQuota(quotaRes.value)
+      }
     } finally {
       setMetricsLoading(false)
     }
@@ -115,6 +124,74 @@ export default function AgentObservabilityPanel({ active }: Props) {
             </div>
           </div>
         </div>
+
+        {quota && (
+          <div className="rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-surface-soft)] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)]">
+                  Public Guardrails &amp; Daily Quota
+                </h4>
+                <p className="text-xs text-[var(--miro-slate)]">
+                  Per-IP rate limits and global daily token/USD kill switch
+                  (resets 00:00 UTC)
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  !quota.quota_enabled
+                    ? 'bg-[var(--miro-surface)] text-[var(--miro-slate)]'
+                    : quota.global_kill_switch_active
+                      ? 'bg-[var(--miro-coral-light)] text-[var(--miro-coral-dark)]'
+                      : 'bg-[var(--miro-success-light)] text-[var(--miro-moss-dark)]'
+                }`}
+              >
+                {!quota.quota_enabled
+                  ? 'Enforcement Disabled'
+                  : quota.global_kill_switch_active
+                    ? 'Kill Switch Active'
+                    : 'Guardrails Active'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
+                <div className="text-[var(--miro-slate)]">
+                  IP Free Plans Left
+                </div>
+                <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
+                  {quota.plans_remaining_today} / {quota.daily_free_plans_limit}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
+                <div className="text-[var(--miro-slate)]">
+                  IP Hourly Chat Left
+                </div>
+                <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
+                  {quota.chat_remaining_this_hour} / {quota.hourly_chat_limit}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
+                <div className="text-[var(--miro-slate)]">
+                  Global Daily Tokens
+                </div>
+                <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
+                  {quota.global_daily_tokens_used.toLocaleString()} /{' '}
+                  {quota.global_daily_tokens_limit.toLocaleString()}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
+                <div className="text-[var(--miro-slate)]">
+                  Global Daily Spend
+                </div>
+                <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
+                  ${quota.global_daily_cost_usd.toFixed(4)} / $
+                  {quota.global_daily_cost_limit_usd.toFixed(2)}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div>
           <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)] mb-3">

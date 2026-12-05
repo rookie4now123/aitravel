@@ -3,7 +3,7 @@ import queue
 import threading
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.schemas.chat import AgentChatRequest, AgentChatResponse
@@ -16,7 +16,14 @@ from app.schemas.trip import (
     TripSaveRequest,
 )
 from app.services.chat_service import get_agent_chat_session, handle_agent_chat
+from app.services.demo_service import get_demo_itinerary, list_demo_trips
 from app.services.observability_service import get_observability_summary
+from app.services.quota_service import (
+    enforce_and_consume_chat_quota,
+    enforce_and_consume_plan_quota,
+    extract_client_ip,
+    get_quota_status,
+)
 from app.services.storage_service import (
     delete_itinerary_by_trip_id,
     get_itinerary_by_trip_id,
@@ -38,7 +45,9 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _create_sse_response(worker_fn: Callable[[Callable[[str, dict[str, Any]], None]], Any]) -> StreamingResponse:
+def _create_sse_response(
+    worker_fn: Callable[[Callable[[str, dict[str, Any]], None]], Any],
+) -> StreamingResponse:
     """Run a blocking agent function on a background thread and stream SSE events in real time."""
     event_queue: queue.Queue = queue.Queue()
 
@@ -55,8 +64,19 @@ def _create_sse_response(worker_fn: Callable[[Callable[[str, dict[str, Any]], No
             )
             event_queue.put(("result", result_data))
             event_queue.put(("done", {"status": "completed"}))
+        except HTTPException as exc:
+            # Preserves structured 429 quota payloads if triggered mid-stream (e.g., chat -> plan generation)
+            event_queue.put(
+                (
+                    "error",
+                    {
+                        "status_code": exc.status_code,
+                        "detail": exc.detail,
+                    },
+                )
+            )
         except Exception as exc:
-            event_queue.put(("error", {"detail": str(exc)}))
+            event_queue.put(("error", {"status_code": 500, "detail": str(exc)}))
         finally:
             event_queue.put(_STREAM_END)
 
@@ -86,42 +106,82 @@ def _create_sse_response(worker_fn: Callable[[Callable[[str, dict[str, Any]], No
 
 
 @router.get("", response_model=TripListResponse)
-def list_trips(user_id: str | None = Query(default=None, description="Optional user ID filter")) -> TripListResponse:
+def list_trips(
+    user_id: str | None = Query(default=None, description="Optional user ID filter"),
+) -> TripListResponse:
     """Return the saved itinerary summary list."""
     return list_saved_itineraries(user_id=user_id)
 
 
+# --- Zero-token Instant Demos & Quota Status (MUST stay above GET /{trip_id}) ---
+
+@router.get("/demos")
+def list_instant_demos() -> dict[str, Any]:
+    """Return the 3 pre-cached Instant Demo trip cards (0 tokens, no quota consumed)."""
+    items = list_demo_trips()
+    return {"total": len(items), "items": items}
+
+
+@router.get("/demos/{demo_id}", response_model=Itinerary)
+def get_instant_demo(demo_id: str) -> Itinerary:
+    """Return a complete pre-cached Instant Demo Itinerary (0 tokens, no quota consumed)."""
+    itinerary = get_demo_itinerary(demo_id)
+    if itinerary is None:
+        raise HTTPException(status_code=404, detail="Demo itinerary not found.")
+    return itinerary
+
+
+@router.get("/quota")
+def read_quota_status(http_request: Request) -> dict[str, Any]:
+    """Return remaining free daily plans, hourly chat limit, and global kill-switch status."""
+    client_ip = extract_client_ip(http_request)
+    return get_quota_status(client_ip)
+
+
+# --- Quota-Protected AI Planning & Editing Endpoints ---
+
 @router.post("/generate", response_model=Itinerary)
-def generate_trip(request: TripRequest) -> Itinerary:
+def generate_trip(request: TripRequest, http_request: Request) -> Itinerary:
     """Generate structured itinerary using the standard single-shot workflow."""
+    enforce_and_consume_plan_quota(extract_client_ip(http_request))
     return generate_trip_itinerary(request)
 
 
 @router.post("/agent/generate", response_model=Itinerary)
-def generate_trip_with_agent(request: TripRequest) -> Itinerary:
-    """Generate structured itinerary using the 4-tool + Critic AI agent."""
+def generate_trip_with_agent(request: TripRequest, http_request: Request) -> Itinerary:
+    """Generate structured itinerary using the 5-tool + Critic AI agent."""
+    enforce_and_consume_plan_quota(extract_client_ip(http_request))
     return generate_agent_trip_itinerary(request)
 
 
 @router.post("/agent/generate/stream")
-def stream_trip_with_agent(request: TripRequest) -> StreamingResponse:
+def stream_trip_with_agent(request: TripRequest, http_request: Request) -> StreamingResponse:
     """Stream live agent tool/critic progress, metrics, and final Itinerary via SSE."""
+    # Check BEFORE opening SSE stream so blocked clients receive a real HTTP 429
+    enforce_and_consume_plan_quota(extract_client_ip(http_request))
     return _create_sse_response(
         lambda emit: generate_agent_trip_itinerary(request, on_event=emit)
     )
 
 
 @router.post("/agent/chat", response_model=AgentChatResponse)
-def chat_with_travel_agent(request: AgentChatRequest) -> AgentChatResponse:
-    """Conversational travel agent endpoint (intake, clarification, 4-tool generation, and editing)."""
-    return handle_agent_chat(request)
+def chat_with_travel_agent(request: AgentChatRequest, http_request: Request) -> AgentChatResponse:
+    """Conversational travel agent endpoint (intake, clarification, 5-tool generation, and editing)."""
+    client_ip = extract_client_ip(http_request)
+    enforce_and_consume_chat_quota(client_ip)
+    return handle_agent_chat(request, client_ip=client_ip)
 
 
 @router.post("/agent/chat/stream")
-def stream_chat_with_travel_agent(request: AgentChatRequest) -> StreamingResponse:
+def stream_chat_with_travel_agent(
+    request: AgentChatRequest,
+    http_request: Request,
+) -> StreamingResponse:
     """Stream live conversational travel agent progress, metrics, and AgentChatResponse via SSE."""
+    client_ip = extract_client_ip(http_request)
+    enforce_and_consume_chat_quota(client_ip)
     return _create_sse_response(
-        lambda emit: handle_agent_chat(request, on_event=emit)
+        lambda emit: handle_agent_chat(request, on_event=emit, client_ip=client_ip)
     )
 
 
@@ -141,8 +201,9 @@ def get_agent_metrics(limit: int = Query(default=20, ge=1, le=100)) -> dict[str,
 
 
 @router.post("/edit", response_model=Itinerary)
-def edit_trip(request: TripEditRequest) -> Itinerary:
+def edit_trip(request: TripEditRequest, http_request: Request) -> Itinerary:
     """Export updated itinerary based on user edit instructions."""
+    enforce_and_consume_chat_quota(extract_client_ip(http_request))
     try:
         return edit_trip_itinerary(request)
     except ValueError as exc:

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  extractDetailMessage,
   formatGuestMemoriesForApi,
   readGuestMemories,
   readStoredUserId,
@@ -118,5 +119,66 @@ describe('streamChatWithAgent SSE consumer', () => {
     expect(metricsReceived[0]?.run_id).toBe('run_1')
     expect(result.session_id).toBe('chat_123')
     expect(result.extracted_slots.origin).toBe('Warsaw')
+  })
+
+  it('extracts human-readable message from pre-flight HTTP 429 and mid-stream SSE quota errors', async () => {
+    expect(
+      extractDetailMessage({
+        code: 'ip_daily_plan_limit_reached',
+        message: 'Daily limit reached.',
+      }),
+    ).toBe('Daily limit reached.')
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            detail: {
+              code: 'ip_daily_plan_limit_reached',
+              message: 'You have used all 3 free AI itinerary generations.',
+            },
+          }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      ),
+    )
+
+    await expect(
+      streamChatWithAgent({ message: 'Plan Krakow' }, {}),
+    ).rejects.toThrow('You have used all 3 free AI itinerary generations.')
+
+    const encoder = new TextEncoder()
+    const sseErrorStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'event: error\ndata: {"status_code":429,"detail":{"code":"global_daily_quota_exceeded","message":"Today\'s free AI token budget has been reached."}}\n\n',
+          ),
+        )
+        controller.close()
+      },
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce(
+        new Response(sseErrorStream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      ),
+    )
+
+    const onError = vi.fn()
+    await expect(
+      streamChatWithAgent({ message: 'Plan Krakow' }, { onError }),
+    ).rejects.toThrow("Today's free AI token budget has been reached.")
+    expect(onError).toHaveBeenCalledWith(
+      "Today's free AI token budget has been reached.",
+    )
   })
 })

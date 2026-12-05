@@ -5,8 +5,10 @@ import type {
   AgentChatResponse,
   AgentObservabilitySummary,
   AgentRunMetrics,
+  DemoTripListResponse,
   GuestMemoryItem,
   Itinerary,
+  QuotaStatus,
   SseProgressEvent,
   TripDetailResponse,
   TripEditPayload,
@@ -118,6 +120,70 @@ export function formatGuestMemoriesForApi(items: GuestMemoryItem[]): string[] {
     .slice(0, 15)
     .map((m) => `[${m.category}] ${m.content}`.trim().slice(0, 300))
     .filter(Boolean)
+}
+
+// -------------------- Instant Demos, Quota & Error Formatting --------------------
+
+export function extractDetailMessage(detail: unknown): string | null {
+  if (!detail) {
+    return null
+  }
+  if (typeof detail === 'string') {
+    const trimmed = detail.trim()
+    return trimmed || null
+  }
+  if (typeof detail === 'object') {
+    const record = detail as Record<string, unknown>
+    if (typeof record.message === 'string' && record.message.trim()) {
+      return record.message.trim()
+    }
+    if (typeof record.detail === 'string' && record.detail.trim()) {
+      return record.detail.trim()
+    }
+    try {
+      return JSON.stringify(detail)
+    } catch {
+      return null
+    }
+  }
+  return String(detail)
+}
+
+export function extractApiErrorMessage(
+  error: unknown,
+  fallback = 'Request failed. Check backend connection.',
+): string {
+  if (axios.isAxiosError(error)) {
+    const detailMsg = extractDetailMessage(error.response?.data?.detail)
+    if (detailMsg) {
+      return detailMsg
+    }
+    if (error.response) {
+      return `Backend returned ${error.response.status}`
+    }
+    return error.message || fallback
+  }
+  if (error instanceof Error && error.message.trim()) {
+    return error.message
+  }
+  return fallback
+}
+
+export async function listDemoTrips(): Promise<DemoTripListResponse> {
+  const response = await api.get<DemoTripListResponse>('/trip/demos')
+  return response.data
+}
+
+export async function getDemoItinerary(demoId: string): Promise<Itinerary> {
+  const response = await api.get<Itinerary>(
+    `/trip/demos/${encodeURIComponent(demoId)}`,
+  )
+  return response.data
+}
+
+export async function getQuotaStatus(): Promise<QuotaStatus> {
+  const response = await api.get<QuotaStatus>('/trip/quota')
+  return response.data
 }
 
 // -------------------- Trip Generation, Editing, Persistence --------------------
@@ -288,12 +354,10 @@ async function consumePostSse<TResult>(
   if (!response.ok) {
     let detail = `Backend returned ${response.status}`
     try {
-      const errJson = (await response.json()) as { detail?: string } | null
-      if (errJson?.detail) {
-        detail =
-          typeof errJson.detail === 'string'
-            ? errJson.detail
-            : JSON.stringify(errJson.detail)
+      const errJson = (await response.json()) as { detail?: unknown } | null
+      const extracted = extractDetailMessage(errJson?.detail)
+      if (extracted) {
+        detail = extracted
       }
     } catch {
       // ignore non-json error bodies
@@ -342,9 +406,8 @@ async function consumePostSse<TResult>(
         handlers.onResult?.(result)
         return { result }
       } else if (eventName === 'error') {
-        const errDetail = String(
-          parsed?.detail || 'Streaming execution failed.',
-        )
+        const errDetail =
+          extractDetailMessage(parsed?.detail) || 'Streaming execution failed.'
         handlers.onError?.(errDetail)
         return { error: errDetail }
       }

@@ -303,3 +303,36 @@ export interface SseProgressEvent {
   scores?: Record<string, number>
   issues?: string[]
 }
+
+export interface DemoTripSummary {
+  demo_id: string
+  title: string
+  subtitle: string
+  route: string
+  mode: string
+  days: number
+  travelers: number
+  estimated_budget: number
+  tags: string[]
+}
+
+export interface DemoTripListResponse {
+  total: number
+  items: DemoTripSummary[]
+}
+
+export interface QuotaStatus {
+  quota_enabled: boolean
+  daily_free_plans_limit: number
+  plans_used_today: number
+  plans_remaining_today: number
+  hourly_chat_limit: number
+  chat_used_this_hour: number
+  chat_remaining_this_hour: number
+  global_kill_switch_active: boolean
+  global_daily_tokens_used: number
+  global_daily_tokens_limit: number
+  global_daily_cost_usd: number
+  global_daily_cost_limit_usd: number
+  reset_at_utc: string
+}

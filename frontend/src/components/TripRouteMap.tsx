@@ -227,8 +227,35 @@ export default function TripRouteMap({
         )
       }
     }
+    if (dayCities && validLegs.length > 0) {
+      const legCitySet = new Set<string>()
+      const legDaySet = new Set<number>()
+      for (const leg of validLegs) {
+        legCitySet.add(leg.from_city.trim().toLowerCase())
+        legCitySet.add(leg.to_city.trim().toLowerCase())
+        if (leg.departure_day != null) {
+          legDaySet.add(leg.departure_day)
+        }
+      }
+      for (const [dayKey, cityName] of Object.entries(dayCities)) {
+        const dayIdx = Number(dayKey)
+        if (!Number.isFinite(dayIdx) || map.has(dayIdx)) {
+          continue
+        }
+        const cleanCity = cityName.trim()
+        if (
+          (cleanCity && legCitySet.has(cleanCity.toLowerCase())) ||
+          legDaySet.has(dayIdx)
+        ) {
+          map.set(
+            dayIdx,
+            cleanCity ? `Day ${dayIdx} · ${cleanCity}` : `Day ${dayIdx}`,
+          )
+        }
+      }
+    }
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0])
-  }, [validPoints])
+  }, [dayCities, validLegs, validPoints])
 
   const hasMapData = validPoints.length > 0 || validLegs.length > 0
 

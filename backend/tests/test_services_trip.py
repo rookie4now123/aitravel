@@ -127,3 +127,98 @@ def test_generate_trip_itinerary_includes_local_guide_context(monkeypatch) -> No
     assert len(itinerary.source_notes) >= 2
     assert "Krakow" in joined_notes
     assert "Krakow old town" in joined_spots
+
+
+def test_free_map_enrichment_populates_spot_and_hotel_coords_from_tool_cache_and_nominatim(
+    monkeypatch,
+) -> None:
+    import app.services.map_service as map_service
+    from app.agents.travel_agent import AgentDayDraft, AgentPlannerDraft
+
+    draft = AgentPlannerDraft(
+        summary="2-day Vienna & Krakow trip.",
+        days=[
+            AgentDayDraft(
+                day_index=1,
+                city="Krakow",
+                theme="Royal Castle",
+                spot_name="Wawel Royal Castle (State Rooms)",
+                spot_description="Historic castle",
+                meal_name="Starka",
+                meal_notes="Dinner",
+                hotel_name="Hotel Polski Pod Białym Orłem",
+                daily_note="Arrive and explore",
+            ),
+            AgentDayDraft(
+                day_index=2,
+                city="Vienna",
+                theme="Belvedere Art",
+                spot_name="Upper Belvedere Palace & Gardens",
+                spot_description="Klimt collection",
+                meal_name="Figlmüller",
+                meal_notes="Lunch",
+                hotel_name="Motel One Wien-Staatsoper",
+                daily_note="Museum day",
+            ),
+        ],
+    )
+    # Tool search already found Wawel Castle in Krakow -> 0 extra HTTP lookups for it
+    draft._verified_places_by_city = {
+        "krakow": [
+            {
+                "name": "Wawel Royal Castle",
+                "address": "Wawel 5, Krakow",
+                "latitude": 50.0540,
+                "longitude": 19.9354,
+                "poi_id": "osm_wawel",
+            }
+        ]
+    }
+
+    nominatim_calls: list[tuple[str, str]] = []
+
+    def fake_nominatim(query: str, city: str):
+        nominatim_calls.append((query, city))
+        if "belvedere" in query.lower():
+            return {
+                "name": "Upper Belvedere",
+                "address": "Prinz-Eugen-Straße 27, Wien",
+                "latitude": 48.1915,
+                "longitude": 16.3809,
+                "poi_id": "osm_belvedere",
+            }
+        if "motel one" in query.lower():
+            return {
+                "name": "Motel One Wien-Staatsoper",
+                "address": "Elisabethstraße 5, Wien",
+                "latitude": 48.2022,
+                "longitude": 16.3694,
+            }
+        return None
+
+    monkeypatch.setattr(trip_service, "ENABLE_FREE_MAP_ENRICHMENT", True)
+    monkeypatch.setattr(map_service, "_nominatim_lookup_first", fake_nominatim)
+
+    req = TripRequest(
+        destination="Krakow → Vienna",
+        start_date="2026-12-10",
+        end_date="2026-12-11",
+        travelers=2,
+        budget=1000,
+    )
+    itinerary = trip_service._assemble_itinerary_from_draft(
+        request=req,
+        rag_contexts=[],
+        llm_draft=draft,
+        day_count=2,
+    )
+
+    assert itinerary.days[0].spots[0].latitude == 50.0540
+    assert itinerary.days[0].spots[0].longitude == 19.9354
+    assert itinerary.days[0].spots[0].poi_id == "osm_wawel"
+    assert itinerary.days[1].spots[0].latitude == 48.1915
+    assert itinerary.days[1].spots[0].longitude == 16.3809
+    assert itinerary.days[1].hotel is not None
+    assert itinerary.days[1].hotel.latitude == 48.2022
+    # Wawel matched from verified_places_by_city without calling Nominatim
+    assert all("wawel" not in q.lower() for q, _ in nominatim_calls)

@@ -1,4 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  Plane,
+  ShieldAlert,
+  Snowflake,
+  Sparkles,
+  TrainFront,
+  Zap,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,7 +20,13 @@ import SseProgressPanel, {
   applySseProgressEvent,
 } from '../components/plan/SseProgressPanel'
 import type { SseStepItem } from '../components/plan/SseProgressPanel'
-import { formatGuestMemoriesForApi } from '../services/api'
+import {
+  extractApiErrorMessage,
+  formatGuestMemoriesForApi,
+  getDemoItinerary,
+  getQuotaStatus,
+  listDemoTrips,
+} from '../services/api'
 import {
   prefersReducedMotion,
   runDirectionalPaneTransition,
@@ -19,8 +34,10 @@ import {
 import type { MiniBarExpansionOrigin } from '../utils/motion'
 import type {
   AgentRunMetrics,
+  DemoTripSummary,
   GuestMemoryItem,
   Itinerary,
+  QuotaStatus,
   SseProgressEvent,
   TripSlots,
 } from '../types'
@@ -86,11 +103,47 @@ export default function Home({
   const [sseSteps, setSseSteps] = useState<SseStepItem[]>([])
   const [sseStatusText, setSseStatusText] = useState('')
   const [lastMetrics, setLastMetrics] = useState<AgentRunMetrics | null>(null)
+  const [demos, setDemos] = useState<DemoTripSummary[]>([])
+  const [loadingDemoId, setLoadingDemoId] = useState<string | null>(null)
+  const [quotaStatus, setQuotaStatus] = useState<QuotaStatus | null>(null)
 
   const boardRef = useRef<HTMLDivElement | null>(null)
+  const demosRef = useRef<HTMLElement | null>(null)
   const subtabPaneRef = useRef<HTMLDivElement | null>(null)
   const planModeRef = useRef<'chat' | 'form'>('chat')
   planModeRef.current = planMode
+
+  const refreshQuotaStatus = useCallback(async () => {
+    try {
+      const status = await getQuotaStatus()
+      setQuotaStatus(status)
+    } catch {
+      // Ignore network errors if backend is offline
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadInitialShowcase() {
+      const [demoRes, quotaRes] = await Promise.allSettled([
+        listDemoTrips(),
+        getQuotaStatus(),
+      ])
+      if (cancelled) {
+        return
+      }
+      if (demoRes.status === 'fulfilled') {
+        setDemos(demoRes.value.items)
+      }
+      if (quotaRes.status === 'fulfilled') {
+        setQuotaStatus(quotaRes.value)
+      }
+    }
+    void loadInitialShowcase()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function switchPlanMode(nextMode: 'chat' | 'form') {
     if (nextMode === planModeRef.current) {
@@ -165,6 +218,38 @@ export default function Home({
     })
   }
 
+  function focusDemos() {
+    demosRef.current?.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'start',
+    })
+  }
+
+  async function handleOpenDemo(demo: DemoTripSummary) {
+    if (loadingDemoId) {
+      return
+    }
+    setLoadingDemoId(demo.demo_id)
+    try {
+      const itinerary = await getDemoItinerary(demo.demo_id)
+      toast.success(`Loaded Instant Demo: ${demo.title} (0 tokens consumed)`)
+      onGenerated(itinerary, null, true)
+    } catch (error) {
+      console.error(error)
+      toast.error(
+        extractApiErrorMessage(error, 'Failed to load Instant Demo itinerary.'),
+      )
+    } finally {
+      setLoadingDemoId(null)
+    }
+  }
+
+  const isPlanQuotaBlocked = Boolean(
+    quotaStatus?.quota_enabled &&
+    (quotaStatus.global_kill_switch_active ||
+      quotaStatus.plans_remaining_today <= 0),
+  )
+
   return (
     <div className="space-y-16 sm:space-y-24">
       {/* Hero Band (Miro Marketing Signature) */}
@@ -199,8 +284,116 @@ export default function Home({
           >
             Open multi-city form
           </Button>
+          {demos.length > 0 && (
+            <Button size="lg" variant="ghost" onClick={focusDemos}>
+              <Zap className="h-4 w-4 text-[var(--miro-blue)]" />
+              Try Instant Demos
+            </Button>
+          )}
         </div>
       </section>
+
+      {/* Zero-Token Instant Demo Showcase */}
+      {demos.length > 0 && (
+        <section ref={demosRef} className="scroll-mt-28 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
+                <Zap className="h-3.5 w-3.5" />
+                Instant Demos · 0 Tokens · 0ms Wait
+              </span>
+              <h2 className="text-xl sm:text-2xl font-medium tracking-tight text-[var(--miro-ink-deep)]">
+                Explore full AI-crafted boards with one click
+              </h2>
+            </div>
+            <span className="text-xs text-[var(--miro-slate)]">
+              Includes interactive route maps, weather, budget &amp; PDF export
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {demos.map((demo) => {
+              const isBusy = loadingDemoId === demo.demo_id
+              const modeConfig =
+                demo.mode === 'flight'
+                  ? {
+                      icon: <Plane className="h-3.5 w-3.5" />,
+                      label: 'Transatlantic Flight',
+                      badgeClass:
+                        'bg-[var(--miro-surface-featured)] text-[var(--miro-blue)]',
+                      accentBorder: 'hover:border-[var(--miro-blue)]/50',
+                    }
+                  : demo.mode === 'train'
+                    ? {
+                        icon: <TrainFront className="h-3.5 w-3.5" />,
+                        label: 'Scenic Rail Loop',
+                        badgeClass:
+                          'bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]',
+                        accentBorder: 'hover:border-[var(--miro-teal)]/60',
+                      }
+                    : {
+                        icon: <Snowflake className="h-3.5 w-3.5" />,
+                        label: 'Winter City Break',
+                        badgeClass:
+                          'bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]',
+                        accentBorder:
+                          'hover:border-[var(--miro-yellow-deep)]/60',
+                      }
+
+              return (
+                <button
+                  key={demo.demo_id}
+                  type="button"
+                  disabled={Boolean(loadingDemoId)}
+                  onClick={() => void handleOpenDemo(demo)}
+                  className={`miro-sticky-note group rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-5 text-left flex flex-col justify-between gap-4 transition hover:-translate-y-0.5 hover:shadow-md disabled:opacity-70 cursor-pointer ${modeConfig.accentBorder}`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${modeConfig.badgeClass}`}
+                      >
+                        {modeConfig.icon}
+                        {modeConfig.label}
+                      </span>
+                      <span className="text-xs font-semibold text-[var(--miro-slate)]">
+                        {demo.days}d · ${demo.estimated_budget.toLocaleString()}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <h3 className="text-base font-semibold text-[var(--miro-ink-deep)] group-hover:text-[var(--miro-blue)] transition-colors">
+                        {demo.title}
+                      </h3>
+                      <p className="text-xs text-[var(--miro-slate)] leading-relaxed">
+                        {demo.subtitle}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {demo.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--miro-slate)]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--miro-hairline-soft)] text-xs font-semibold text-[var(--miro-blue)]">
+                    <span>
+                      {isBusy ? 'Opening Board...' : 'Open Instant Board'}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Interactive Whiteboard Mockup Container */}
       <section ref={boardRef} className="scroll-mt-28">
@@ -240,7 +433,28 @@ export default function Home({
               </SegmentedPillGroup>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-[var(--miro-slate)]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--miro-slate)]">
+              {quotaStatus?.quota_enabled && (
+                <button
+                  type="button"
+                  onClick={demos.length > 0 ? focusDemos : undefined}
+                  title={`Chat remaining this hour: ${quotaStatus.chat_remaining_this_hour}/${quotaStatus.hourly_chat_limit}`}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition ${
+                    isPlanQuotaBlocked
+                      ? 'bg-[var(--miro-coral-light)] text-[var(--miro-coral-dark)] cursor-pointer'
+                      : 'bg-[var(--miro-surface-yellow)] text-[var(--miro-yellow-dark)]'
+                  }`}
+                >
+                  {isPlanQuotaBlocked ? (
+                    <ShieldAlert className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {quotaStatus.global_kill_switch_active
+                    ? 'Daily global budget reached · Demos free'
+                    : `${quotaStatus.plans_remaining_today}/${quotaStatus.daily_free_plans_limit} free plans left today`}
+                </button>
+              )}
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold ${
                   activeUserId
@@ -258,6 +472,29 @@ export default function Home({
 
           {/* Whiteboard Dot-Grid Surface */}
           <div className="miro-board-grid p-4 sm:p-6 lg:p-8 overflow-x-clip">
+            {isPlanQuotaBlocked && (
+              <div className="mb-5 rounded-2xl border border-[var(--miro-coral)]/40 bg-[var(--miro-coral-light)]/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-[var(--miro-coral-dark)]">
+                <div className="flex items-center gap-2 font-medium">
+                  <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <span>
+                    {quotaStatus?.global_kill_switch_active
+                      ? "Today's global AI token budget has been reached. You can still browse our 3 Instant Demo boards at zero cost until midnight UTC."
+                      : `You've used all ${quotaStatus?.daily_free_plans_limit} free AI itinerary generations for today. Chat Q&A and our 3 Instant Demo boards remain available!`}
+                  </span>
+                </div>
+                {demos.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={focusDemos}
+                    className="bg-[var(--miro-canvas)]"
+                  >
+                    Browse Instant Demos
+                  </Button>
+                )}
+              </div>
+            )}
             <div ref={subtabPaneRef} className="miro-subtab-pane space-y-5">
               {planMode === 'chat' ? (
                 <ChatPlanner
@@ -277,6 +514,7 @@ export default function Home({
                   onMetricsReceived={setLastMetrics}
                   onProgressFinished={handleProgressFinished}
                   onProgressError={handleProgressError}
+                  onQuotaChanged={() => void refreshQuotaStatus()}
                 />
               ) : (
                 <>
@@ -291,6 +529,7 @@ export default function Home({
                     onProgressFinished={handleProgressFinished}
                     onProgressError={handleProgressError}
                     onStatusText={setSseStatusText}
+                    onQuotaChanged={() => void refreshQuotaStatus()}
                   />
                   <SseProgressPanel
                     steps={sseSteps}

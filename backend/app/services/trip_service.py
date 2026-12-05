@@ -13,7 +13,7 @@ from app.agents.trip_planner_agent import (
     generate_day_edit_draft,
     generate_planner_draft,
 )
-from app.core.config import ENABLE_GOOGLE_MAPS_ENRICHMENT, LLM_MODEL
+from app.core.config import ENABLE_FREE_MAP_ENRICHMENT, ENABLE_GOOGLE_MAPS_ENRICHMENT, LLM_MODEL
 from app.schemas.trip import (
     BudgetBreakdown,
     DayPlan,
@@ -26,7 +26,10 @@ from app.schemas.trip import (
     TripEditRequest,
     TripRequest,
 )
-from app.services.map_service import enrich_itinerary_with_map_data
+from app.services.map_service import (
+    enrich_itinerary_with_free_map_data,
+    enrich_itinerary_with_map_data,
+)
 from app.services.observability_service import AgentRunTracker, record_run
 from app.services.memory_service import (
     extract_and_save_memories_from_trip,
@@ -370,11 +373,32 @@ def _build_intercity_legs(
 def _maybe_enrich_itinerary_with_map_data(
     itinerary: Itinerary,
     city: str | None = None,
+    verified_places_by_city: dict | None = None,
 ) -> Itinerary:
-    """Optionally enrich the itinerary with map/route data, then refresh exact budget totals."""
+    """Optionally enrich the itinerary with Google Maps or free OSM coordinates, then refresh exact budget totals."""
     if ENABLE_GOOGLE_MAPS_ENRICHMENT:
         try:
             itinerary = enrich_itinerary_with_map_data(itinerary, city=city)
+        except Exception:
+            pass
+
+    if ENABLE_FREE_MAP_ENRICHMENT:
+        try:
+            itinerary = enrich_itinerary_with_free_map_data(
+                itinerary,
+                city=city,
+                verified_places_by_city=verified_places_by_city,
+            )
+        except Exception:
+            pass
+    elif verified_places_by_city:
+        try:
+            itinerary = enrich_itinerary_with_free_map_data(
+                itinerary,
+                city=city,
+                verified_places_by_city=verified_places_by_city,
+                max_lookups=0,
+            )
         except Exception:
             pass
 
@@ -711,6 +735,7 @@ def _assemble_itinerary_from_draft(
     itinerary = _maybe_enrich_itinerary_with_map_data(
         itinerary,
         city=stop_cities[0] if len(stop_cities) == 1 else None,
+        verified_places_by_city=getattr(llm_draft, "_verified_places_by_city", None),
     )
 
     if used_llm_pricing and request.budget > 0 and itinerary.estimated_budget > request.budget:

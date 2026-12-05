@@ -14,6 +14,7 @@ import {
   addUserMemory,
   clearUserMemories,
   deleteUserMemory,
+  extractApiErrorMessage,
   listUserMemories,
 } from '../../services/api'
 import { useCompactReflow } from '../../utils/useCompactReflow'
@@ -124,7 +125,7 @@ export default function AccountMemoryPanel({
       toast.success(`Saved memory to account "${activeUserId}".`)
     } catch (error) {
       console.error(error)
-      toast.error('Failed to save memory.')
+      toast.error(extractApiErrorMessage(error, 'Failed to save memory.'))
     } finally {
       setSavingMem(false)
     }

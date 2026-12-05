@@ -89,6 +89,7 @@ GOOGLE_WEATHER_BASE_URL = os.getenv("GOOGLE_WEATHER_BASE_URL", "https://weather.
 GOOGLE_MAPS_DEFAULT_CITY = os.getenv("GOOGLE_MAPS_DEFAULT_CITY", "Krakow").strip()
 GOOGLE_MAPS_TIMEOUT_SECONDS = int(os.getenv("GOOGLE_MAPS_TIMEOUT_SECONDS", "20"))
 ENABLE_GOOGLE_MAPS_ENRICHMENT = os.getenv("ENABLE_GOOGLE_MAPS_ENRICHMENT", "false").lower() == "true"
+ENABLE_FREE_MAP_ENRICHMENT = os.getenv("ENABLE_FREE_MAP_ENRICHMENT", "true").lower() == "true"
 
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 EMBEDDING_LOCATION = os.getenv(
@@ -123,3 +124,10 @@ def _parse_cors_origins(raw: str) -> list[str]:
 
 
 CORS_ORIGINS = _parse_cors_origins(os.getenv("CORS_ORIGINS", ""))
+
+QUOTA_ENFORCEMENT_ENABLED = os.getenv("QUOTA_ENFORCEMENT_ENABLED", "true").lower() == "true"
+DAILY_FREE_PLANS_PER_IP = int(os.getenv("DAILY_FREE_PLANS_PER_IP", "3"))
+HOURLY_CHAT_MESSAGES_PER_IP = int(os.getenv("HOURLY_CHAT_MESSAGES_PER_IP", "15"))
+MAX_DAILY_GLOBAL_TOKENS = int(os.getenv("MAX_DAILY_GLOBAL_TOKENS", "200000"))
+MAX_DAILY_GLOBAL_COST_USD = float(os.getenv("MAX_DAILY_GLOBAL_COST_USD", "0.50"))
+TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "true").lower() == "true"

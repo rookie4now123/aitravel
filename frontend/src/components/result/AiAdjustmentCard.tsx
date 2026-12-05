@@ -12,6 +12,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import {
   editTrip,
+  extractApiErrorMessage,
   formatGuestMemoriesForApi,
   streamChatWithAgent,
 } from '../../services/api'
@@ -99,7 +100,12 @@ export default function AiAdjustmentCard({
       }
     } catch (error) {
       console.error(error)
-      toast.error('Failed to process request. Please try again.')
+      toast.error(
+        extractApiErrorMessage(
+          error,
+          'Failed to process request. Please try again.',
+        ),
+      )
     } finally {
       setEditing(false)
     }

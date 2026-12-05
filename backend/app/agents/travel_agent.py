@@ -7,7 +7,7 @@ import time
 from typing import Any, Callable
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 from app.agents.tools.intercity_tool import plan_intercity_route
 from app.agents.tools.local_guide_tool import search_local_guide
@@ -96,6 +96,7 @@ class AgentPlannerDraft(BaseModel):
         description="All door-to-door inter-city travel legs (origin->stop1, stop1->stop2, ..., last_stop->origin)",
     )
     days: list[AgentDayDraft] = Field(default_factory=list)
+    _verified_places_by_city: dict[str, list[dict[str, Any]]] = PrivateAttr(default_factory=dict)
 
 
 class ItineraryCritique(BaseModel):
@@ -549,6 +550,7 @@ First use your tools to check inter-city routes, weather for each destination, c
         "places": [],
         "routes": [],
     }
+    verified_places_by_city: dict[str, list[dict[str, Any]]] = {}
 
     backend_mode = (
         f"vertexai(project={GOOGLE_CLOUD_PROJECT}, location={GOOGLE_CLOUD_LOCATION or 'global'})"
@@ -624,6 +626,18 @@ First use your tools to check inter-city routes, weather for each destination, c
                     tool_observations["guides"].append(tool_output)
                 elif tool_name == "search_places":
                     tool_observations["places"].append(tool_output)
+                    try:
+                        parsed_places = json.loads(tool_output)
+                        city_key = str(
+                            parsed_places.get("city") or tool_args.get("city") or ""
+                        ).strip().lower()
+                        items = parsed_places.get("places")
+                        if city_key and isinstance(items, list):
+                            verified_places_by_city.setdefault(city_key, []).extend(
+                                [p for p in items if isinstance(p, dict)]
+                            )
+                    except Exception:
+                        pass
                 elif tool_name == "plan_intercity_route":
                     tool_observations["routes"].append(tool_output)
 
@@ -772,5 +786,6 @@ First use your tools to check inter-city routes, weather for each destination, c
             agent_notes.append("[Agent Revision] Revision failed validation; kept initial draft.")
             break
 
+    draft._verified_places_by_city = verified_places_by_city
     agent_notes.insert(0, f"[Agent] Generated worldwide door-to-door itinerary ({route_str}) via 5-tool + critic agent.")
     return draft, agent_notes

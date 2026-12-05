@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.schemas.user import (
     UserMemoryCreateRequest,
@@ -11,7 +11,7 @@ from app.services.memory_service import (
     delete_user_memory,
     list_user_memories,
 )
-
+from app.services.quota_service import enforce_and_consume_chat_quota, extract_client_ip
 
 router = APIRouter(prefix="/user", tags=["user-memory"])
 
@@ -23,8 +23,13 @@ def get_memories(user_id: str) -> UserMemoryListResponse:
 
 
 @router.post("/{user_id}/memories", response_model=UserMemoryItem)
-def create_memory(user_id: str, request: UserMemoryCreateRequest) -> UserMemoryItem:
+def create_memory(
+    user_id: str,
+    request: UserMemoryCreateRequest,
+    http_request: Request,
+) -> UserMemoryItem:
     """Manually add a long-term preference or fact for a user."""
+    enforce_and_consume_chat_quota(extract_client_ip(http_request))
     return add_user_memory(
         user_id=user_id,
         content=request.content,

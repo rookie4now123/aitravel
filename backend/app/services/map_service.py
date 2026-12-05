@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -460,6 +461,148 @@ def enrich_itinerary_with_map_data(itinerary: Itinerary, city: str | None = None
 
     if enriched_count > 0:
         note = "Google Maps address, coordinates, or route estimation information completed."
+        if note not in itinerary.source_notes:
+            itinerary.source_notes.append(note)
+
+    return itinerary
+
+
+def _clean_place_query(raw_name: str) -> list[str]:
+    """Build clean search candidates from verbose LLM spot/hotel titles."""
+    text = re.sub(r"\([^)]*\)", "", raw_name or "").strip()
+    candidates: list[str] = []
+    if text:
+        candidates.append(text)
+    for sep in ("&", "/", " and ", " - ", ","):
+        if sep in text:
+            head = text.split(sep, 1)[0].strip()
+            if head and len(head) >= 3 and head not in candidates:
+                candidates.append(head)
+    return candidates
+
+
+def _match_verified_place(
+    target_name: str,
+    city_places: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Match an LLM spot/hotel name against places already returned by `search_places`."""
+    if not target_name or not city_places:
+        return None
+    target_l = target_name.strip().lower()
+    cleaned_l = re.sub(r"\([^)]*\)", "", target_l).strip()
+
+    best_match: dict[str, Any] | None = None
+    best_score = 0
+    target_tokens = {w for w in re.findall(r"[a-z0-9]{3,}", cleaned_l)}
+
+    for item in city_places:
+        lat = _parse_float(item.get("latitude"))
+        lon = _parse_float(item.get("longitude"))
+        if lat is None or lon is None:
+            continue
+        cand_name = str(item.get("name") or "").strip().lower()
+        if not cand_name:
+            continue
+        if cand_name == target_l or cand_name == cleaned_l:
+            return item
+        if len(cand_name) >= 4 and (cand_name in cleaned_l or cleaned_l in cand_name):
+            score = len(cand_name) + 100
+            if score > best_score:
+                best_score = score
+                best_match = item
+            continue
+        if target_tokens:
+            cand_tokens = {w for w in re.findall(r"[a-z0-9]{3,}", cand_name)}
+            overlap = len(target_tokens & cand_tokens)
+            if overlap >= 2 and overlap > best_score:
+                best_score = overlap
+                best_match = item
+
+    return best_match
+
+
+def _nominatim_lookup_first(query: str, city: str) -> dict[str, Any] | None:
+    from app.agents.tools.places_tool import _search_nominatim_places
+
+    results = _search_nominatim_places(query=query, city=city, limit=1)
+    return results[0] if results else None
+
+
+def enrich_itinerary_with_free_map_data(
+    itinerary: Itinerary,
+    city: str | None = None,
+    verified_places_by_city: dict[str, list[dict[str, Any]]] | None = None,
+    max_lookups: int = 12,
+) -> Itinerary:
+    """
+    Populate missing spot/hotel coordinates and addresses using:
+      1) Places already retrieved by the agent's `search_places` tool (0 extra HTTP calls)
+      2) Free cached OpenStreetMap Nominatim lookups ($0 API key)
+    """
+    places_map = verified_places_by_city or {}
+    lookup_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    lookups_used = 0
+    enriched_count = 0
+
+    def resolve_place(raw_name: str, day_city: str) -> dict[str, Any] | None:
+        nonlocal lookups_used
+        city_key = _normalize_cache_text(day_city)
+        city_candidates = places_map.get(city_key, [])
+        matched = _match_verified_place(raw_name, city_candidates)
+        if matched is not None:
+            return matched
+
+        for candidate in _clean_place_query(raw_name):
+            cache_pair = (_normalize_cache_text(candidate), city_key)
+            if cache_pair in lookup_cache:
+                cached = lookup_cache[cache_pair]
+                if cached is not None:
+                    return cached
+                continue
+            if lookups_used >= max_lookups:
+                return None
+            lookups_used += 1
+            try:
+                hit = _nominatim_lookup_first(candidate, day_city)
+            except Exception:
+                hit = None
+            if hit and (_parse_float(hit.get("latitude")) is None or _parse_float(hit.get("longitude")) is None):
+                hit = None
+            lookup_cache[cache_pair] = hit
+            if hit is not None:
+                return hit
+        return None
+
+    for day in itinerary.days:
+        day_city = (day.city or city or itinerary.destination or "").strip()
+        if not day_city:
+            continue
+
+        for spot in day.spots:
+            if spot.latitude is not None and spot.longitude is not None:
+                continue
+            if "flexible schedule" in (spot.name or "").lower():
+                continue
+            hit = resolve_place(spot.name, day_city)
+            if hit is not None:
+                spot.latitude = _parse_float(hit.get("latitude"))
+                spot.longitude = _parse_float(hit.get("longitude"))
+                spot.address = hit.get("address") or spot.address
+                spot.poi_id = hit.get("poi_id") or spot.poi_id
+                enriched_count += 1
+
+        if day.hotel is not None and (day.hotel.latitude is None or day.hotel.longitude is None):
+            # Skip generic synthetic placeholder names like "Krakow Comfortable accommodation 1"
+            if "accommodation" not in (day.hotel.name or "").lower():
+                hit = resolve_place(day.hotel.name, day_city)
+                if hit is not None:
+                    day.hotel.latitude = _parse_float(hit.get("latitude"))
+                    day.hotel.longitude = _parse_float(hit.get("longitude"))
+                    day.hotel.address = hit.get("address") or day.hotel.address
+                    enriched_count += 1
+
+    if enriched_count > 0:
+        note = "OpenStreetMap coordinates completed for daily map pins."
         if note not in itinerary.source_notes:
             itinerary.source_notes.append(note)
 

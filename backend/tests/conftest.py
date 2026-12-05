@@ -15,6 +15,7 @@ from app.services import (
     chat_storage_service,
     memory_service,
     observability_service,
+    quota_service,
     storage_service,
     wikivoyage_service,
 )
@@ -49,6 +50,8 @@ def isolated_db_and_no_live_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         monkeypatch.setattr(f"{mod_path}.LLM_USE_VERTEXAI", False, raising=False)
         monkeypatch.setattr(f"{mod_path}.GOOGLE_CLOUD_PROJECT", "", raising=False)
 
+    monkeypatch.setattr("app.services.trip_service.ENABLE_FREE_MAP_ENRICHMENT", False, raising=False)
+
     monkeypatch.setattr(embeddings, "_emb_client", None)
     monkeypatch.setattr(embeddings, "_emb_init_failed", True)
 
@@ -56,6 +59,8 @@ def isolated_db_and_no_live_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         chat_storage_service._memory_store.clear()
     with observability_service._metrics_lock:
         observability_service._recent_runs.clear()
+    with quota_service._lock:
+        quota_service._mem_counters.clear()
 
     storage_service.init_db()
     yield

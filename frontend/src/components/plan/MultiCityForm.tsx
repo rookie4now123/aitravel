@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
-import axios from 'axios'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,7 +13,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { generateTrip, streamTripWithAgent } from '../../services/api'
+import {
+  extractApiErrorMessage,
+  generateTrip,
+  streamTripWithAgent,
+} from '../../services/api'
 import { getListReflowTiming } from '../../utils/motion'
 import type {
   AgentRunMetrics,
@@ -87,6 +90,7 @@ type Props = {
   onProgressFinished: (metrics?: AgentRunMetrics | null) => void
   onProgressError: (msg: string) => void
   onStatusText: (text: string) => void
+  onQuotaChanged?: () => void
 }
 
 export default function MultiCityForm({
@@ -100,6 +104,7 @@ export default function MultiCityForm({
   onProgressFinished,
   onProgressError,
   onStatusText,
+  onQuotaChanged,
 }: Props) {
   const [origin, setOrigin] = useState('')
   const [stops, setStops] = useState<StopDraft[]>(() => [
@@ -439,22 +444,16 @@ export default function MultiCityForm({
       }
 
       console.error(error)
-      let msg = 'Itinerary generation failed. Check backend connection.'
-      if (axios.isAxiosError(error)) {
-        const detail = error.response?.data?.detail
-        msg = detail
-          ? String(detail)
-          : error.response
-            ? `Backend returned ${error.response.status}`
-            : error.message
-      } else if (error instanceof Error) {
-        msg = error.message
-      }
+      const msg = extractApiErrorMessage(
+        error,
+        'Itinerary generation failed. Check backend connection.',
+      )
       onProgressError(msg)
       toast.error(msg)
     } finally {
       abortControllerRef.current = null
       setIsSubmittingForm(false)
+      onQuotaChanged?.()
     }
   }
 

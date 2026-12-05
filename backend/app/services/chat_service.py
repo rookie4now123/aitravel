@@ -5,7 +5,6 @@ import math
 from uuid import uuid4
 
 from pydantic import ValidationError
-
 from app.agents.chat_intake_agent import ChatTurnAnalysis, analyze_chat_turn
 from app.schemas.chat import (
     AgentChatRequest,
@@ -23,6 +22,7 @@ from app.services.trip_service import (
     edit_trip_itinerary,
     generate_agent_trip_itinerary,
 )
+from app.services.quota_service import enforce_and_consume_plan_quota
 from app.agents.travel_agent import EventCallback
 from app.core.config import LLM_MODEL
 from app.services.observability_service import AgentRunTracker, record_run
@@ -281,8 +281,8 @@ def get_agent_chat_session(session_id: str) -> AgentChatResponse | None:
 def handle_agent_chat(
     request: AgentChatRequest,
     on_event: EventCallback | None = None,
+    client_ip: str | None = None,
 ) -> AgentChatResponse:
-    """Process one turn of conversational travel planning, editing, or Q&A with observability."""
     session_id = (request.session_id or "").strip() or f"chat_{uuid4().hex[:12]}"
     state = get_chat_session(session_id) or ChatSessionState(session_id=session_id)
 
@@ -493,6 +493,9 @@ def handle_agent_chat(
             )
         )
 
+    if client_ip:
+        enforce_and_consume_plan_quota(client_ip)
+        
     itinerary = generate_agent_trip_itinerary(
         trip_request,
         on_event=on_event,

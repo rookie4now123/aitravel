@@ -65,6 +65,7 @@ type Props = {
   onMetricsReceived: (metrics: AgentRunMetrics) => void
   onProgressFinished: (metrics?: AgentRunMetrics | null) => void
   onProgressError: (msg: string) => void
+  onQuotaChanged?: () => void
 }
 
 export default function ChatPlanner({
@@ -84,6 +85,7 @@ export default function ChatPlanner({
   onMetricsReceived,
   onProgressFinished,
   onProgressError,
+  onQuotaChanged,
 }: Props) {
   const [chatInput, setChatInput] = useState('')
   const [chatHistory, setChatHistory] = useState<ChatMessageItem[]>([])
@@ -371,6 +373,7 @@ export default function ChatPlanner({
     } finally {
       abortControllerRef.current = null
       setIsChatStreaming(false)
+      onQuotaChanged?.()
     }
   }
 
