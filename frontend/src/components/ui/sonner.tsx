@@ -12,10 +12,12 @@ type ToasterProps = React.ComponentProps<typeof Sonner>
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = 'system' } = useTheme()
+  const resolvedTheme: ToasterProps['theme'] =
+    theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system'
 
   return (
     <Sonner
-      theme={theme}
+      theme={resolvedTheme}
       className="toaster group"
       icons={{
         success: <CircleCheck className="h-4 w-4" />,
