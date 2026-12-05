@@ -244,9 +244,18 @@ export default function Home({
     }
   }
 
+  const isGlobalRequestLimitHit = Boolean(
+    quotaStatus?.quota_enabled &&
+    (quotaStatus.global_daily_limit_reason === 'daily_usage_limit' ||
+      (quotaStatus.global_daily_requests_limit != null &&
+        quotaStatus.global_daily_requests_used != null &&
+        quotaStatus.global_daily_requests_used >=
+          quotaStatus.global_daily_requests_limit)),
+  )
   const isPlanQuotaBlocked = Boolean(
     quotaStatus?.quota_enabled &&
     (quotaStatus.global_kill_switch_active ||
+      isGlobalRequestLimitHit ||
       quotaStatus.plans_remaining_today <= 0),
   )
 
@@ -438,7 +447,11 @@ export default function Home({
                 <button
                   type="button"
                   onClick={demos.length > 0 ? focusDemos : undefined}
-                  title={`Chat remaining this hour: ${quotaStatus.chat_remaining_this_hour}/${quotaStatus.hourly_chat_limit}`}
+                  title={
+                    quotaStatus.global_daily_requests_limit != null
+                      ? `Total daily usage: ${quotaStatus.global_daily_requests_used ?? 0}/${quotaStatus.global_daily_requests_limit} · Chat left this hour: ${quotaStatus.chat_remaining_this_hour}/${quotaStatus.hourly_chat_limit}`
+                      : `Chat remaining this hour: ${quotaStatus.chat_remaining_this_hour}/${quotaStatus.hourly_chat_limit}`
+                  }
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold transition ${
                     isPlanQuotaBlocked
                       ? 'bg-[var(--miro-coral-light)] text-[var(--miro-coral-dark)] cursor-pointer'
@@ -450,9 +463,11 @@ export default function Home({
                   ) : (
                     <Sparkles className="h-3.5 w-3.5" />
                   )}
-                  {quotaStatus.global_kill_switch_active
-                    ? 'Daily global budget reached · Demos free'
-                    : `${quotaStatus.plans_remaining_today}/${quotaStatus.daily_free_plans_limit} free plans left today`}
+                  {isGlobalRequestLimitHit
+                    ? 'Hit total daily limit for today · Demos free'
+                    : quotaStatus.global_kill_switch_active
+                      ? 'Daily global budget reached · Demos free'
+                      : `${quotaStatus.plans_remaining_today}/${quotaStatus.daily_free_plans_limit} free plans left today`}
                 </button>
               )}
               <span
@@ -477,9 +492,11 @@ export default function Home({
                 <div className="flex items-center gap-2 font-medium">
                   <ShieldAlert className="h-4 w-4 shrink-0" />
                   <span>
-                    {quotaStatus?.global_kill_switch_active
-                      ? "Today's global AI token budget has been reached. You can still browse our 3 Instant Demo boards at zero cost until midnight UTC."
-                      : `You've used all ${quotaStatus?.daily_free_plans_limit} free AI itinerary generations for today. Chat Q&A and our 3 Instant Demo boards remain available!`}
+                    {isGlobalRequestLimitHit
+                      ? `Hit total daily limit for today (${quotaStatus?.global_daily_requests_limit ?? 100} uses). You can still browse our 3 Instant Demo boards at zero cost until midnight UTC.`
+                      : quotaStatus?.global_kill_switch_active
+                        ? "Today's global AI token budget has been reached. You can still browse our 3 Instant Demo boards at zero cost until midnight UTC."
+                        : `You've used all ${quotaStatus?.daily_free_plans_limit} free AI itinerary generations for today. Chat Q&A and our 3 Instant Demo boards remain available!`}
                   </span>
                 </div>
                 {demos.length > 0 && (

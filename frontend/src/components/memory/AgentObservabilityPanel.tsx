@@ -148,13 +148,15 @@ export default function AgentObservabilityPanel({ active }: Props) {
               >
                 {!quota.quota_enabled
                   ? 'Enforcement Disabled'
-                  : quota.global_kill_switch_active
-                    ? 'Kill Switch Active'
-                    : 'Guardrails Active'}
+                  : quota.global_daily_limit_reason === 'daily_usage_limit'
+                    ? 'Hit Total Daily Limit'
+                    : quota.global_kill_switch_active
+                      ? 'Kill Switch Active'
+                      : 'Guardrails Active'}
               </span>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
                   IP Free Plans Left
@@ -169,6 +171,15 @@ export default function AgentObservabilityPanel({ active }: Props) {
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   {quota.chat_remaining_this_hour} / {quota.hourly_chat_limit}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
+                <div className="text-[var(--miro-slate)]">
+                  Total Daily Usage
+                </div>
+                <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
+                  {(quota.global_daily_requests_used ?? 0).toLocaleString()} /{' '}
+                  {(quota.global_daily_requests_limit ?? 100).toLocaleString()}
                 </div>
               </div>
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">

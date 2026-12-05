@@ -494,7 +494,7 @@ def handle_agent_chat(
         )
 
     if client_ip:
-        enforce_and_consume_plan_quota(client_ip)
+        enforce_and_consume_plan_quota(client_ip, consume_global=False)
         
     itinerary = generate_agent_trip_itinerary(
         trip_request,

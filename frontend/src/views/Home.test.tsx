@@ -154,4 +154,48 @@ describe('Home Instant Demos & Quota Status', () => {
       ).toBeTruthy()
     })
   })
+
+  it('displays total daily usage limit message when 100-request cap is hit', async () => {
+    vi.spyOn(api, 'listDemoTrips').mockResolvedValue({ total: 0, items: [] })
+    vi.spyOn(api, 'getQuotaStatus').mockResolvedValue({
+      quota_enabled: true,
+      daily_free_plans_limit: 3,
+      plans_used_today: 1,
+      plans_remaining_today: 2,
+      hourly_chat_limit: 15,
+      chat_used_this_hour: 1,
+      chat_remaining_this_hour: 14,
+      global_kill_switch_active: true,
+      global_daily_limit_reason: 'daily_usage_limit',
+      global_daily_requests_used: 100,
+      global_daily_requests_limit: 100,
+      global_daily_requests_remaining: 0,
+      global_daily_tokens_used: 50000,
+      global_daily_tokens_limit: 200000,
+      global_daily_cost_usd: 0.05,
+      global_daily_cost_limit_usd: 0.5,
+      reset_at_utc: '2026-12-06T00:00:00+00:00',
+    })
+
+    render(
+      <Home
+        activeUserId={null}
+        guestMemories={[]}
+        chatSessionId={null}
+        latestItinerary={null}
+        onChatSessionChange={vi.fn()}
+        onGenerated={vi.fn()}
+        onOpenResult={vi.fn()}
+      />,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Hit total daily limit for today · Demos free/i),
+      ).toBeTruthy()
+      expect(
+        screen.getByText(/Hit total daily limit for today \(100 uses\)/i),
+      ).toBeTruthy()
+    })
+  })
 })

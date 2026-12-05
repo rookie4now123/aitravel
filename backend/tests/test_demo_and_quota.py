@@ -189,3 +189,70 @@ def test_global_daily_kill_switch_triggers_from_observability_record_run(
     demo_resp = client.get("/trip/demos/demo_krakow_winter")
     assert demo_resp.status_code == 200
     assert demo_resp.json()["trip_id"] == "demo_krakow_winter"
+
+
+def test_global_daily_total_usage_limit_across_ips(
+    client: TestClient, monkeypatch
+) -> None:
+    assert quota_service.MAX_DAILY_GLOBAL_REQUESTS == 100
+    monkeypatch.setattr(quota_service, "MAX_DAILY_GLOBAL_REQUESTS", 3)
+    monkeypatch.setattr(quota_service, "TRUST_PROXY_HEADERS", True)
+
+    payload = {
+        "destination": "Krakow",
+        "start_date": "2026-12-10",
+        "end_date": "2026-12-11",
+        "travelers": 2,
+        "budget": 800,
+    }
+
+    # 1. Plan generation from IP 1 consumes 1 global use
+    r1 = client.post(
+        "/trip/generate", json=payload, headers={"cf-connecting-ip": "203.0.113.1"}
+    )
+    assert r1.status_code == 200
+
+    # 2. Chat-to-plan from IP 2 consumes 1 global use (not double-counted)
+    r2 = client.post(
+        "/trip/agent/chat",
+        json={"message": "Visit Krakow from 2026-12-10 to 2026-12-11, no preferences"},
+        headers={"cf-connecting-ip": "203.0.113.2"},
+    )
+    assert r2.status_code == 200
+
+    # 3. Chat from IP 3 consumes the 3rd global use
+    r3 = client.post(
+        "/trip/agent/chat",
+        json={"message": "Hello"},
+        headers={"cf-connecting-ip": "203.0.113.3"},
+    )
+    assert r3.status_code == 200
+
+    quota = client.get("/trip/quota", headers={"cf-connecting-ip": "203.0.113.4"}).json()
+    assert quota["global_kill_switch_active"] is True
+    assert quota["global_daily_limit_reason"] == "daily_usage_limit"
+    assert quota["global_daily_requests_used"] == 3
+    assert quota["global_daily_requests_limit"] == 3
+    assert quota["global_daily_requests_remaining"] == 0
+
+    # 4. Brand-new IP 4 is blocked with "Hit total daily limit for today"
+    blocked_plan = client.post(
+        "/trip/generate", json=payload, headers={"cf-connecting-ip": "203.0.113.4"}
+    )
+    assert blocked_plan.status_code == 429
+    detail = blocked_plan.json()["detail"]
+    assert detail["code"] == "global_daily_quota_exceeded"
+    assert detail["reason"] == "daily_usage_limit"
+    assert "Hit total daily limit for today" in detail["message"]
+
+    blocked_chat = client.post(
+        "/trip/agent/chat",
+        json={"message": "Hi"},
+        headers={"cf-connecting-ip": "203.0.113.4"},
+    )
+    assert blocked_chat.status_code == 429
+    assert "Hit total daily limit for today" in blocked_chat.json()["detail"]["message"]
+
+    # Instant demos still work at zero quota
+    demo_resp = client.get("/trip/demos/demo_krakow_winter")
+    assert demo_resp.status_code == 200

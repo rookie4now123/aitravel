@@ -330,6 +330,10 @@ export interface QuotaStatus {
   chat_used_this_hour: number
   chat_remaining_this_hour: number
   global_kill_switch_active: boolean
+  global_daily_limit_reason?: 'daily_usage_limit' | 'token_budget' | null
+  global_daily_requests_used?: number
+  global_daily_requests_limit?: number
+  global_daily_requests_remaining?: number
   global_daily_tokens_used: number
   global_daily_tokens_limit: number
   global_daily_cost_usd: number
