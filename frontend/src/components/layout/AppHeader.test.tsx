@@ -198,4 +198,23 @@ describe('AppHeader mobile drawer corner unfold', () => {
       Element.prototype.animate = originalAnimate
     }
   })
+
+  it('omits the top promo strip and renders the mobile menu as an overlay that closes on outside pointerdown', () => {
+    stubMatchMedia(true)
+    renderHeader()
+
+    expect(
+      screen.queryByText(/Plan multi-city trips visually with 5 live tools/i),
+    ).toBeNull()
+    expect(screen.queryByText('AI WORKSPACE')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    const drawer = document.getElementById('mobile-nav-drawer')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.className).toContain('absolute')
+    expect(drawer?.getAttribute('data-drawer-state')).toBe('open')
+
+    fireEvent.pointerDown(document.body)
+    expect(drawer?.getAttribute('data-drawer-state')).toBe('closed')
+  })
 })

@@ -295,7 +295,7 @@ export default function Home({
 
       {/* Zero-Token Instant Demo Showcase */}
       {demos.length > 0 && (
-        <section ref={demosRef} className="scroll-mt-28 space-y-4">
+        <section ref={demosRef} className="scroll-mt-20 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="space-y-1">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
@@ -396,7 +396,7 @@ export default function Home({
       )}
 
       {/* Interactive Whiteboard Mockup Container */}
-      <section ref={boardRef} className="scroll-mt-28">
+      <section ref={boardRef} className="scroll-mt-20">
         <div className="miro-whiteboard-mockup overflow-hidden">
           {/* Whiteboard Chrome Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)]">

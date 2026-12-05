@@ -381,7 +381,7 @@ export default function Result({
 
           <div
             id="sec-map"
-            className="order-1 xl:order-2 xl:sticky xl:top-28 min-w-0"
+            className="order-1 xl:order-2 xl:sticky xl:top-20 min-w-0"
           >
             <div className="miro-whiteboard-mockup overflow-hidden">
               <div className="px-6 py-4 border-b border-[var(--miro-hairline-soft)] flex items-center justify-between gap-2">

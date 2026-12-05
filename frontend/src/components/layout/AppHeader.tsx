@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Menu, Monitor, Moon, Sparkles, Sun, X } from 'lucide-react'
+import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   SegmentedPillGroup,
@@ -125,6 +125,7 @@ export default function AppHeader({
 }: Props) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [drawerMounted, setDrawerMounted] = useState(false)
+  const headerRef = useRef<HTMLElement | null>(null)
   const hamburgerRef = useRef<HTMLButtonElement | null>(null)
   const drawerRef = useRef<HTMLDivElement | null>(null)
   const drawerAnimationsRef = useRef<Set<Animation>>(new Set())
@@ -170,8 +171,18 @@ export default function AppHeader({
         hamburgerRef.current?.focus()
       }
     }
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (target && headerRef.current && !headerRef.current.contains(target)) {
+        setMobileMenuOpen(false)
+      }
+    }
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    document.addEventListener('pointerdown', handlePointerDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('pointerdown', handlePointerDown)
+    }
   }, [mobileMenuOpen])
 
   useLayoutEffect(() => {
@@ -371,29 +382,11 @@ export default function AppHeader({
 
   return (
     <div className="miro-site-header sticky top-0 z-40">
-      {/* Top Promo Strip (Miro signature: #1c1c1e bar + canary-yellow pill badge) */}
-      <div className="bg-[#1c1c1e] text-white px-4 sm:px-8 py-2 text-xs sm:text-sm font-medium border-b border-white/10">
-        <div className="max-w-[1280px] mx-auto flex flex-wrap items-center justify-center gap-2.5 text-center">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#ffd02f] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e]">
-            <Sparkles className="h-3 w-3" />
-            AI WORKSPACE
-          </span>
-          <span className="text-white/90 truncate max-w-[640px]">
-            Plan multi-city trips visually with 5 live tools, Critic checks, and
-            interactive route boards.
-          </span>
-          <button
-            type="button"
-            onClick={onShowHome}
-            className="hidden sm:inline-flex items-center text-xs font-semibold text-[#ffd02f] hover:underline cursor-pointer"
-          >
-            Open board →
-          </button>
-        </div>
-      </div>
-
       {/* Main Sticky Navigation */}
-      <header className="border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)]/95 backdrop-blur-md">
+      <header
+        ref={headerRef}
+        className="relative border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)]/95 backdrop-blur-md"
+      >
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           {/* Left: Canary-Yellow Wordmark + Desktop Nav */}
           <div className="flex items-center gap-3 xl:gap-6 min-w-0">
@@ -542,13 +535,13 @@ export default function AppHeader({
           </div>
         </div>
 
-        {/* Mobile Drawer Menu */}
+        {/* Mobile Drawer Menu (floating overlay so opening does not push page content down) */}
         {drawerMounted && (
           <div
             ref={drawerRef}
             id="mobile-nav-drawer"
             data-drawer-state={mobileMenuOpen ? 'open' : 'closed'}
-            className={`lg:hidden border-t border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] px-4 py-4 space-y-3 ${
+            className={`lg:hidden absolute right-4 sm:right-8 top-[calc(100%+0.5rem)] z-50 w-[min(calc(100vw-2rem),20rem)] rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-4 shadow-xl space-y-3 ${
               mobileMenuOpen ? '' : 'pointer-events-none'
             }`}
           >

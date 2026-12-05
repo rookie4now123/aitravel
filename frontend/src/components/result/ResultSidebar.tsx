@@ -29,7 +29,7 @@ export default function ResultSidebar({
   return (
     <>
       {/* Mobile / Tablet Compact Sticky Action Bar */}
-      <div className="lg:hidden sticky top-[104px] z-20 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)]/95 backdrop-blur p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+      <div className="lg:hidden sticky top-[72px] z-20 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)]/95 backdrop-blur p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant="outline" onClick={onBackHome}>
             ← Plan
@@ -62,7 +62,7 @@ export default function ResultSidebar({
       </div>
 
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden lg:block lg:sticky lg:top-28">
+      <aside className="hidden lg:block lg:sticky lg:top-20">
         <Card className="border-[var(--miro-hairline)]">
           <CardHeader className="pb-3 border-b border-[var(--miro-hairline-soft)]">
             <CardTitle className="flex items-center justify-between text-base font-medium">
