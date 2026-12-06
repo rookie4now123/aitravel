@@ -16,6 +16,7 @@ from app.core.config import (
     LLM_MODEL,
     LLM_TIMEOUT_SECONDS,
     LLM_USE_VERTEXAI,
+    resolve_vertex_credentials,
 )
 from app.schemas.trip import DayPlan, TripEditRequest, TripRequest
 
@@ -197,16 +198,18 @@ def _build_genai_client():
     # HttpOptions.timeout is specified in milliseconds.
     http_options = types.HttpOptions(timeout=LLM_TIMEOUT_SECONDS * 1000)
 
-    if LLM_USE_VERTEXAI:
+    if LLM_USE_VERTEXAI and resolve_vertex_credentials():
         if not GOOGLE_CLOUD_PROJECT:
             logger.warning("GOOGLE_CLOUD_PROJECT is not set for Vertex AI.")
-            return None
-        return genai.Client(
-            vertexai=True,
-            project=GOOGLE_CLOUD_PROJECT,
-            location=GOOGLE_CLOUD_LOCATION or "global",
-            http_options=http_options,
-        )
+            if not LLM_API_KEY:
+                return None
+        else:
+            return genai.Client(
+                vertexai=True,
+                project=GOOGLE_CLOUD_PROJECT,
+                location=GOOGLE_CLOUD_LOCATION or "global",
+                http_options=http_options,
+            )
 
     if not LLM_API_KEY:
         return None

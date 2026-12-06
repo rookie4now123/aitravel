@@ -111,6 +111,189 @@ class ChatTurnAnalysis(BaseModel):
     )
 
 
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+
+_MONTH_PATTERN = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+
+_NON_CITY_WORDS = set(_MONTH_MAP) | {
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+    "today", "tomorrow", "yesterday", "tonight", "now", "here", "home",
+    "next", "this", "upcoming", "weekend", "week", "month", "year", "day", "days",
+    "usd", "eur", "gbp", "pln", "total", "advance", "general", "budget",
+    "people", "person", "travelers", "adults", "guests",
+}
+
+
+def _resolve_calendar_date(
+    month: int,
+    day: int,
+    year: int | None,
+    ref_today: date,
+) -> date | None:
+    if year is not None:
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return None
+
+    for offset in (0, 1, 2, 3, 4):
+        try:
+            candidate = date(ref_today.year + offset, month, day)
+        except ValueError:
+            continue
+        if candidate >= ref_today:
+            return candidate
+    return None
+
+
+def _resolve_date_range(
+    m1: int,
+    d1: int,
+    y1: int | None,
+    m2: int,
+    d2: int,
+    y2: int | None,
+    ref_today: date,
+) -> tuple[str, str] | None:
+    start_dt = _resolve_calendar_date(m1, d1, y1, ref_today)
+    if start_dt is None:
+        return None
+
+    if y2 is not None:
+        end_dt = _resolve_calendar_date(m2, d2, y2, ref_today)
+    else:
+        try:
+            end_dt = date(start_dt.year, m2, d2)
+        except ValueError:
+            end_dt = None
+        if end_dt is not None and end_dt < start_dt:
+            try:
+                end_dt = date(start_dt.year + 1, m2, d2)
+            except ValueError:
+                end_dt = None
+
+    if end_dt is None or end_dt < start_dt:
+        return None
+    return start_dt.isoformat(), end_dt.isoformat()
+
+
+def _extract_fallback_dates(msg: str, today: date | None = None) -> tuple[str | None, str | None]:
+    """Extract ISO or natural month-name travel dates from a message for deterministic fallback."""
+    iso_dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", msg)
+    if len(iso_dates) >= 2:
+        return iso_dates[0], iso_dates[1]
+    if len(iso_dates) == 1:
+        return iso_dates[0], None
+
+    ref_today = today or date.today()
+
+    # Pattern 1: "Dec 20 to Dec 29", "December 20 - 29, 2026", "Dec 20 – Dec 29"
+    md_range = re.search(
+        rf"\b({_MONTH_PATTERN})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?"
+        rf"\s*(?:to|[-–—]|until|through|thru)\s*"
+        rf"(?:({_MONTH_PATTERN})\.?\s+)?(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?\b",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    if md_range:
+        m1 = _MONTH_MAP[md_range.group(1).lower()]
+        resolved = _resolve_date_range(
+            m1=m1,
+            d1=int(md_range.group(2)),
+            y1=int(md_range.group(3)) if md_range.group(3) else None,
+            m2=_MONTH_MAP[md_range.group(4).lower()] if md_range.group(4) else m1,
+            d2=int(md_range.group(5)),
+            y2=int(md_range.group(6)) if md_range.group(6) else None,
+            ref_today=ref_today,
+        )
+        if resolved is not None:
+            return resolved
+
+    # Pattern 2: "20 Dec to 29 Dec" or "20 - 29 Dec 2026"
+    dm_range = re.search(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?(?:\s+({_MONTH_PATTERN})\.?(?:\s*,?\s*(\d{{4}}))?)?"
+        rf"\s*(?:to|[-–—]|until|through|thru)\s*"
+        rf"(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_PATTERN})\.?(?:\s*,?\s*(\d{{4}}))?\b",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    if dm_range:
+        m2 = _MONTH_MAP[dm_range.group(5).lower()]
+        resolved = _resolve_date_range(
+            m1=_MONTH_MAP[dm_range.group(2).lower()] if dm_range.group(2) else m2,
+            d1=int(dm_range.group(1)),
+            y1=int(dm_range.group(3)) if dm_range.group(3) else None,
+            m2=m2,
+            d2=int(dm_range.group(4)),
+            y2=int(dm_range.group(6)) if dm_range.group(6) else None,
+            ref_today=ref_today,
+        )
+        if resolved is not None:
+            return resolved
+
+    # Pattern 3: single date "Dec 5" or "5 Dec" (e.g. "3 days starting Dec 5")
+    single_md = re.search(
+        rf"\b({_MONTH_PATTERN})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(\d{{4}}))?\b",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    if single_md:
+        dt = _resolve_calendar_date(
+            _MONTH_MAP[single_md.group(1).lower()],
+            int(single_md.group(2)),
+            int(single_md.group(3)) if single_md.group(3) else None,
+            ref_today,
+        )
+        if dt is not None:
+            return dt.isoformat(), None
+
+    single_dm = re.search(
+        rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_PATTERN})\.?(?:\s*,?\s*(\d{{4}}))?\b",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    if single_dm:
+        dt = _resolve_calendar_date(
+            _MONTH_MAP[single_dm.group(2).lower()],
+            int(single_dm.group(1)),
+            int(single_dm.group(3)) if single_dm.group(3) else None,
+            ref_today,
+        )
+        if dt is not None:
+            return dt.isoformat(), None
+
+    return None, None
+
+
 def _fallback_parse_chat_turn(
     user_message: str,
     has_itinerary: bool,
@@ -119,9 +302,7 @@ def _fallback_parse_chat_turn(
     msg = user_message.strip()
     msg_l = msg.lower()
 
-    iso_dates = re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", msg)
-    start_date = iso_dates[0] if len(iso_dates) >= 1 else None
-    end_date = iso_dates[1] if len(iso_dates) >= 2 else None
+    start_date, end_date = _extract_fallback_dates(msg)
 
     duration_match = re.search(r"\b(\d{1,2})\s*days?\b", msg_l)
     duration_days = int(duration_match.group(1)) if duration_match else None
@@ -146,24 +327,24 @@ def _fallback_parse_chat_turn(
         )
 
     destination = None
-    dest_match = re.search(
+    stop_words = {
+        "from", "starting", "start", "on", "for", "with", "budget",
+        "by", "at", "this", "next", "tomorrow", "today", "between",
+    } | _NON_CITY_WORDS
+    for dest_match in re.finditer(
         r"\b(?:visit(?:ing)?|travel\s+to|go(?:ing)?\s+to|trip\s+to|in|to(?!\s+(?:visit|go|travel|see|explore|book|plan)\b))\s+([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*(?:\s+[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*){0,2})",
         msg,
         flags=re.IGNORECASE,
-    )
-    if dest_match:
-        stop_words = {
-            "from", "starting", "start", "on", "for", "with", "budget",
-            "by", "at", "this", "next", "tomorrow", "today", "between",
-        }
+    ):
         candidate_words: list[str] = []
         for word in dest_match.group(1).split():
-            if word.lower() in stop_words:
+            if word.lower() in stop_words or any(ch.isdigit() for ch in word):
                 break
             candidate_words.append(word)
         if candidate_words:
             raw_dest = " ".join(candidate_words)
             destination = raw_dest.title() if raw_dest.islower() else raw_dest
+            break
 
     pace = None
     for candidate_pace in ("relaxed", "moderate", "compact"):
@@ -184,15 +365,8 @@ def _fallback_parse_chat_turn(
         flags=re.IGNORECASE,
     )
     if origin_match:
-        non_city_words = {
-            "january", "february", "march", "april", "may", "june",
-            "july", "august", "september", "october", "november", "december",
-            "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
-            "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
-            "today", "tomorrow", "yesterday", "now", "here", "home",
-        }
         raw_origin = origin_match.group(1).strip()
-        if raw_origin and raw_origin.lower() not in non_city_words and not any(ch.isdigit() for ch in raw_origin):
+        if raw_origin and raw_origin.lower() not in _NON_CITY_WORDS and not any(ch.isdigit() for ch in raw_origin):
             origin = raw_origin.title() if raw_origin.islower() else raw_origin
 
     intercity_transport: IntercityTransportMode | None = None

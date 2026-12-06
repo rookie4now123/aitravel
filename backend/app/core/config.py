@@ -1,7 +1,11 @@
+import json
+import logging
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 try:
     from sqlalchemy import create_engine, event
@@ -61,6 +65,48 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemini-3.5-flash-lite")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "1"))
+
+
+def resolve_vertex_credentials() -> bool:
+    """
+    Validate GOOGLE_APPLICATION_CREDENTIALS if set, resolving paths relative to BACKEND_DIR.
+    If unset, auto-discover a GCP credentials JSON inside BACKEND_DIR / "secrets" (Docker mount).
+    Returns False only when GOOGLE_APPLICATION_CREDENTIALS is explicitly set to a missing file.
+    """
+    raw_path = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
+    if not raw_path:
+        secrets_dir = BACKEND_DIR / "secrets"
+        if secrets_dir.is_dir():
+            for json_file in sorted(secrets_dir.glob("*.json")):
+                try:
+                    data = json.loads(json_file.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if isinstance(data, dict) and data.get("type") in {
+                    "service_account",
+                    "authorized_user",
+                    "external_account",
+                }:
+                    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(json_file)
+                    logger.info("Auto-detected GCP credentials file at %s", json_file)
+                    return True
+        return True
+
+    candidate = Path(raw_path)
+    if candidate.is_file():
+        return True
+
+    backend_relative = BACKEND_DIR / raw_path
+    if backend_relative.is_file():
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(backend_relative)
+        return True
+
+    logger.error(
+        "GOOGLE_APPLICATION_CREDENTIALS points to a missing file: %s (checked %s)",
+        raw_path,
+        backend_relative,
+    )
+    return False
 
 
 # RAG / local guide search configuration

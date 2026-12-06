@@ -18,7 +18,11 @@ import app.services.intercity_service as intercity_service
 import app.services.map_service as map_service
 import app.services.memory_service as memory_service
 import app.services.trip_service as trip_service
-from app.agents.chat_intake_agent import ChatTurnAnalysis, _fallback_parse_chat_turn
+from app.agents.chat_intake_agent import (
+    ChatTurnAnalysis,
+    _extract_fallback_dates,
+    _fallback_parse_chat_turn,
+)
 from app.agents.travel_agent import AgentDayDraft, AgentPlannerDraft
 from app.schemas.chat import AgentChatRequest, TripSlots
 from app.schemas.trip import DestinationStop, TripDetailResponse, TripRequest
@@ -746,4 +750,92 @@ def test_chat_with_current_itinerary_hydrates_destination_stops_and_caps_guest_m
         "Miami",
         "Los Angeles",
     ]
+
+
+def test_fallback_chat_parser_extracts_natural_dates_and_ignores_month_destinations() -> None:
+    parsed = _fallback_parse_chat_turn(
+        "from Warsaw to Lisbon, Dec 20 to Dec 29",
+        has_itinerary=False,
+    )
+    assert parsed.origin == "Warsaw"
+    assert parsed.destination == "Lisbon"
+    assert parsed.start_date is not None and parsed.start_date.endswith("-12-20")
+    assert parsed.end_date is not None and parsed.end_date.endswith("-12-29")
+
+    parsed_no_comma = _fallback_parse_chat_turn(
+        "from Warsaw to Lisbon Dec 20 to Dec 29",
+        has_itinerary=False,
+    )
+    assert parsed_no_comma.origin == "Warsaw"
+    assert parsed_no_comma.destination == "Lisbon"
+    assert parsed_no_comma.start_date == parsed.start_date
+    assert parsed_no_comma.end_date == parsed.end_date
+
+    dates_only = _fallback_parse_chat_turn("Nov 26 to Nov 29", has_itinerary=False)
+    assert dates_only.destination is None
+    assert dates_only.start_date is not None and dates_only.start_date.endswith("-11-26")
+    assert dates_only.end_date is not None and dates_only.end_date.endswith("-11-29")
+
+    may_to_june = _fallback_parse_chat_turn("Travel from May to June budget $800", has_itinerary=False)
+    assert may_to_june.origin is None
+    assert may_to_june.destination is None
+
+    assert _extract_fallback_dates("Dec 20-29", today=date(2026, 12, 6)) == (
+        "2026-12-20",
+        "2026-12-29",
+    )
+    assert _extract_fallback_dates("20 Dec to 29 Dec", today=date(2026, 12, 6)) == (
+        "2026-12-20",
+        "2026-12-29",
+    )
+    assert _extract_fallback_dates("Dec 28 to Jan 3", today=date(2026, 12, 6)) == (
+        "2026-12-28",
+        "2027-01-03",
+    )
+    assert _extract_fallback_dates("3 days starting Dec 5", today=date(2026, 12, 6)) == (
+        "2027-12-05",
+        None,
+    )
+
+
+def test_invoke_structured_skips_json_fallback_on_credentials_error() -> None:
+    class DefaultCredentialsError(Exception):
+        pass
+
+    class DummyStructured:
+        def invoke(self, _messages):
+            raise DefaultCredentialsError("Your default credentials were not found.")
+
+    class DummyLLM:
+        def __init__(self) -> None:
+            self.fallback_called = False
+
+        def with_structured_output(self, *_args, **_kwargs):
+            return DummyStructured()
+
+        def invoke(self, _messages):
+            self.fallback_called = True
+            raise AssertionError("Fallback llm.invoke should not be called on auth errors")
+
+    dummy = DummyLLM()
+    res = travel_agent._invoke_structured(dummy, ChatTurnAnalysis, [])
+    assert res is None
+    assert dummy.fallback_called is False
+
+
+def test_resolve_vertex_credentials_rejects_missing_file(monkeypatch, tmp_path) -> None:
+    import app.core.config as config
+
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", "/nonexistent/path/gcp-key.json")
+    assert config.resolve_vertex_credentials() is False
+
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    key_file = secrets_dir / "gcp.json"
+    key_file.write_text('{"type": "service_account", "project_id": "demo"}', encoding="utf-8")
+
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    monkeypatch.setattr(config, "BACKEND_DIR", tmp_path)
+    assert config.resolve_vertex_credentials() is True
+    assert config.os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") == str(key_file)
 

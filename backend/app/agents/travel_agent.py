@@ -24,6 +24,7 @@ from app.core.config import (
     LLM_MODEL,
     LLM_TIMEOUT_SECONDS,
     LLM_USE_VERTEXAI,
+    resolve_vertex_credentials,
 )
 from app.schemas.trip import TripRequest
 from app.services.observability_service import AgentRunTracker
@@ -187,6 +188,22 @@ def _extract_json_object(raw_text: str) -> str | None:
     return text[start_index : end_index + 1]
 
 
+def _is_non_retryable_llm_error(exc: Exception) -> bool:
+    """Return True when retrying the same LLM client (e.g., auth/credentials failure) cannot succeed."""
+    exc_name = type(exc).__name__.lower()
+    exc_msg = str(exc).lower()
+    return (
+        "credential" in exc_name
+        or "googleauth" in exc_name
+        or "unauthenticated" in exc_name
+        or "permissiondenied" in exc_name
+        or "default credentials were not found" in exc_msg
+        or "could not automatically determine credentials" in exc_msg
+        or "unauthenticated" in exc_msg
+        or "api key not valid" in exc_msg
+    )
+
+
 def _build_chat_llm():
     """Create ChatGoogleGenerativeAI instance using Vertex AI or API key."""
     try:
@@ -195,7 +212,7 @@ def _build_chat_llm():
         logger.warning("langchain-google-genai is not installed.")
         return None
 
-    if LLM_USE_VERTEXAI and GOOGLE_CLOUD_PROJECT:
+    if LLM_USE_VERTEXAI and GOOGLE_CLOUD_PROJECT and resolve_vertex_credentials():
         try:
             return ChatGoogleGenerativeAI(
                 model=LLM_MODEL,
@@ -263,9 +280,19 @@ def _invoke_structured(
                 else schema_cls.model_validate(bundle)
             )
     except Exception as exc:
-        print(
-            f"[travel_agent] Structured {schema_cls.__name__} failed, trying JSON fallback: "
-            f"{type(exc).__name__}: {exc}"
+        if _is_non_retryable_llm_error(exc):
+            logger.error(
+                "Structured %s aborted due to non-retryable LLM/auth error: %s: %s",
+                schema_cls.__name__,
+                type(exc).__name__,
+                exc,
+            )
+            return None
+        logger.warning(
+            "Structured %s failed, trying JSON fallback: %s: %s",
+            schema_cls.__name__,
+            type(exc).__name__,
+            exc,
         )
 
     t1 = time.monotonic()
@@ -278,9 +305,11 @@ def _invoke_structured(
         if json_text is not None:
             return schema_cls.model_validate(json.loads(json_text))
     except Exception as fallback_exc:
-        print(
-            f"[travel_agent] {schema_cls.__name__} JSON fallback failed: "
-            f"{type(fallback_exc).__name__}: {fallback_exc}"
+        logger.warning(
+            "%s JSON fallback failed: %s: %s",
+            schema_cls.__name__,
+            type(fallback_exc).__name__,
+            fallback_exc,
         )
     return None
 

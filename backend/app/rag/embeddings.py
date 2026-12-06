@@ -14,6 +14,7 @@ from app.core.config import (
     LLM_API_KEY,
     LLM_USE_VERTEXAI,
     REDIS_RAG_TTL_SECONDS,
+    resolve_vertex_credentials,
 )
 from app.services.cache_service import get_cached_json, set_cached_json
 
@@ -53,7 +54,7 @@ def _get_embeddings_client():
             _emb_init_failed = True
             return None
 
-        if LLM_USE_VERTEXAI and GOOGLE_CLOUD_PROJECT:
+        if LLM_USE_VERTEXAI and GOOGLE_CLOUD_PROJECT and resolve_vertex_credentials():
             try:
                 _emb_client = GoogleGenerativeAIEmbeddings(
                     model=EMBEDDING_MODEL,
