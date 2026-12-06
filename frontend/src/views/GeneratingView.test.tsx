@@ -72,14 +72,36 @@ describe('GeneratingView progress bar & single-line step-by-step replacement', (
     expect(isGenerationProgressStage('editing')).toBe(true)
 
     const p1 = computeGenerationProgress(
-      [{ id: '1', stage: 'intake', message: 'Understanding...', status: 'done' }],
+      [
+        {
+          id: '1',
+          stage: 'intake',
+          message: 'Understanding...',
+          status: 'done',
+        },
+      ],
       false,
     )
     const p2 = computeGenerationProgress(
       [
-        { id: '1', stage: 'intake', message: 'Understanding...', status: 'done' },
-        { id: '2', stage: 'agent_start', message: 'Starting...', status: 'done' },
-        { id: '3', stage: 'drafting', message: 'Drafting...', status: 'running' },
+        {
+          id: '1',
+          stage: 'intake',
+          message: 'Understanding...',
+          status: 'done',
+        },
+        {
+          id: '2',
+          stage: 'agent_start',
+          message: 'Starting...',
+          status: 'done',
+        },
+        {
+          id: '3',
+          stage: 'drafting',
+          message: 'Drafting...',
+          status: 'running',
+        },
       ],
       false,
     )
@@ -110,7 +132,8 @@ describe('GeneratingView progress bar & single-line step-by-step replacement', (
         id: 's3',
         stage: 'tool_start',
         tool: 'plan_intercity_route',
-        message: 'Planning inter-city transport (Warsaw → Miami) completed (1156 ms).',
+        message:
+          'Planning inter-city transport (Warsaw → Miami) completed (1156 ms).',
         status: 'done',
         durationMs: 1156,
       },
@@ -143,9 +166,9 @@ describe('GeneratingView progress bar & single-line step-by-step replacement', (
 
     // Initially ONLY step 1 is shown (single-line slot)
     expect(getVisibleStepIds()).toEqual(['s1'])
-    expect(
-      screen.getByRole('progressbar').getAttribute('aria-valuenow'),
-    ).toBe('14')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(
+      '14',
+    )
 
     // Advance one tick -> s1 disappears and ONLY s2 is shown
     act(() => {
@@ -179,9 +202,9 @@ describe('GeneratingView progress bar & single-line step-by-step replacement', (
       vi.advanceTimersByTime(240)
     })
     expect(getVisibleStepIds()).toEqual(['s4'])
-    expect(
-      screen.getByRole('progressbar').getAttribute('aria-valuenow'),
-    ).toBe('100')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(
+      '100',
+    )
     expect(onCompleteJump).not.toHaveBeenCalled()
 
     // After completion pause -> automatically jumps to Trip Board

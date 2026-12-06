@@ -66,9 +66,9 @@ export default function Result({
   const [weatherError, setWeatherError] = useState('')
 
   const [highlightedDay, setHighlightedDay] = useState<{
-  dayIndex: number
-  tick: number
-} | null>(null)
+    dayIndex: number
+    tick: number
+  } | null>(null)
 
   useEffect(() => {
     if (itinerary?.trip_id) {
@@ -418,11 +418,11 @@ export default function Result({
           activeUserId={activeUserId}
           guestMemories={guestMemories}
           onUpdated={(updated, editedDayIndex) => {
-          onUpdated(updated)
-          if (editedDayIndex != null) {
-            setHighlightedDay({ dayIndex: editedDayIndex, tick: Date.now() })
-          }
-        }}
+            onUpdated(updated)
+            if (editedDayIndex != null) {
+              setHighlightedDay({ dayIndex: editedDayIndex, tick: Date.now() })
+            }
+          }}
         />
 
         <DayExpensesCard itinerary={itinerary} />

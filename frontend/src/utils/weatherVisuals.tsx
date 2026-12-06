@@ -68,8 +68,7 @@ export function getWeatherVisual(condition?: string | null): WeatherVisual {
         <CloudDrizzle className="h-6 w-6 text-[var(--miro-teal)] miro-weather-icon" />
       ),
       miniIcon: <CloudDrizzle className="h-3.5 w-3.5 shrink-0" />,
-      cardClass:
-        'border-[var(--miro-teal)]/35 bg-[var(--miro-teal-light)]/55',
+      cardClass: 'border-[var(--miro-teal)]/35 bg-[var(--miro-teal-light)]/55',
       badgeClass: 'bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]',
       tempClass: 'text-[var(--miro-moss-dark)]',
     }
@@ -81,8 +80,7 @@ export function getWeatherVisual(condition?: string | null): WeatherVisual {
         <CloudFog className="h-6 w-6 text-[var(--miro-slate)] miro-weather-icon" />
       ),
       miniIcon: <CloudFog className="h-3.5 w-3.5 shrink-0" />,
-      cardClass:
-        'border-[var(--miro-hairline)] bg-[var(--miro-surface)]',
+      cardClass: 'border-[var(--miro-hairline)] bg-[var(--miro-surface)]',
       badgeClass:
         'bg-[var(--miro-surface)] text-[var(--miro-slate)] border border-[var(--miro-hairline)]',
       tempClass: 'text-[var(--miro-ink)]',

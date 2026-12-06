@@ -66,8 +66,7 @@ export function computeGenerationProgress(
       case 'memory_recall':
         if (percent < 18) {
           percent = 18
-          phaseLabel =
-            step.message || 'Recalling saved travel preferences...'
+          phaseLabel = step.message || 'Recalling saved travel preferences...'
           activePhaseIndex = 0
         }
         break
@@ -200,8 +199,7 @@ export default function GeneratingView({
     setElapsedSeconds(0)
   }, [])
 
-  const allStepsShown =
-    steps.length === 0 || activeIndex >= steps.length - 1
+  const allStepsShown = steps.length === 0 || activeIndex >= steps.length - 1
   const isCompletedReady = Boolean(
     completedItinerary && allStepsShown && !errorMessage,
   )

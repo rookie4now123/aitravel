@@ -257,7 +257,10 @@ export default function TripRouteMap({
 
   // Live theme observer so Light/Dark mode swaps CartoDB Voyager <-> Dark Matter instantly
   useEffect(() => {
-    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+    if (
+      typeof document === 'undefined' ||
+      typeof MutationObserver === 'undefined'
+    ) {
       return
     }
     const root = document.documentElement

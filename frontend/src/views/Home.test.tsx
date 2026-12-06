@@ -29,10 +29,10 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
       />,
     )
 
-    expect(
-      screen.getByRole('heading', { name: 'Search with AI' }),
-    ).toBeTruthy()
-    const input = screen.getByPlaceholderText(/Tell us what you’re looking for/i)
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
+    const input = screen.getByPlaceholderText(
+      /Tell us what you’re looking for/i,
+    )
 
     // Suggestions must NOT be rendered before clicking/focusing the text input
     expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
@@ -52,36 +52,34 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
   })
 
   it('runs the AI dialogue directly in the landing page without switching to the old workspace page', async () => {
-    const streamSpy = vi
-      .spyOn(api, 'streamChatWithAgent')
-      .mockResolvedValue({
-        session_id: 'sess-home-1',
-        status: 'needs_clarification',
-        assistant_message: 'What dates would you like to travel?',
-        missing_mandatory: ['dates'],
-        awaiting_optional_preferences: false,
-        extracted_slots: {
-          origin: 'Ostrava',
-          destination: 'Lisbon',
-          destinations: [],
-          return_to_origin: true,
-          intercity_transport: 'auto',
-          preferences: [],
-          dietary_preferences: [],
+    const streamSpy = vi.spyOn(api, 'streamChatWithAgent').mockResolvedValue({
+      session_id: 'sess-home-1',
+      status: 'needs_clarification',
+      assistant_message: 'What dates would you like to travel?',
+      missing_mandatory: ['dates'],
+      awaiting_optional_preferences: false,
+      extracted_slots: {
+        origin: 'Ostrava',
+        destination: 'Lisbon',
+        destinations: [],
+        return_to_origin: true,
+        intercity_transport: 'auto',
+        preferences: [],
+        dietary_preferences: [],
+      },
+      history: [
+        {
+          role: 'user',
+          content: 'From Ostrava: Flights to Lisbon in May',
+          created_at: '2026-12-06T10:00:00Z',
         },
-        history: [
-          {
-            role: 'user',
-            content: 'From Ostrava: Flights to Lisbon in May',
-            created_at: '2026-12-06T10:00:00Z',
-          },
-          {
-            role: 'assistant',
-            content: 'What dates would you like to travel?',
-            created_at: '2026-12-06T10:00:02Z',
-          },
-        ],
-      })
+        {
+          role: 'assistant',
+          content: 'What dates would you like to travel?',
+          created_at: '2026-12-06T10:00:02Z',
+        },
+      ],
+    })
 
     render(
       <Home
@@ -98,7 +96,9 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
     fireEvent.click(screen.getByRole('button', { name: /From: Anywhere/i }))
     fireEvent.click(screen.getByRole('option', { name: 'Ostrava' }))
 
-    const input = screen.getByPlaceholderText(/Tell us what you’re looking for/i)
+    const input = screen.getByPlaceholderText(
+      /Tell us what you’re looking for/i,
+    )
     fireEvent.click(input)
     fireEvent.click(screen.getByText('Flights to Lisbon in May'))
 
@@ -110,9 +110,7 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
     })
 
     // Dialogue stays right on the same Search with AI view (no switch to another window)
-    expect(
-      screen.getByRole('heading', { name: 'Search with AI' }),
-    ).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     expect(screen.queryByText('Conversational Trip Canvas')).toBeNull()
     expect(screen.queryByRole('tab', { name: /Multi-City Form/i })).toBeNull()
     expect(screen.getByText('✓ Origin: Ostrava')).toBeTruthy()
@@ -121,9 +119,9 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
 
     // Clicking New Trip clears the dialogue while keeping the Search with AI view
     fireEvent.click(screen.getByRole('button', { name: /New Trip/i }))
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     expect(
-      screen.getByRole('heading', { name: 'Search with AI' }),
-    ).toBeTruthy()
-    expect(screen.queryByText('What dates would you like to travel?')).toBeNull()
+      screen.queryByText('What dates would you like to travel?'),
+    ).toBeNull()
   })
 })

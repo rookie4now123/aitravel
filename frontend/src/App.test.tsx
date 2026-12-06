@@ -79,15 +79,15 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
     const { container } = render(<App />)
 
     // 1. Initial landing screen: only Search with AI, no header/footer, suggestions hidden
-    expect(
-      screen.getByRole('heading', { name: 'Search with AI' }),
-    ).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     expect(screen.queryByRole('navigation')).toBeNull()
     expect(screen.queryByText(/Visual Multi-City Trip Workspace/i)).toBeNull()
     expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
 
     // 2. Click input -> suggestions appear -> pick one -> dialogue opens right inside the landing page
-    const input = screen.getByPlaceholderText(/Tell us what you’re looking for/i)
+    const input = screen.getByPlaceholderText(
+      /Tell us what you’re looking for/i,
+    )
     fireEvent.click(input)
     fireEvent.click(screen.getByText('Flights to Lisbon in May'))
 
@@ -96,9 +96,7 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
     })
 
     // Still on the exact same Search with AI landing view (no window switch, no AppHeader nav)
-    expect(
-      screen.getByRole('heading', { name: 'Search with AI' }),
-    ).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     expect(screen.queryByRole('navigation')).toBeNull()
     expect(screen.queryByText('Conversational Trip Canvas')).toBeNull()
     expect(screen.getByPlaceholderText(/Reply to AI/i)).toBeTruthy()

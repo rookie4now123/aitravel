@@ -619,132 +619,134 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
       {/* Miro-style Dark Multi-Column Footer (hidden on clean AI landing page) */}
       {!isLandingOnly && (
         <footer className="bg-[var(--miro-footer-bg)] text-white border-t border-white/10">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14">
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8 pb-12 border-b border-white/10">
-            <div className="col-span-2 lg:col-span-2 space-y-4">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold">
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M4 19V5L9.5 13L15 5V19M15 11.5L20 5V19"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </span>
-                <span className="text-lg font-semibold tracking-tight text-white">
-                  ai.travel
-                </span>
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14">
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8 pb-12 border-b border-white/10">
+              <div className="col-span-2 lg:col-span-2 space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ffd02f] text-[#1c1c1e] font-semibold">
+                    <svg
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M4 19V5L9.5 13L15 5V19M15 11.5L20 5V19"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
+                  <span className="text-lg font-semibold tracking-tight text-white">
+                    ai.travel
+                  </span>
+                </div>
+                <p className="text-sm text-[#a5a8b5] max-w-sm leading-relaxed">
+                  The AI-powered visual trip workspace. Turn multi-city ideas
+                  into weather-adapted itineraries, budget boards, and
+                  interactive maps.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                    5 Live Agent Tools
+                  </span>
+                  <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
+                    Critic Verified
+                  </span>
+                </div>
               </div>
-              <p className="text-sm text-[#a5a8b5] max-w-sm leading-relaxed">
-                The AI-powered visual trip workspace. Turn multi-city ideas into
-                weather-adapted itineraries, budget boards, and interactive
-                maps.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-                  5 Live Agent Tools
-                </span>
-                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-                  Critic Verified
-                </span>
-              </div>
-            </div>
 
-            <div className="space-y-2.5">
-              <div className="text-sm font-medium text-white">Workspace</div>
-              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
-                <li>
-                  <button
-                    type="button"
-                    onClick={showHome}
-                    className="hover:text-white transition cursor-pointer"
-                  >
-                    AI Chat &amp; Form
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={showHistory}
-                    className="hover:text-white transition cursor-pointer"
-                  >
-                    Saved Trips
-                  </button>
-                </li>
-                {latestItinerary && (
+              <div className="space-y-2.5">
+                <div className="text-sm font-medium text-white">Workspace</div>
+                <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
                   <li>
                     <button
                       type="button"
-                      onClick={() => showResult(latestItinerary)}
+                      onClick={showHome}
                       className="hover:text-white transition cursor-pointer"
                     >
-                      Active Trip Board
+                      AI Chat &amp; Form
                     </button>
                   </li>
-                )}
-              </ul>
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="text-sm font-medium text-white">Intelligence</div>
-              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
-                <li>
-                  <button
-                    type="button"
-                    onClick={showMemoryMetrics}
-                    className="hover:text-white transition cursor-pointer"
-                  >
-                    Travel Preferences
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={showMemoryMetrics}
-                    className="hover:text-white transition cursor-pointer"
-                  >
-                    Agent Observability
-                  </button>
-                </li>
-                <li>
-                  <span className="text-[#8e91a0]">OpenStreetMap Routes</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="text-sm font-medium text-white">
-                Export &amp; Sync
+                  <li>
+                    <button
+                      type="button"
+                      onClick={showHistory}
+                      className="hover:text-white transition cursor-pointer"
+                    >
+                      Saved Trips
+                    </button>
+                  </li>
+                  {latestItinerary && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => showResult(latestItinerary)}
+                        className="hover:text-white transition cursor-pointer"
+                      >
+                        Active Trip Board
+                      </button>
+                    </li>
+                  )}
+                </ul>
               </div>
-              <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
-                <li>PDF Printable Dossier</li>
-                <li>Markdown Itinerary</li>
-                <li>Visitor &amp; SQLite Memory</li>
-              </ul>
-            </div>
-          </div>
 
-          <div className="pt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#a5a8b5]">
-            <span>ai.travel · Visual Multi-City Trip Workspace</span>
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-white/90">
-                <span className="h-2 w-2 rounded-full bg-[#00b473]" />
-                Real-Time SSE Stream
-              </span>
-              <span>© {new Date().getFullYear()} ai.travel</span>
+              <div className="space-y-2.5">
+                <div className="text-sm font-medium text-white">
+                  Intelligence
+                </div>
+                <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
+                  <li>
+                    <button
+                      type="button"
+                      onClick={showMemoryMetrics}
+                      className="hover:text-white transition cursor-pointer"
+                    >
+                      Travel Preferences
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={showMemoryMetrics}
+                      className="hover:text-white transition cursor-pointer"
+                    >
+                      Agent Observability
+                    </button>
+                  </li>
+                  <li>
+                    <span className="text-[#8e91a0]">OpenStreetMap Routes</span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="text-sm font-medium text-white">
+                  Export &amp; Sync
+                </div>
+                <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
+                  <li>PDF Printable Dossier</li>
+                  <li>Markdown Itinerary</li>
+                  <li>Visitor &amp; SQLite Memory</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="pt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#a5a8b5]">
+              <span>ai.travel · Visual Multi-City Trip Workspace</span>
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-white/90">
+                  <span className="h-2 w-2 rounded-full bg-[#00b473]" />
+                  Real-Time SSE Stream
+                </span>
+                <span>© {new Date().getFullYear()} ai.travel</span>
+              </div>
             </div>
           </div>
-        </div>
-      </footer>
+        </footer>
       )}
     </div>
   )
