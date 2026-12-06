@@ -65,6 +65,11 @@ export default function Result({
   const [weatherLoading, setWeatherLoading] = useState(false)
   const [weatherError, setWeatherError] = useState('')
 
+  const [highlightedDay, setHighlightedDay] = useState<{
+  dayIndex: number
+  tick: number
+} | null>(null)
+
   useEffect(() => {
     if (itinerary?.trip_id) {
       setSelectedMapDay('all')
@@ -375,6 +380,7 @@ export default function Result({
               weatherByCity={weatherByCity}
               selectedMapDay={selectedMapDay}
               focusableDays={focusableDays}
+              highlightedDay={highlightedDay}
               onFocusDayOnMap={handleFocusDayOnMap}
             />
           </div>
@@ -411,7 +417,12 @@ export default function Result({
           itinerary={itinerary}
           activeUserId={activeUserId}
           guestMemories={guestMemories}
-          onUpdated={onUpdated}
+          onUpdated={(updated, editedDayIndex) => {
+          onUpdated(updated)
+          if (editedDayIndex != null) {
+            setHighlightedDay({ dayIndex: editedDayIndex, tick: Date.now() })
+          }
+        }}
         />
 
         <DayExpensesCard itinerary={itinerary} />

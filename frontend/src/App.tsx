@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import AppHeader from './components/layout/AppHeader'
 import type { PageView } from './components/layout/AppHeader'
+import type { SseStepItem } from './components/plan/SseProgressPanel'
 import {
   getTripDetail,
   listUserMemories,
@@ -20,6 +21,7 @@ import { applyThemeMode, readStoredThemeMode } from './utils/theme'
 import type { ThemeMode } from './utils/theme'
 import History from './views/History'
 import type { OpenTripOptions } from './views/History'
+import GeneratingView from './views/GeneratingView'
 import Home from './views/Home'
 import MemoryMetrics from './views/MemoryMetrics'
 import Result from './views/Result'
@@ -49,7 +51,11 @@ function readRouteState(): RouteState {
   }
 }
 
-function writeRouteState(view: PageView, tripId?: string | null) {
+function writeRouteState(
+  view: PageView,
+  tripId?: string | null,
+  replace = false,
+) {
   if (!canUseBrowser) {
     return
   }
@@ -69,7 +75,15 @@ function writeRouteState(view: PageView, tripId?: string | null) {
   }
   url.hash = ''
 
-  window.history.pushState({}, '', url)
+  const isSameUrl =
+    url.pathname === window.location.pathname &&
+    url.search === window.location.search
+
+  if (replace || isSameUrl) {
+    window.history.replaceState({}, '', url)
+  } else {
+    window.history.pushState({}, '', url)
+  }
 }
 
 function cacheItinerary(itinerary: Itinerary) {
@@ -143,6 +157,15 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
     null,
   )
   const [chatSessionId, setChatSessionId] = useState<string | null>(null)
+  const [sseSteps, setSseSteps] = useState<SseStepItem[]>([])
+  const [sseStatusText, setSseStatusText] = useState('')
+  const [lastMetrics, setLastMetrics] = useState<AgentRunMetrics | null>(null)
+  const [isGeneratingPage, setIsGeneratingPage] = useState(false)
+  const [completedGeneration, setCompletedGeneration] = useState<{
+    itinerary: Itinerary
+    metrics?: AgentRunMetrics | null
+  } | null>(null)
+  const [generationError, setGenerationError] = useState<string | null>(null)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeError, setRouteError] = useState('')
 
@@ -152,6 +175,9 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
   const [themeMode, setThemeMode] = useState<ThemeMode>('auto')
 
   const viewPaneRef = useRef<HTMLDivElement | null>(null)
+  const cancelGenerationRef = useRef<(() => void) | null>(null)
+  const isGeneratingPageRef = useRef(false)
+  isGeneratingPageRef.current = isGeneratingPage
   const currentViewRef = useRef<PageView>(initialView)
   currentViewRef.current = currentView
   const routeTripIdRef = useRef<string | null>(initialTripId)
@@ -242,6 +268,48 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
     writeStoredChatSessionId(sessionId)
   }
 
+  const handleRegisterCancel = useCallback((cancelFn: (() => void) | null) => {
+    cancelGenerationRef.current = cancelFn
+  }, [])
+
+  const handleGenerationStart = useCallback(() => {
+    setCompletedGeneration(null)
+    setGenerationError(null)
+    setIsGeneratingPage(true)
+  }, [])
+
+  const handleGenerationCompleted = useCallback(
+    (itinerary: Itinerary, metrics?: AgentRunMetrics | null) => {
+      cacheItinerary(itinerary)
+      setResultAccentClass(null)
+      setLatestItinerary(itinerary)
+      setIsItineraryDirty(true)
+      if (metrics !== undefined) {
+        setLatestRunMetrics(metrics)
+      }
+      setCompletedGeneration({ itinerary, metrics })
+    },
+    [],
+  )
+
+  const handleGenerationAborted = useCallback(() => {
+    setIsGeneratingPage(false)
+    setCompletedGeneration(null)
+    setGenerationError(null)
+  }, [])
+
+  const handleGenerationError = useCallback((msg: string) => {
+    if (isGeneratingPageRef.current && msg !== 'Generation stopped by user.') {
+      setGenerationError(msg)
+    }
+  }, [])
+
+  const handleBackToChatFromGenerating = useCallback(() => {
+    setIsGeneratingPage(false)
+    setCompletedGeneration(null)
+    setGenerationError(null)
+  }, [])
+
   function showHome() {
     transitionToView('home', () => {
       setCurrentView('home')
@@ -330,8 +398,16 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
   }
 
   function updateCurrentItinerary(itinerary: Itinerary) {
+    cacheItinerary(itinerary)
     setIsItineraryDirty(true)
-    showResult(itinerary)
+    setLatestItinerary(itinerary)
+    setRouteTripId(itinerary.trip_id)
+    setRouteError('')
+    if (currentViewRef.current === 'result') {
+      writeRouteState('result', itinerary.trip_id, true)
+    } else {
+      showResult(itinerary)
+    }
   }
 
   function handleSwitchAccount(userId: string | null) {
@@ -419,44 +495,83 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
   }, [currentView, latestItinerary?.trip_id, routeTripId])
 
   const activeMemCount = activeUserId ? memberMemoryCount : guestMemories.length
+  const isLandingOnly = currentView === 'home'
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--miro-canvas)] text-[var(--miro-ink)]">
-      <AppHeader
-        currentView={currentView}
-        hasTrip={Boolean(latestItinerary || routeTripId)}
-        tripLabel={latestItinerary?.destination}
-        activeUserId={activeUserId}
-        activeMemCount={activeMemCount}
-        isDirty={isItineraryDirty}
-        themeMode={themeMode}
-        onChangeThemeMode={handleChangeThemeMode}
-        onShowHome={showHome}
-        onShowResult={() => {
-          if (latestItinerary) {
-            showResult(latestItinerary)
-          }
-        }}
-        onShowHistory={showHistory}
-        onShowMemory={showMemoryMetrics}
-      />
+      {!isLandingOnly && (
+        <AppHeader
+          currentView={currentView}
+          hasTrip={Boolean(latestItinerary || routeTripId)}
+          tripLabel={latestItinerary?.destination}
+          activeUserId={activeUserId}
+          activeMemCount={activeMemCount}
+          isDirty={isItineraryDirty}
+          themeMode={themeMode}
+          onChangeThemeMode={handleChangeThemeMode}
+          onShowHome={showHome}
+          onShowResult={() => {
+            if (latestItinerary) {
+              showResult(latestItinerary)
+            }
+          }}
+          onShowHistory={showHistory}
+          onShowMemory={showMemoryMetrics}
+        />
+      )}
 
-      <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 pt-6 pb-16 overflow-x-clip">
-        <div ref={viewPaneRef} className="miro-tab-pane">
-          {currentView === 'home' && (
-            <Home
-              activeUserId={activeUserId}
-              guestMemories={guestMemories}
-              chatSessionId={chatSessionId}
-              latestItinerary={latestItinerary}
-              onChatSessionChange={handleChatSessionChange}
-              onGenerated={handleGenerated}
-              onOpenResult={(transitionOrigin) => {
-                if (latestItinerary) {
-                  showResult(latestItinerary, { transitionOrigin })
-                }
+      <main
+        className={
+          isLandingOnly
+            ? 'flex-1 w-full'
+            : 'flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-8 pt-6 pb-16 overflow-x-clip'
+        }
+      >
+        <div
+          ref={viewPaneRef}
+          className={isLandingOnly ? 'w-full' : 'miro-tab-pane'}
+        >
+          {currentView === 'home' && isGeneratingPage && (
+            <GeneratingView
+              steps={sseSteps}
+              statusText={sseStatusText}
+              metrics={lastMetrics}
+              completedItinerary={completedGeneration?.itinerary ?? null}
+              errorMessage={generationError}
+              onBackToChat={handleBackToChatFromGenerating}
+              onCompleteJump={(itinerary) => {
+                setIsGeneratingPage(false)
+                setCompletedGeneration(null)
+                setGenerationError(null)
+                showResult(itinerary)
               }}
             />
+          )}
+
+          {currentView === 'home' && (
+            <div className={isGeneratingPage ? 'hidden' : undefined}>
+              <Home
+                activeUserId={activeUserId}
+                guestMemories={guestMemories}
+                chatSessionId={chatSessionId}
+                latestItinerary={latestItinerary}
+                onRegisterCancel={handleRegisterCancel}
+                onGenerationStart={handleGenerationStart}
+                onGenerationCompleted={handleGenerationCompleted}
+                onGenerationAborted={handleGenerationAborted}
+                onSseStepsChange={setSseSteps}
+                onSseStatusTextChange={setSseStatusText}
+                onLastMetricsChange={setLastMetrics}
+                onGenerationError={handleGenerationError}
+                onChatSessionChange={handleChatSessionChange}
+                onGenerated={handleGenerated}
+                onOpenResult={(transitionOrigin) => {
+                  if (latestItinerary) {
+                    showResult(latestItinerary, { transitionOrigin })
+                  }
+                }}
+              />
+            </div>
           )}
 
           {currentView === 'result' && routeLoading && (
@@ -501,8 +616,9 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
         </div>
       </main>
 
-      {/* Miro-style Dark Multi-Column Footer */}
-      <footer className="bg-[var(--miro-footer-bg)] text-white border-t border-white/10">
+      {/* Miro-style Dark Multi-Column Footer (hidden on clean AI landing page) */}
+      {!isLandingOnly && (
+        <footer className="bg-[var(--miro-footer-bg)] text-white border-t border-white/10">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-14">
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-8 pb-12 border-b border-white/10">
             <div className="col-span-2 lg:col-span-2 space-y-4">
@@ -629,6 +745,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
           </div>
         </div>
       </footer>
+      )}
     </div>
   )
 }

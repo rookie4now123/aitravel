@@ -51,6 +51,11 @@ def isolated_db_and_no_live_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         monkeypatch.setattr(f"{mod_path}.GOOGLE_CLOUD_PROJECT", "", raising=False)
 
     monkeypatch.setattr("app.services.trip_service.ENABLE_FREE_MAP_ENRICHMENT", False, raising=False)
+    monkeypatch.setattr(
+        "app.services.trip_service.ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT",
+        False,
+        raising=False,
+    )
 
     monkeypatch.setattr(embeddings, "_emb_client", None)
     monkeypatch.setattr(embeddings, "_emb_init_failed", True)

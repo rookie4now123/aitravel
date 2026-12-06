@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   CircleCheck,
   Info,
@@ -5,17 +6,38 @@ import {
   OctagonX,
   TriangleAlert,
 } from 'lucide-react'
-import { useTheme } from 'next-themes'
 import { Toaster as Sonner } from 'sonner'
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
+function detectResolvedTheme(): 'light' | 'dark' {
+  if (typeof document === 'undefined') {
+    return 'light'
+  }
+  return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+}
+
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = 'system' } = useTheme()
-  const resolvedTheme: ToasterProps['theme'] =
-    theme === 'light' || theme === 'dark' || theme === 'system'
-      ? theme
-      : 'system'
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(
+    detectResolvedTheme,
+  )
+
+  useEffect(() => {
+    if (
+      typeof document === 'undefined' ||
+      typeof MutationObserver === 'undefined'
+    ) {
+      return
+    }
+    const root = document.documentElement
+    setResolvedTheme(root.classList.contains('dark') ? 'dark' : 'light')
+
+    const observer = new MutationObserver(() => {
+      setResolvedTheme(root.classList.contains('dark') ? 'dark' : 'light')
+    })
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
 
   return (
     <Sonner

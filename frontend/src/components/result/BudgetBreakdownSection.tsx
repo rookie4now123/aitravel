@@ -1,33 +1,133 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Itinerary } from '../../types'
+import { prefersReducedMotion } from '../../utils/motion'
 import { computeDayBudgets } from '../../utils/tripFormatters'
 
+function useAnimatedNumber(target: number, resetKey: string): number {
+  const [display, setDisplay] = useState(target)
+  const prevTargetRef = useRef(target)
+  const prevKeyRef = useRef(resetKey)
+
+  useEffect(() => {
+    // Snap immediately when switching to a different trip or under reduced motion
+    if (prevKeyRef.current !== resetKey || prefersReducedMotion()) {
+      prevKeyRef.current = resetKey
+      prevTargetRef.current = target
+      setDisplay(target)
+      return
+    }
+
+    const from = prevTargetRef.current
+    prevTargetRef.current = target
+    if (Math.abs(target - from) < 0.01) {
+      setDisplay(target)
+      return
+    }
+
+    const durationMs = 460
+    const startTime = performance.now()
+    let rafId = 0
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs)
+      const eased = 1 - Math.pow(1 - progress, 3)
+      setDisplay(from + (target - from) * eased)
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step)
+      } else {
+        setDisplay(target)
+      }
+    }
+
+    rafId = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [target, resetKey])
+
+  return display
+}
+
 export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
-  const budgetItems = useMemo(() => {
-    const b = itinerary.budget_breakdown
-    return [
-      { label: 'Attraction Tickets', value: `$${b.tickets.toFixed(0)}` },
-      { label: 'Accommodation', value: `$${b.hotel.toFixed(0)}` },
-      { label: 'Meals', value: `$${b.meals.toFixed(0)}` },
-      {
-        label:
-          itinerary.intercity_legs.length > 0
-            ? 'Transport (Local + Inter-City)'
-            : 'Transportation',
-        value: `$${b.transport.toFixed(0)}`,
-      },
-    ]
-  }, [itinerary])
+  const totalPillRef = useRef<HTMLSpanElement | null>(null)
+  const prevTotalRef = useRef<{ tripId: string; total: number }>({
+    tripId: itinerary.trip_id,
+    total: itinerary.estimated_budget,
+  })
+
+  const animatedTotal = useAnimatedNumber(
+    itinerary.estimated_budget,
+    itinerary.trip_id,
+  )
+  const animatedTickets = useAnimatedNumber(
+    itinerary.budget_breakdown.tickets,
+    itinerary.trip_id,
+  )
+  const animatedHotel = useAnimatedNumber(
+    itinerary.budget_breakdown.hotel,
+    itinerary.trip_id,
+  )
+  const animatedMeals = useAnimatedNumber(
+    itinerary.budget_breakdown.meals,
+    itinerary.trip_id,
+  )
+  const animatedTransport = useAnimatedNumber(
+    itinerary.budget_breakdown.transport,
+    itinerary.trip_id,
+  )
+
+  // Brief emerald pulse on the total pill when an edit updates the budget
+  useEffect(() => {
+    const prev = prevTotalRef.current
+    prevTotalRef.current = {
+      tripId: itinerary.trip_id,
+      total: itinerary.estimated_budget,
+    }
+    if (
+      prev.tripId === itinerary.trip_id &&
+      Math.abs(prev.total - itinerary.estimated_budget) >= 0.01 &&
+      !prefersReducedMotion() &&
+      totalPillRef.current &&
+      typeof totalPillRef.current.animate === 'function'
+    ) {
+      totalPillRef.current.animate(
+        [
+          {
+            boxShadow: '0 0 0 0 rgba(0, 180, 115, 0.45)',
+            transform: 'scale(1.04)',
+          },
+          {
+            boxShadow: '0 0 0 12px rgba(0, 180, 115, 0)',
+            transform: 'scale(1)',
+          },
+        ],
+        { duration: 650, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+      )
+    }
+  }, [itinerary.trip_id, itinerary.estimated_budget])
+
+  const budgetItems = [
+    { label: 'Attraction Tickets', value: `$${animatedTickets.toFixed(0)}` },
+    { label: 'Accommodation', value: `$${animatedHotel.toFixed(0)}` },
+    { label: 'Meals', value: `$${animatedMeals.toFixed(0)}` },
+    {
+      label:
+        itinerary.intercity_legs.length > 0
+          ? 'Transport (Local + Inter-City)'
+          : 'Transportation',
+      value: `$${animatedTransport.toFixed(0)}`,
+    },
+  ]
 
   return (
     <Card id="sec-budget" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>💰 Budget Details</span>
-          <span className="rounded-full border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] px-4 py-1 text-sm font-semibold text-[var(--miro-blue)]">
-            Est. Total: ${itinerary.estimated_budget.toFixed(2)} (
-            {itinerary.days.length}d)
+          <span
+            ref={totalPillRef}
+            className="rounded-full border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] px-4 py-1 text-sm font-semibold text-[var(--miro-blue)] tabular-nums"
+          >
+            Est. Total: ${animatedTotal.toFixed(2)} ({itinerary.days.length}d)
           </span>
         </CardTitle>
       </CardHeader>
@@ -41,7 +141,7 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
               <div className="text-xs font-medium text-[var(--miro-slate)]">
                 {item.label}
               </div>
-              <div className="text-2xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
+              <div className="text-2xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)] tabular-nums">
                 {item.value}
               </div>
             </div>
@@ -85,7 +185,7 @@ export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
               <div className="text-xs font-medium text-[var(--miro-slate)] mb-3 truncate">
                 {item.subtitle}
               </div>
-              <div className="space-y-1.5 text-xs text-[var(--miro-ink)]">
+              <div className="space-y-1.5 text-xs text-[var(--miro-ink)] tabular-nums">
                 <div className="flex justify-between">
                   <span className="text-[var(--miro-slate)]">Tickets</span>
                   <strong className="font-medium">

@@ -242,6 +242,10 @@ class Itinerary(BaseModel):
     estimated_budget: float = Field(default=0.0, ge=0, description="Total budget")
     budget_breakdown: BudgetBreakdown = Field(..., description="Budget breakdown")
     tips: list[str] = Field(default_factory=list, description="Travel tips")
+    hero_image_url: str | None = Field(
+        default=None,
+        description="Wide destination hero photo URL (e.g., from Wikimedia/Wikipedia)",
+    )
     packing_tips: list[str] = Field(
         default_factory=list,
         description="Multi-climate packing & travel readiness tips",

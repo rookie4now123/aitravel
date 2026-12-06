@@ -8,130 +8,80 @@ import {
   waitFor,
 } from '@testing-library/react'
 import * as api from '../services/api'
-import type { Itinerary } from '../types'
 import Home from './Home'
-
-const DEMO_ITINERARY: Itinerary = {
-  trip_id: 'demo_krakow_winter',
-  destination: 'Krakow',
-  origin: null,
-  destinations: ['Krakow'],
-  summary: 'Cozy 3-day winter weekend in Krakow.',
-  intercity_legs: [],
-  days: [
-    {
-      day_index: 1,
-      date: '2026-12-11',
-      city: 'Krakow',
-      theme: 'Old Town Arrival',
-      spots: [],
-      meals: [],
-      transport: [],
-      notes: [],
-    },
-  ],
-  estimated_budget: 790,
-  budget_breakdown: {
-    transport: 10,
-    hotel: 495,
-    meals: 235,
-    tickets: 50,
-    other: 0,
-    total: 790,
-  },
-  tips: [],
-  packing_tips: [],
-  source_notes: ['[Instant Demo] Pre-cached showcase itinerary'],
-}
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
-describe('Home Instant Demos & Quota Status', () => {
-  it('renders instant demo showcase cards, quota badge, and opens demo itinerary on click', async () => {
-    vi.spyOn(api, 'listDemoTrips').mockResolvedValue({
-      total: 1,
-      items: [
-        {
-          demo_id: 'demo_krakow_winter',
-          title: 'Krakow Winter Weekend',
-          subtitle: '3-Day Snow-Adapted Old Town & Cuisine',
-          route: 'Krakow',
-          mode: 'local',
-          days: 3,
-          travelers: 2,
-          estimated_budget: 790,
-          tags: ['Weather-Adapted', 'Hybrid RAG'],
+describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
+  it('hides suggestions until the user clicks/focuses the text input field', () => {
+    render(
+      <Home
+        activeUserId={null}
+        guestMemories={[]}
+        chatSessionId={null}
+        latestItinerary={null}
+        onChatSessionChange={vi.fn()}
+        onGenerated={vi.fn()}
+        onOpenResult={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('heading', { name: 'Search with AI' }),
+    ).toBeTruthy()
+    const input = screen.getByPlaceholderText(/Tell us what you’re looking for/i)
+
+    // Suggestions must NOT be rendered before clicking/focusing the text input
+    expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
+    expect(screen.queryByText('Weekend in Prague for 2 people')).toBeNull()
+    expect(screen.queryByText('Holiday in Athens for a week')).toBeNull()
+
+    // Clicking/focusing the text input reveals the 3 suggestions
+    fireEvent.focus(input)
+    fireEvent.click(input)
+    expect(screen.getByText('Flights to Lisbon in May')).toBeTruthy()
+    expect(screen.getByText('Weekend in Prague for 2 people')).toBeTruthy()
+    expect(screen.getByText('Holiday in Athens for a week')).toBeTruthy()
+
+    // Clicking outside closes the suggestions again
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
+  })
+
+  it('runs the AI dialogue directly in the landing page without switching to the old workspace page', async () => {
+    const streamSpy = vi
+      .spyOn(api, 'streamChatWithAgent')
+      .mockResolvedValue({
+        session_id: 'sess-home-1',
+        status: 'needs_clarification',
+        assistant_message: 'What dates would you like to travel?',
+        missing_mandatory: ['dates'],
+        awaiting_optional_preferences: false,
+        extracted_slots: {
+          origin: 'Ostrava',
+          destination: 'Lisbon',
+          destinations: [],
+          return_to_origin: true,
+          intercity_transport: 'auto',
+          preferences: [],
+          dietary_preferences: [],
         },
-      ],
-    })
-    vi.spyOn(api, 'getQuotaStatus').mockResolvedValue({
-      quota_enabled: true,
-      daily_free_plans_limit: 3,
-      plans_used_today: 1,
-      plans_remaining_today: 2,
-      hourly_chat_limit: 15,
-      chat_used_this_hour: 2,
-      chat_remaining_this_hour: 13,
-      global_kill_switch_active: false,
-      global_daily_tokens_used: 1200,
-      global_daily_tokens_limit: 200000,
-      global_daily_cost_usd: 0.001,
-      global_daily_cost_limit_usd: 0.5,
-      reset_at_utc: '2026-12-06T00:00:00+00:00',
-    })
-    const getDemoSpy = vi
-      .spyOn(api, 'getDemoItinerary')
-      .mockResolvedValue(DEMO_ITINERARY)
-
-    const onGenerated = vi.fn()
-
-    render(
-      <Home
-        activeUserId={null}
-        guestMemories={[]}
-        chatSessionId={null}
-        latestItinerary={null}
-        onChatSessionChange={vi.fn()}
-        onGenerated={onGenerated}
-        onOpenResult={vi.fn()}
-      />,
-    )
-
-    await waitFor(() => {
-      expect(screen.getByText('Krakow Winter Weekend')).toBeTruthy()
-      expect(screen.getByText('2/3 free plans left today')).toBeTruthy()
-    })
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /Krakow Winter Weekend/i }),
-    )
-
-    await waitFor(() => {
-      expect(getDemoSpy).toHaveBeenCalledWith('demo_krakow_winter')
-      expect(onGenerated).toHaveBeenCalledWith(DEMO_ITINERARY, null, true)
-    })
-  })
-
-  it('displays quota exhaustion banner when global kill switch is active', async () => {
-    vi.spyOn(api, 'listDemoTrips').mockResolvedValue({ total: 0, items: [] })
-    vi.spyOn(api, 'getQuotaStatus').mockResolvedValue({
-      quota_enabled: true,
-      daily_free_plans_limit: 3,
-      plans_used_today: 0,
-      plans_remaining_today: 3,
-      hourly_chat_limit: 15,
-      chat_used_this_hour: 0,
-      chat_remaining_this_hour: 15,
-      global_kill_switch_active: true,
-      global_daily_tokens_used: 200000,
-      global_daily_tokens_limit: 200000,
-      global_daily_cost_usd: 0.5,
-      global_daily_cost_limit_usd: 0.5,
-      reset_at_utc: '2026-12-06T00:00:00+00:00',
-    })
+        history: [
+          {
+            role: 'user',
+            content: 'From Ostrava: Flights to Lisbon in May',
+            created_at: '2026-12-06T10:00:00Z',
+          },
+          {
+            role: 'assistant',
+            content: 'What dates would you like to travel?',
+            created_at: '2026-12-06T10:00:02Z',
+          },
+        ],
+      })
 
     render(
       <Home
@@ -145,57 +95,35 @@ describe('Home Instant Demos & Quota Status', () => {
       />,
     )
 
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Daily global budget reached · Demos free/i),
-      ).toBeTruthy()
-      expect(
-        screen.getByText(/Today's global AI token budget has been reached/i),
-      ).toBeTruthy()
-    })
-  })
+    fireEvent.click(screen.getByRole('button', { name: /From: Anywhere/i }))
+    fireEvent.click(screen.getByRole('option', { name: 'Ostrava' }))
 
-  it('displays total daily usage limit message when 100-request cap is hit', async () => {
-    vi.spyOn(api, 'listDemoTrips').mockResolvedValue({ total: 0, items: [] })
-    vi.spyOn(api, 'getQuotaStatus').mockResolvedValue({
-      quota_enabled: true,
-      daily_free_plans_limit: 3,
-      plans_used_today: 1,
-      plans_remaining_today: 2,
-      hourly_chat_limit: 15,
-      chat_used_this_hour: 1,
-      chat_remaining_this_hour: 14,
-      global_kill_switch_active: true,
-      global_daily_limit_reason: 'daily_usage_limit',
-      global_daily_requests_used: 100,
-      global_daily_requests_limit: 100,
-      global_daily_requests_remaining: 0,
-      global_daily_tokens_used: 50000,
-      global_daily_tokens_limit: 200000,
-      global_daily_cost_usd: 0.05,
-      global_daily_cost_limit_usd: 0.5,
-      reset_at_utc: '2026-12-06T00:00:00+00:00',
-    })
-
-    render(
-      <Home
-        activeUserId={null}
-        guestMemories={[]}
-        chatSessionId={null}
-        latestItinerary={null}
-        onChatSessionChange={vi.fn()}
-        onGenerated={vi.fn()}
-        onOpenResult={vi.fn()}
-      />,
-    )
+    const input = screen.getByPlaceholderText(/Tell us what you’re looking for/i)
+    fireEvent.click(input)
+    fireEvent.click(screen.getByText('Flights to Lisbon in May'))
 
     await waitFor(() => {
+      expect(streamSpy).toHaveBeenCalledTimes(1)
       expect(
-        screen.getByText(/Hit total daily limit for today · Demos free/i),
-      ).toBeTruthy()
-      expect(
-        screen.getByText(/Hit total daily limit for today \(100 uses\)/i),
+        screen.getByText('What dates would you like to travel?'),
       ).toBeTruthy()
     })
+
+    // Dialogue stays right on the same Search with AI view (no switch to another window)
+    expect(
+      screen.getByRole('heading', { name: 'Search with AI' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('Conversational Trip Canvas')).toBeNull()
+    expect(screen.queryByRole('tab', { name: /Multi-City Form/i })).toBeNull()
+    expect(screen.getByText('✓ Origin: Ostrava')).toBeTruthy()
+    expect(screen.getByText('Missing: dates')).toBeTruthy()
+    expect(screen.getByPlaceholderText(/Reply to AI/i)).toBeTruthy()
+
+    // Clicking New Trip clears the dialogue while keeping the Search with AI view
+    fireEvent.click(screen.getByRole('button', { name: /New Trip/i }))
+    expect(
+      screen.getByRole('heading', { name: 'Search with AI' }),
+    ).toBeTruthy()
+    expect(screen.queryByText('What dates would you like to travel?')).toBeNull()
   })
 })

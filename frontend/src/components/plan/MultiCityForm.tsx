@@ -79,6 +79,12 @@ type Props = {
   activeUserId: string | null
   guestMemoryStrings: string[]
   importedSlots: TripSlots | null
+  onRegisterCancel?: (cancelFn: (() => void) | null) => void
+  onGenerationCompleted?: (
+    itinerary: Itinerary,
+    metrics?: AgentRunMetrics | null,
+  ) => void
+  onGenerationAborted?: () => void
   onGenerated: (
     itinerary: Itinerary,
     metrics?: AgentRunMetrics | null,
@@ -97,6 +103,9 @@ export default function MultiCityForm({
   activeUserId,
   guestMemoryStrings,
   importedSlots,
+  onRegisterCancel,
+  onGenerationCompleted,
+  onGenerationAborted,
   onGenerated,
   onResetProgress,
   onProgressEvent,
@@ -410,6 +419,7 @@ export default function MultiCityForm({
 
     const controller = new AbortController()
     abortControllerRef.current = controller
+    onRegisterCancel?.(() => controller.abort())
 
     try {
       if (engineMode === 'agent_sse') {
@@ -428,7 +438,11 @@ export default function MultiCityForm({
         )
         onProgressFinished(streamedMetrics)
         toast.success('AI Agent itinerary generated!')
-        onGenerated(itinerary, streamedMetrics, true)
+        if (onGenerationCompleted) {
+          onGenerationCompleted(itinerary, streamedMetrics)
+        } else {
+          onGenerated(itinerary, streamedMetrics, true)
+        }
       } else {
         onStatusText('Running Quick Workflow (/trip/generate)...')
         const itinerary = await generateTrip(payload)
@@ -439,6 +453,7 @@ export default function MultiCityForm({
     } catch (error: unknown) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         onProgressError('Generation stopped by user.')
+        onGenerationAborted?.()
         toast.info('Trip generation stopped.')
         return
       }
@@ -452,6 +467,7 @@ export default function MultiCityForm({
       toast.error(msg)
     } finally {
       abortControllerRef.current = null
+      onRegisterCancel?.(null)
       setIsSubmittingForm(false)
       onQuotaChanged?.()
     }

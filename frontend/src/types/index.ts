@@ -129,6 +129,7 @@ export interface Itinerary {
   destinations: string[]
   summary: string
   intercity_legs: TravelLeg[]
+  hero_image_url?: string | null
   days: DayPlan[]
   estimated_budget: number
   budget_breakdown: BudgetBreakdown

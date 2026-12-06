@@ -295,11 +295,25 @@ code {
   background: var(--miro-canvas) !important;
 }
 
-.dark .leaflet-tile {
-  filter: brightness(0.82) contrast(1.04);
+@keyframes miro-weather-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0);
+  }
 }
 
-/* Directional pane variables and height floor to prevent footer jump on async views */
+.miro-weather-icon {
+  animation: miro-weather-float 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miro-weather-icon {
+    animation: none !important;
+  }
+}
+
 :root {
   --miro-vt-dir: 1;
   --miro-vt-duration: 265ms;

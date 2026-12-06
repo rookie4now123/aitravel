@@ -7,6 +7,7 @@ import {
 import type { WeatherForecastResponse } from '../../types'
 import { runDirectionalPaneTransition } from '../../utils/motion'
 import { formatWeatherDate } from '../../utils/tripFormatters'
+import { getWeatherVisual } from '../../utils/weatherVisuals'
 
 type Props = {
   weatherCities: string[]
@@ -122,25 +123,36 @@ export default function WeatherForecastCard({
                 {activeWeather.province ? `, ${activeWeather.province}` : ''}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                {activeWeather.days.map((day, i) => (
-                  <div
-                    key={`${day.date}-${i}`}
-                    className="p-3 border border-[var(--miro-hairline-soft)] rounded-2xl text-center bg-[var(--miro-surface)]"
-                  >
-                    <div className="font-semibold text-xs text-[var(--miro-ink)]">
-                      {formatWeatherDate(day.date, day.week)}
+                {activeWeather.days.map((day, i) => {
+                  const visual = getWeatherVisual(day.day_weather)
+                  return (
+                    <div
+                      key={`${day.date}-${i}`}
+                      className={`p-3.5 border rounded-2xl text-center transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transform-none ${visual.cardClass}`}
+                    >
+                      <div className="font-semibold text-xs text-[var(--miro-ink)]">
+                        {formatWeatherDate(day.date, day.week)}
+                      </div>
+                      <div className="flex justify-center my-2">
+                        {visual.icon}
+                      </div>
+                      <div
+                        className={`text-base font-semibold ${visual.tempClass}`}
+                      >
+                        {day.day_temp || '-'}° / {day.night_temp || '-'}°
+                      </div>
+                      <div className="text-[11px] font-medium text-[var(--miro-ink)]/85 mt-1 truncate">
+                        {day.day_weather || '-'}
+                      </div>
+                      {day.night_weather &&
+                        day.night_weather !== day.day_weather && (
+                          <div className="text-[11px] text-[var(--miro-slate)] truncate">
+                            Night: {day.night_weather}
+                          </div>
+                        )}
                     </div>
-                    <div className="text-base font-medium text-[var(--miro-blue)] my-1.5">
-                      {day.day_temp || '-'}° / {day.night_temp || '-'}°
-                    </div>
-                    <div className="text-[11px] text-[var(--miro-ink)]/85">
-                      Day: {day.day_weather || '-'}
-                    </div>
-                    <div className="text-[11px] text-[var(--miro-slate)]">
-                      Night: {day.night_weather || '-'}
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           ) : (

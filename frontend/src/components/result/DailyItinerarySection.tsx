@@ -9,19 +9,24 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Itinerary, WeatherForecastResponse } from '../../types'
-import { getAccordionTransitionTiming } from '../../utils/motion'
+import {
+  getAccordionTransitionTiming,
+  prefersReducedMotion,
+} from '../../utils/motion'
 import {
   computeDayBudgets,
   findDayWeather,
   formatShortDate,
   googleMapsLink,
 } from '../../utils/tripFormatters'
+import { getWeatherVisual } from '../../utils/weatherVisuals'
 
 type Props = {
   itinerary: Itinerary
   weatherByCity: Record<string, WeatherForecastResponse>
   selectedMapDay: number | 'all'
   focusableDays: Set<number>
+  highlightedDay?: { dayIndex: number; tick: number } | null
   onFocusDayOnMap: (dayIndex: number) => void
 }
 
@@ -41,11 +46,52 @@ function SpotImage({ src, alt }: { src: string; alt: string }) {
   )
 }
 
+function extractMealBadges(name: string, notes?: string | null): string[] {
+  const text = `${name} ${notes || ''}`.toLowerCase()
+  const badges: string[] = []
+  if (text.includes('vegan')) {
+    badges.push('🌱 Vegan')
+  } else if (text.includes('vegetarian') || text.includes('veggie')) {
+    badges.push('🥗 Vegetarian')
+  }
+  if (text.includes('gluten-free') || text.includes('gluten free')) {
+    badges.push('🌾 Gluten-Free')
+  }
+  if (
+    text.includes('mild') ||
+    text.includes('less spicy') ||
+    text.includes('non-spicy')
+  ) {
+    badges.push('🌶️ Mild')
+  }
+  if (
+    text.includes('seafood') ||
+    text.includes('fish') ||
+    text.includes('crab') ||
+    text.includes('mahi')
+  ) {
+    badges.push('🐟 Seafood')
+  }
+  if (
+    text.includes('cafe') ||
+    text.includes('café') ||
+    text.includes('coffee') ||
+    text.includes('bakery')
+  ) {
+    badges.push('☕ Cafe')
+  }
+  if (badges.length === 0) {
+    badges.push('🍽️ Local Pick')
+  }
+  return badges.slice(0, 2)
+}
+
 export default function DailyItinerarySection({
   itinerary,
   weatherByCity,
   selectedMapDay,
   focusableDays,
+  highlightedDay,
   onFocusDayOnMap,
 }: Props) {
   const [expandedDays, setExpandedDays] = useState<Set<number>>(
@@ -54,6 +100,8 @@ export default function DailyItinerarySection({
         itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index),
       ),
   )
+  const [recentEditedDay, setRecentEditedDay] = useState<number | null>(null)
+
   const dayCardRefs = useRef<Map<number, HTMLDivElement>>(new Map())
   const dayBodyRefs = useRef<Map<number, HTMLDivElement>>(new Map())
   const activeAnimationsRef = useRef<Set<Animation>>(new Set())
@@ -72,6 +120,7 @@ export default function DailyItinerarySection({
   useEffect(() => {
     cancelActiveAnimations()
     pendingTransitionRef.current = null
+    setRecentEditedDay(null)
     setExpandedDays(
       new Set(
         itinerary.days.filter((d) => d.day_index <= 2).map((d) => d.day_index),
@@ -133,6 +182,56 @@ export default function DailyItinerarySection({
     }
   }
 
+  // Post-edit WAAPI emerald highlight glow + auto-expand + smooth scroll into view
+  useEffect(() => {
+    if (!highlightedDay) {
+      return
+    }
+    const targetDay = highlightedDay.dayIndex
+    setRecentEditedDay(targetDay)
+    setExpandedDays((prev) => {
+      if (prev.has(targetDay)) {
+        return prev
+      }
+      const next = new Set(prev)
+      next.add(targetDay)
+      return next
+    })
+
+    const frame = window.requestAnimationFrame(() => {
+      const cardEl = dayCardRefs.current.get(targetDay)
+      if (!cardEl) {
+        return
+      }
+      cardEl.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'nearest',
+      })
+      if (!prefersReducedMotion() && typeof cardEl.animate === 'function') {
+        cardEl.animate(
+          [
+            { boxShadow: '0 0 0 0 rgba(0, 180, 115, 0.55)' },
+            {
+              boxShadow: '0 0 0 12px rgba(0, 180, 115, 0.18)',
+              offset: 0.45,
+            },
+            { boxShadow: '0 0 0 0 rgba(0, 180, 115, 0)' },
+          ],
+          { duration: 1400, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+        )
+      }
+    })
+
+    const clearTimer = window.setTimeout(() => {
+      setRecentEditedDay((curr) => (curr === targetDay ? null : curr))
+    }, 4500)
+
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.clearTimeout(clearTimer)
+    }
+  }, [highlightedDay])
+
   useLayoutEffect(() => {
     const pending = pendingTransitionRef.current
     if (!pending) {
@@ -154,10 +253,7 @@ export default function DailyItinerarySection({
       anim.oncancel = cleanup
     }
 
-    // Cancel running animations before reading settled resting rects
     cancelActiveAnimations()
-
-    // 1. FLIP sibling day cards via translateY (transform only)
     if (!reduced) {
       for (const day of itinerary.days) {
         const cardEl = dayCardRefs.current.get(day.day_index)
@@ -185,7 +281,6 @@ export default function DailyItinerarySection({
       }
     }
 
-    // 2. Unfold newly opened day body and stagger spot/meal/detail blocks
     const staggerBaseDelay = Math.round(durationMs * 0.38)
     const staggerDuration = Math.max(160, Math.round(durationMs * 0.72))
 
@@ -267,12 +362,16 @@ export default function DailyItinerarySection({
         {itinerary.days.map((day) => {
           const isOpen = expandedDays.has(day.day_index)
           const isFocused = selectedMapDay === day.day_index
+          const isRecentlyEdited = recentEditedDay === day.day_index
           const dayWeather = findDayWeather(
             weatherByCity,
             day.city,
             day.date,
             fallbackCity,
           )
+          const weatherVisual = dayWeather
+            ? getWeatherVisual(dayWeather.day_weather)
+            : null
           const dayTotal = dayTotalsMap.get(day.day_index) ?? 0
 
           return (
@@ -287,9 +386,11 @@ export default function DailyItinerarySection({
               }}
               data-day-index={day.day_index}
               className={`relative overflow-hidden border rounded-2xl bg-[var(--miro-canvas)] transition-colors ${
-                isFocused
-                  ? 'border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]/30'
-                  : 'border-[var(--miro-hairline)]'
+                isRecentlyEdited
+                  ? 'border-2 border-[var(--miro-success)] bg-[var(--miro-success-light)]/25'
+                  : isFocused
+                    ? 'border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]/30'
+                    : 'border-[var(--miro-hairline)]'
               }`}
             >
               {/* Accessible non-nested header bar */}
@@ -311,24 +412,32 @@ export default function DailyItinerarySection({
                       {day.city}
                     </span>
                   )}
+                  {isRecentlyEdited && (
+                    <span className="rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      ✨ Updated
+                    </span>
+                  )}
                   <span className="font-medium text-[var(--miro-ink-deep)]">
                     {day.theme || 'Daily Exploration'}
                   </span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  {dayWeather && (
+                  {dayWeather && weatherVisual && (
                     <span
                       title={`Weather in ${day.city || fallbackCity}`}
-                      className="rounded-full bg-[var(--miro-surface-featured)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-blue)]"
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${weatherVisual.badgeClass}`}
                     >
-                      {dayWeather.day_weather || 'Weather'} ·{' '}
-                      {dayWeather.day_temp || '-'}°/
-                      {dayWeather.night_temp || '-'}°
+                      {weatherVisual.miniIcon}
+                      <span>
+                        {dayWeather.day_weather || 'Weather'} ·{' '}
+                        {dayWeather.day_temp || '-'}°/
+                        {dayWeather.night_temp || '-'}°
+                      </span>
                     </span>
                   )}
                   {dayTotal > 0 && (
-                    <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
+                    <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums">
                       ~${dayTotal.toFixed(0)}
                     </span>
                   )}
@@ -423,40 +532,53 @@ export default function DailyItinerarySection({
                         🍽️ Meals
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {day.meals.map((m, idx) => (
-                          <div
-                            key={`${day.day_index}-meal-${idx}`}
-                            data-itinerary-block="true"
-                            className="rounded-xl border border-[#f5cfa8]/60 bg-[var(--miro-orange-light)] px-3.5 py-2.5 flex items-start justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[var(--miro-ink)]">
-                                {m.name}
+                        {day.meals.map((m, idx) => {
+                          const mealBadges = extractMealBadges(m.name, m.notes)
+                          return (
+                            <div
+                              key={`${day.day_index}-meal-${idx}`}
+                              data-itinerary-block="true"
+                              className="rounded-xl border border-[#f5cfa8]/60 dark:border-amber-500/30 bg-[var(--miro-orange-light)] px-3.5 py-2.5 flex items-start justify-between gap-2"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="text-xs font-semibold text-[var(--miro-ink)]">
+                                  {m.name}
+                                </div>
+                                <div className="flex flex-wrap gap-1">
+                                  {mealBadges.map((badge) => (
+                                    <span
+                                      key={badge}
+                                      className="rounded-full bg-[var(--miro-canvas)]/80 border border-[#f5cfa8]/70 dark:border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-[var(--miro-orange-dark)]"
+                                    >
+                                      {badge}
+                                    </span>
+                                  ))}
+                                </div>
+                                <div className="text-[11px] text-[var(--miro-orange-dark)] leading-snug">
+                                  {m.meal_type}
+                                  {m.notes ? ` · ${m.notes}` : ''}
+                                </div>
                               </div>
-                              <div className="text-[11px] text-[var(--miro-orange-dark)]">
-                                {m.meal_type}
-                                {m.notes ? ` · ${m.notes}` : ''}
-                              </div>
-                            </div>
-                            <div className="shrink-0 flex flex-col items-end gap-1">
-                              {(m.estimated_cost ?? 0) > 0 && (
-                                <span className="text-[11px] font-semibold text-[var(--miro-orange-dark)]">
-                                  ${m.estimated_cost?.toFixed(0)}
-                                </span>
-                              )}
-                              <a
-                                href={googleMapsLink(
-                                  `${m.name} ${day.city || itinerary.destination}`,
+                              <div className="shrink-0 flex flex-col items-end gap-1">
+                                {(m.estimated_cost ?? 0) > 0 && (
+                                  <span className="text-[11px] font-semibold text-[var(--miro-orange-dark)] tabular-nums">
+                                    ${m.estimated_cost?.toFixed(0)}
+                                  </span>
                                 )}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-[11px] font-medium text-[var(--miro-blue)] hover:underline"
-                              >
-                                Map ↗
-                              </a>
+                                <a
+                                  href={googleMapsLink(
+                                    `${m.name} ${day.city || itinerary.destination}`,
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[11px] font-medium text-[var(--miro-blue)] hover:underline"
+                                >
+                                  Map ↗
+                                </a>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          )
+                        })}
                       </div>
                     </div>
                   )}
@@ -480,7 +602,7 @@ export default function DailyItinerarySection({
                       </div>
                       <div className="flex items-center gap-3 text-xs">
                         {(day.hotel.estimated_cost ?? 0) > 0 && (
-                          <span className="font-semibold text-[var(--miro-ink)]">
+                          <span className="font-semibold text-[var(--miro-ink)] tabular-nums">
                             ${day.hotel.estimated_cost?.toFixed(0)}/night
                           </span>
                         )}

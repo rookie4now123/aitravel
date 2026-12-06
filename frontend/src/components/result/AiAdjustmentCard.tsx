@@ -28,7 +28,7 @@ type Props = {
   itinerary: Itinerary
   activeUserId: string | null
   guestMemories: GuestMemoryItem[]
-  onUpdated: (itinerary: Itinerary) => void
+  onUpdated: (itinerary: Itinerary, editedDayIndex?: number | null) => void
 }
 
 export default function AiAdjustmentCard({
@@ -43,10 +43,12 @@ export default function AiAdjustmentCard({
   )
   const [editInstruction, setEditInstruction] = useState('')
   const [qaHistory, setQaHistory] = useState<QaExchange[]>([])
+  const [qaSessionId, setQaSessionId] = useState<string | null>(null)
 
   useEffect(() => {
     setEditScope(`day_${itinerary.days[0]?.day_index ?? 1}`)
     setQaHistory([])
+    setQaSessionId(null)
   }, [itinerary.trip_id])
 
   async function handleEditOrQuestion() {
@@ -62,6 +64,7 @@ export default function AiAdjustmentCard({
         const res = await streamChatWithAgent(
           {
             message: instruction,
+            session_id: qaSessionId,
             user_id: activeUserId,
             guest_memories: activeUserId
               ? []
@@ -70,6 +73,7 @@ export default function AiAdjustmentCard({
           },
           {},
         )
+        setQaSessionId(res.session_id)
         setQaHistory((prev) => [
           ...prev,
           {
@@ -80,7 +84,10 @@ export default function AiAdjustmentCard({
         ])
         setEditInstruction('')
         if (res.itinerary) {
-          onUpdated(res.itinerary)
+          const changedDay = res.itinerary.days.find(
+            (d, i) => JSON.stringify(d) !== JSON.stringify(itinerary.days[i]),
+          )
+          onUpdated(res.itinerary, changedDay?.day_index ?? null)
         }
         toast.success('Assistant replied.')
       } else {
@@ -95,7 +102,9 @@ export default function AiAdjustmentCard({
           ],
         })
         setEditInstruction('')
-        onUpdated(updatedItinerary)
+        const match = /^day_(\d+)$/.exec(editScope)
+        const editedDayIndex = match ? Number(match[1]) : null
+        onUpdated(updatedItinerary, editedDayIndex)
         toast.success('Itinerary adjusted!')
       }
     } catch (error) {

@@ -13,7 +13,7 @@ from app.agents.trip_planner_agent import (
     generate_day_edit_draft,
     generate_planner_draft,
 )
-from app.core.config import ENABLE_FREE_MAP_ENRICHMENT, ENABLE_GOOGLE_MAPS_ENRICHMENT, LLM_MODEL
+from app.core.config import ENABLE_FREE_MAP_ENRICHMENT, ENABLE_GOOGLE_MAPS_ENRICHMENT, ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT, LLM_MODEL
 from app.schemas.trip import (
     BudgetBreakdown,
     DayPlan,
@@ -30,6 +30,7 @@ from app.services.map_service import (
     enrich_itinerary_with_free_map_data,
     enrich_itinerary_with_map_data,
 )
+from app.services.media_service import enrich_itinerary_with_free_media_and_pins
 from app.services.observability_service import AgentRunTracker, record_run
 from app.services.memory_service import (
     extract_and_save_memories_from_trip,
@@ -399,6 +400,12 @@ def _maybe_enrich_itinerary_with_map_data(
                 verified_places_by_city=verified_places_by_city,
                 max_lookups=0,
             )
+        except Exception:
+            pass
+
+    if ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT:
+        try:
+            itinerary = enrich_itinerary_with_free_media_and_pins(itinerary)
         except Exception:
             pass
 

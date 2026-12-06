@@ -7,6 +7,13 @@ import {
 import type { TravelLeg } from '../types'
 import { prefersReducedMotion } from '../utils/motion'
 
+const CARTO_LIGHT_URL =
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
+const CARTO_DARK_URL =
+  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+const CARTO_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+
 function MapDayPill({
   value,
   label,
@@ -118,6 +125,49 @@ function ensureLeafletAssets(): Promise<void> {
   return leafletLoadPromise
 }
 
+function buildCurvedArcPoints(
+  from: [number, number],
+  to: [number, number],
+  archMultiplier = 1,
+  segments = 28,
+): Array<[number, number]> {
+  const [lat1, lng1] = from
+  const [lat2, lng2] = to
+  const dLat = lat2 - lat1
+  const dLng = lng2 - lng1
+  const dist = Math.hypot(dLat, dLng)
+  if (dist < 0.05) {
+    return [from, to]
+  }
+
+  const midLat = (lat1 + lat2) / 2
+  const midLng = (lng1 + lng2) / 2
+
+  // Perpendicular unit vector
+  let perpLat = -dLng / dist
+  let perpLng = dLat / dist
+
+  // Prefer northward arch for east-west long-haul routes
+  if (perpLat < 0) {
+    perpLat = -perpLat
+    perpLng = -perpLng
+  }
+
+  const archHeight = Math.min(dist * 0.2, 16) * archMultiplier
+  const ctrlLat = Math.max(-82, Math.min(82, midLat + perpLat * archHeight))
+  const ctrlLng = midLng + perpLng * archHeight
+
+  const arc: Array<[number, number]> = []
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments
+    const inv = 1 - t
+    const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2
+    const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2
+    arc.push([lat, lng])
+  }
+  return arc
+}
+
 function buildPopupElement(
   titleText: string,
   metaText: string,
@@ -131,16 +181,18 @@ function buildPopupElement(
     "'Roobert PRO', 'Plus Jakarta Sans', -apple-system, sans-serif"
   wrap.style.fontSize = '12px'
   wrap.style.lineHeight = '1.4'
+  wrap.style.color = 'var(--miro-ink)'
 
   const title = document.createElement('div')
   title.style.fontWeight = '600'
   title.style.marginBottom = '2px'
+  title.style.color = 'var(--miro-ink-deep)'
   title.textContent = titleText
   wrap.appendChild(title)
 
   if (metaText) {
     const meta = document.createElement('div')
-    meta.style.color = '#555a6a'
+    meta.style.color = 'var(--miro-slate)'
     meta.style.marginBottom = '2px'
     meta.textContent = metaText
     wrap.appendChild(meta)
@@ -148,7 +200,7 @@ function buildPopupElement(
 
   if (subText) {
     const sub = document.createElement('div')
-    sub.style.color = '#6b6f7e'
+    sub.style.color = 'var(--miro-steel)'
     sub.style.marginBottom = '4px'
     sub.textContent = subText
     wrap.appendChild(sub)
@@ -160,12 +212,19 @@ function buildPopupElement(
   )}`
   link.target = '_blank'
   link.rel = 'noopener noreferrer'
-  link.style.color = '#4262ff'
+  link.style.color = 'var(--miro-blue)'
   link.style.fontWeight = '600'
   link.textContent = 'Open in Google Maps ↗'
   wrap.appendChild(link)
 
   return wrap
+}
+
+function detectDarkMode(): boolean {
+  if (typeof document === 'undefined') {
+    return false
+  }
+  return document.documentElement.classList.contains('dark')
 }
 
 export default function TripRouteMap({
@@ -179,6 +238,8 @@ export default function TripRouteMap({
 }: Props) {
   const mapContainer = useRef<HTMLDivElement | null>(null)
   const mapInstance = useRef<any>(null)
+  const tileLayerRef = useRef<any>(null)
+  const appliedTileThemeRef = useRef<boolean | null>(null)
   const overlayLayer = useRef<any>(null)
   const hasFittedInitialView = useRef(false)
   const [internalDay, setInternalDay] = useState<number | 'all'>('all')
@@ -186,12 +247,26 @@ export default function TripRouteMap({
   const [fallbackNotice, setFallbackNotice] = useState('')
   const [loadError, setLoadError] = useState('')
   const [ready, setReady] = useState(false)
+  const [isDark, setIsDark] = useState<boolean>(detectDarkMode)
 
   const activeDay = controlledDay ?? internalDay
   const setDay = (val: number | 'all') => {
     setInternalDay(val)
     onSelectDay?.(val)
   }
+
+  // Live theme observer so Light/Dark mode swaps CartoDB Voyager <-> Dark Matter instantly
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
+      return
+    }
+    const root = document.documentElement
+    const observer = new MutationObserver(() => {
+      setIsDark(root.classList.contains('dark'))
+    })
+    observer.observe(root, { attributes: true, attributeFilter: ['class'] })
+    return () => observer.disconnect()
+  }, [])
 
   const validPoints = useMemo(
     () =>
@@ -295,10 +370,16 @@ export default function TripRouteMap({
             zoomAnimation: !reduced,
             markerZoomAnimation: !reduced,
           })
-          window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '&copy; OpenStreetMap contributors',
-            maxZoom: 19,
-          }).addTo(map)
+          const initialDark = detectDarkMode()
+          tileLayerRef.current = window.L.tileLayer(
+            initialDark ? CARTO_DARK_URL : CARTO_LIGHT_URL,
+            {
+              attribution: CARTO_ATTRIBUTION,
+              subdomains: 'abcd',
+              maxZoom: 20,
+            },
+          ).addTo(map)
+          appliedTileThemeRef.current = initialDark
           overlayLayer.current = window.L.layerGroup().addTo(map)
           mapInstance.current = map
           hasFittedInitialView.current = false
@@ -324,11 +405,35 @@ export default function TripRouteMap({
     }
   }, [hasMapData])
 
+  // Swap CartoDB Voyager <-> Dark Matter when theme changes
+  useEffect(() => {
+    if (!ready || !window.L || !mapInstance.current || !tileLayerRef.current) {
+      return
+    }
+    if (appliedTileThemeRef.current === isDark) {
+      return
+    }
+    const nextUrl = isDark ? CARTO_DARK_URL : CARTO_LIGHT_URL
+    if (typeof tileLayerRef.current.setUrl === 'function') {
+      tileLayerRef.current.setUrl(nextUrl)
+    } else {
+      mapInstance.current.removeLayer(tileLayerRef.current)
+      tileLayerRef.current = window.L.tileLayer(nextUrl, {
+        attribution: CARTO_ATTRIBUTION,
+        subdomains: 'abcd',
+        maxZoom: 20,
+      }).addTo(mapInstance.current)
+    }
+    appliedTileThemeRef.current = isDark
+  }, [isDark, ready])
+
   useEffect(() => {
     return () => {
       if (mapInstance.current) {
         mapInstance.current.remove()
         mapInstance.current = null
+        tileLayerRef.current = null
+        appliedTileThemeRef.current = null
         overlayLayer.current = null
         hasFittedInitialView.current = false
       }
@@ -351,7 +456,6 @@ export default function TripRouteMap({
         ? validPoints
         : validPoints.filter((p) => p.dayIndex === activeDay)
 
-    // Draw inter-city legs when viewing full route, or matching leg(s) if a focused day has no spot coords
     const legsToDraw =
       activeDay === 'all'
         ? validLegs
@@ -365,6 +469,9 @@ export default function TripRouteMap({
           `Showing inter-city travel leg for Day ${activeDay} (no spot-level pins).`,
         )
       }
+
+      const seenPairs = new Map<string, number>()
+
       legsToDraw.forEach((leg) => {
         const fromCoord: [number, number] = [
           leg.from_latitude as number,
@@ -379,29 +486,70 @@ export default function TripRouteMap({
         const mode = (leg.mode || 'flight').toLowerCase()
         const strokeColor =
           mode === 'flight'
-            ? '#4262ff'
+            ? isDark
+              ? '#7c92ff'
+              : '#4262ff'
             : mode === 'vessel'
               ? '#0fbcb0'
               : mode === 'train'
-                ? '#1c1c1e'
+                ? isDark
+                  ? '#f2f3f7'
+                  : '#1c1c1e'
                 : '#fcb900'
         const dashArray =
-          mode === 'flight' ? '8, 6' : mode === 'vessel' ? '3, 6' : undefined
+          mode === 'flight' ? '7, 6' : mode === 'vessel' ? '3, 6' : undefined
 
-        const polyline = L.polyline([fromCoord, toCoord], {
+        const pairKey = [
+          leg.from_city.trim().toLowerCase(),
+          leg.to_city.trim().toLowerCase(),
+        ]
+          .sort()
+          .join('|')
+        const pairIdx = seenPairs.get(pairKey) ?? 0
+        seenPairs.set(pairKey, pairIdx + 1)
+
+        // Draw curved Bézier arc for flights & vessels (separating return legs cleanly)
+        const arcPoints =
+          mode === 'flight' || mode === 'vessel'
+            ? buildCurvedArcPoints(
+                fromCoord,
+                toCoord,
+                pairIdx === 0 ? 1 : -0.75,
+              )
+            : [fromCoord, toCoord]
+
+        const polyline = L.polyline(arcPoints, {
           color: strokeColor,
-          weight: 3,
-          opacity: 0.85,
+          weight: mode === 'flight' ? 2.8 : 3.2,
+          opacity: 0.9,
           dashArray,
         })
         polyline.bindTooltip(
-          `${leg.from_city} -> ${leg.to_city} (${mode.toUpperCase()}${
+          `${leg.from_city} → ${leg.to_city} (${mode.toUpperCase()}${
             leg.estimated_duration_hours
               ? ` · ~${leg.estimated_duration_hours}h`
               : ''
           })`,
         )
         polyline.addTo(group)
+
+        // Subtle midpoint transport badge along curved flight/vessel arcs
+        if (mode === 'flight' || mode === 'vessel') {
+          const midPt = arcPoints[Math.floor(arcPoints.length / 2)]
+          const badgeHtml =
+            mode === 'flight'
+              ? `<div style="background:${isDark ? '#1c1c21' : '#ffffff'};border:1.5px solid ${strokeColor};border-radius:999px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">✈️</div>`
+              : `<div style="background:${isDark ? '#1c1c21' : '#ffffff'};border:1.5px solid ${strokeColor};border-radius:999px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,0.2);">⛴️</div>`
+          L.marker(midPt, {
+            interactive: false,
+            icon: L.divIcon({
+              className: 'custom-arc-badge',
+              html: badgeHtml,
+              iconSize: [24, 24],
+              iconAnchor: [12, 12],
+            }),
+          }).addTo(group)
+        }
 
         const cityMarker = L.circleMarker(toCoord, {
           radius: 7,
@@ -452,7 +600,6 @@ export default function TripRouteMap({
       }
     }
 
-    // Group spot polyline by day when focusing on a day or single city
     const pointsByDay = new Map<number, Array<[number, number]>>()
     filteredPoints.forEach((point) => {
       const coord: [number, number] = [
@@ -496,15 +643,14 @@ export default function TripRouteMap({
       pointsByDay.forEach((coords) => {
         if (coords.length >= 2) {
           L.polyline(coords, {
-            color: '#4262ff',
+            color: isDark ? '#7c92ff' : '#4262ff',
             weight: 3,
-            opacity: 0.82,
+            opacity: 0.85,
           }).addTo(group)
         }
       })
     }
 
-    // If focused on a day that has neither spot pins nor a departure leg, fall back to its city coordinate or trip bounds (never Europe!)
     let cityZoomTarget = false
     if (activeDay !== 'all' && boundsCoords.length === 0) {
       let foundFallbackCity = false
@@ -602,12 +748,12 @@ export default function TripRouteMap({
           }
         } else if (animate) {
           mapInstance.current.flyToBounds(bounds, {
-            padding: [40, 40],
+            padding: [44, 44],
             duration: 0.6,
           })
         } else {
           mapInstance.current.fitBounds(bounds, {
-            padding: [40, 40],
+            padding: [44, 44],
             animate: !reduced,
           })
         }
@@ -619,6 +765,7 @@ export default function TripRouteMap({
   }, [
     activeDay,
     dayCities,
+    isDark,
     origin,
     ready,
     recenterTick,
@@ -673,7 +820,7 @@ export default function TripRouteMap({
           Map tile script could not load ({loadError}). Route coordinates
           summary:{' '}
           {validLegs.length > 0
-            ? validLegs.map((l) => `${l.from_city} -> ${l.to_city}`).join(' | ')
+            ? validLegs.map((l) => `${l.from_city} → ${l.to_city}`).join(' | ')
             : validPoints.map((p) => `D${p.dayIndex} ${p.name}`).join(' · ')}
         </div>
       ) : (
@@ -698,7 +845,7 @@ export default function TripRouteMap({
             <>
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block w-4 border-t-2 border-dashed border-[var(--miro-blue)]" />
-                Flight
+                Flight Arc
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block w-4 border-t-2 border-[var(--miro-ink)]" />
@@ -711,7 +858,9 @@ export default function TripRouteMap({
             </>
           )}
         </div>
-        <span>OpenStreetMap · $0 API key</span>
+        <span>
+          {isDark ? 'CartoDB Dark Matter' : 'CartoDB Voyager'} · $0 API key
+        </span>
       </div>
     </div>
   )

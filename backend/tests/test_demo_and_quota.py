@@ -65,6 +65,7 @@ def test_instant_demos_list_and_detail_consume_zero_quota(client: TestClient) ->
 def test_per_ip_daily_plan_quota_and_proxy_ip_isolation(
     client: TestClient, monkeypatch
 ) -> None:
+    monkeypatch.setattr(quota_service, "QUOTA_ENFORCEMENT_ENABLED", True)
     monkeypatch.setattr(quota_service, "DAILY_FREE_PLANS_PER_IP", 2)
     monkeypatch.setattr(quota_service, "TRUST_PROXY_HEADERS", True)
 
@@ -118,6 +119,7 @@ def test_per_ip_daily_plan_quota_and_proxy_ip_isolation(
 def test_per_ip_hourly_chat_quota_enforced_across_chat_edit_and_memory(
     client: TestClient, monkeypatch
 ) -> None:
+    monkeypatch.setattr(quota_service, "QUOTA_ENFORCEMENT_ENABLED", True)
     monkeypatch.setattr(quota_service, "HOURLY_CHAT_MESSAGES_PER_IP", 2)
     headers = {"cf-connecting-ip": "203.0.113.55"}
 
@@ -153,6 +155,7 @@ def test_per_ip_hourly_chat_quota_enforced_across_chat_edit_and_memory(
 def test_global_daily_kill_switch_triggers_from_observability_record_run(
     client: TestClient, monkeypatch
 ) -> None:
+    monkeypatch.setattr(quota_service, "QUOTA_ENFORCEMENT_ENABLED", True)
     monkeypatch.setattr(quota_service, "MAX_DAILY_GLOBAL_TOKENS", 1000)
     monkeypatch.setattr(quota_service, "MAX_DAILY_GLOBAL_COST_USD", 0.50)
 
@@ -195,6 +198,7 @@ def test_global_daily_total_usage_limit_across_ips(
     client: TestClient, monkeypatch
 ) -> None:
     assert quota_service.MAX_DAILY_GLOBAL_REQUESTS == 100
+    monkeypatch.setattr(quota_service, "QUOTA_ENFORCEMENT_ENABLED", True)
     monkeypatch.setattr(quota_service, "MAX_DAILY_GLOBAL_REQUESTS", 3)
     monkeypatch.setattr(quota_service, "TRUST_PROXY_HEADERS", True)
 

@@ -1,5 +1,4 @@
-import { useMemo, useRef } from 'react'
-import { Button } from '@/components/ui/button'
+import { useEffect, useMemo, useRef } from 'react'
 import { useCompactReflow } from '../../utils/useCompactReflow'
 import type { AgentRunMetrics, SseProgressEvent } from '../../types'
 
@@ -67,6 +66,7 @@ type Props = {
   metrics: AgentRunMetrics | null
   isRunning?: boolean
   compact?: boolean
+  maxListHeightClass?: string
   onCancel?: () => void
 }
 
@@ -76,7 +76,7 @@ export default function SseProgressPanel({
   metrics,
   isRunning = false,
   compact = false,
-  onCancel,
+  maxListHeightClass = 'max-h-56',
 }: Props) {
   const listRef = useRef<HTMLUListElement | null>(null)
   const stepKeys = useMemo(() => steps.map((s) => s.id), [steps])
@@ -94,6 +94,12 @@ export default function SseProgressPanel({
     axis: 'y',
     containerRef: listRef,
   })
+
+  useEffect(() => {
+    if (listRef.current && steps.length > 0) {
+      listRef.current.scrollTop = listRef.current.scrollHeight
+    }
+  }, [steps.length])
 
   if (steps.length === 0 && !statusText) {
     return null
@@ -120,24 +126,13 @@ export default function SseProgressPanel({
           <span className="font-normal text-[var(--miro-slate)]">
             {statusText}
           </span>
-          {isRunning && onCancel && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 px-3 text-[11px]"
-              onClick={onCancel}
-            >
-              Stop
-            </Button>
-          )}
         </div>
       </div>
 
       {steps.length > 0 && (
         <ul
           ref={listRef}
-          className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5"
+          className={`space-y-1.5 ${maxListHeightClass} overflow-y-auto pr-0.5`}
         >
           {steps.map((step) => (
             <li

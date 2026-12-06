@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AgentRunMetrics, Itinerary } from '../../types'
 import {
@@ -17,6 +17,14 @@ export default function ResultOverview({
   latestRunMetrics,
   accentBarClass,
 }: Props) {
+  const [heroFailed, setHeroFailed] = useState(false)
+
+  useEffect(() => {
+    setHeroFailed(false)
+  }, [itinerary.trip_id, itinerary.hero_image_url])
+
+  const showHero = Boolean(itinerary.hero_image_url && !heroFailed)
+
   const displayTips = useMemo(
     () =>
       Array.from(
@@ -38,39 +46,78 @@ export default function ResultOverview({
     [itinerary, latestRunMetrics],
   )
 
+  const titleLabel = itinerary.origin
+    ? `${itinerary.origin} → ${itinerary.destination}`
+    : itinerary.destination
+
   return (
     <Card
       id="sec-overview"
       data-vt-card="true"
       className="rounded-[28px] border-[var(--miro-hairline)] overflow-hidden"
     >
-      <div
-        data-vt-accent="true"
-        className={`h-2 w-full ${accentBarClass || 'bg-[#ffd02f]'}`}
-      />
-      <CardHeader className="pb-4 border-b border-[var(--miro-hairline-soft)]">
-        <CardTitle className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
-            <span
-              data-vt-badge="true"
-              className="inline-block rounded-full bg-[#ffd02f] px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e]"
-            >
-              Trip Board
-            </span>
-            <h2
-              data-vt-title="true"
-              className="w-fit text-2xl sm:text-[32px] font-medium tracking-[-0.5px] leading-[1.2] text-[var(--miro-ink-deep)]"
-            >
-              {itinerary.origin
-                ? `${itinerary.origin} → ${itinerary.destination}`
-                : itinerary.destination}
-            </h2>
+      {showHero ? (
+        <div
+          data-vt-accent="true"
+          className="relative h-48 sm:h-60 w-full overflow-hidden bg-[var(--miro-surface)]"
+        >
+          <img
+            src={itinerary.hero_image_url as string}
+            alt={titleLabel}
+            onError={() => setHeroFailed(true)}
+            className="h-full w-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#050038]/85 via-[#050038]/30 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1.5">
+              <span
+                data-vt-badge="true"
+                className="inline-block rounded-full bg-[#ffd02f] px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e] shadow-xs"
+              >
+                Trip Board
+              </span>
+              <h2
+                data-vt-title="true"
+                className="w-fit text-2xl sm:text-[34px] font-medium tracking-[-0.5px] leading-[1.15] text-white drop-shadow-xs"
+              >
+                {titleLabel}
+              </h2>
+            </div>
+            <code className="text-xs font-normal px-2.5 py-1 rounded-full bg-black/45 text-white/90 border-white/20 backdrop-blur-sm">
+              {itinerary.trip_id}
+            </code>
           </div>
-          <code className="text-xs font-normal px-2.5 py-1 rounded-full">
-            {itinerary.trip_id}
-          </code>
-        </CardTitle>
-      </CardHeader>
+        </div>
+      ) : (
+        <>
+          <div
+            data-vt-accent="true"
+            className={`h-2 w-full ${accentBarClass || 'bg-[#ffd02f]'}`}
+          />
+          <CardHeader className="pb-4 border-b border-[var(--miro-hairline-soft)]">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <span
+                  data-vt-badge="true"
+                  className="inline-block rounded-full bg-[#ffd02f] px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e]"
+                >
+                  Trip Board
+                </span>
+                <h2
+                  data-vt-title="true"
+                  className="w-fit text-2xl sm:text-[32px] font-medium tracking-[-0.5px] leading-[1.2] text-[var(--miro-ink-deep)]"
+                >
+                  {titleLabel}
+                </h2>
+              </div>
+              <code className="text-xs font-normal px-2.5 py-1 rounded-full">
+                {itinerary.trip_id}
+              </code>
+            </CardTitle>
+          </CardHeader>
+        </>
+      )}
+
       <CardContent className="space-y-5 pt-5">
         <div
           data-vt-meta="true"

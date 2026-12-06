@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -14,8 +14,10 @@ import type {
 } from '../../types'
 import SseProgressPanel from './SseProgressPanel'
 import type { SseStepItem } from './SseProgressPanel'
+import { buildSlotChips } from './slotChips'
 import type { MiniBarExpansionOrigin } from '../../utils/motion'
 import { useCompactReflow } from '../../utils/useCompactReflow'
+import { isGenerationProgressStage } from '../../views/GeneratingView'
 
 function offsetDate(daysFromToday: number): string {
   const d = new Date()
@@ -52,6 +54,16 @@ type Props = {
   sseSteps: SseStepItem[]
   sseStatusText: string
   lastMetrics: AgentRunMetrics | null
+  hideInlineProgress?: boolean
+  pendingInitialPrompt?: string | null
+  onConsumeInitialPrompt?: () => void
+  onResetToLanding?: () => void
+  onRegisterCancel?: (cancelFn: (() => void) | null) => void
+  onGenerationCompleted?: (
+    itinerary: Itinerary,
+    metrics?: AgentRunMetrics | null,
+  ) => void
+  onGenerationAborted?: () => void
   onChatSessionChange: (sessionId: string | null) => void
   onGenerated: (
     itinerary: Itinerary,
@@ -76,6 +88,13 @@ export default function ChatPlanner({
   sseSteps,
   sseStatusText,
   lastMetrics,
+  hideInlineProgress = false,
+  pendingInitialPrompt,
+  onConsumeInitialPrompt,
+  onResetToLanding,
+  onRegisterCancel,
+  onGenerationCompleted,
+  onGenerationAborted,
   onChatSessionChange,
   onGenerated,
   onOpenResult,
@@ -97,119 +116,16 @@ export default function ChatPlanner({
   const chatFeedRef = useRef<HTMLDivElement | null>(null)
   const slotsContainerRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const sentInitialPromptRef = useRef<string | null>(null)
   const readyBarRef = useRef<HTMLDivElement | null>(null)
   const readyBadgeRef = useRef<HTMLDivElement | null>(null)
   const readyTitleRef = useRef<HTMLDivElement | null>(null)
   const readyMetaRef = useRef<HTMLDivElement | null>(null)
 
-  const slotChips = useMemo(() => {
-    if (!chatSlots) {
-      return []
-    }
-
-    const chips: Array<{ key: string; label: string; className: string }> = []
-
-    if (chatSlots.origin) {
-      chips.push({
-        key: 'origin',
-        label: `✓ Origin: ${chatSlots.origin}`,
-        className:
-          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
-      })
-    }
-
-    if (chatSlots.destinations.length > 0) {
-      chips.push({
-        key: 'destination',
-        label: `✓ Stops: ${chatSlots.destinations
-          .map((s) => (s.days ? `${s.city} (${s.days}d)` : s.city))
-          .join(' → ')}`,
-        className:
-          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
-      })
-    } else if (chatSlots.destination) {
-      chips.push({
-        key: 'destination',
-        label: `✓ Destination: ${chatSlots.destination}`,
-        className:
-          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
-      })
-    }
-
-    if (chatSlots.start_date && chatSlots.end_date) {
-      chips.push({
-        key: 'dates',
-        label: `✓ Dates: ${chatSlots.start_date} → ${chatSlots.end_date}`,
-        className:
-          'rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]',
-      })
-    }
-
-    if (chatSlots.intercity_transport !== 'auto') {
-      chips.push({
-        key: 'transport',
-        label: `🚆 Mode: ${chatSlots.intercity_transport}`,
-        className:
-          'rounded-full bg-[var(--miro-surface-featured)] px-3 py-1 text-xs font-semibold text-[var(--miro-blue)]',
-      })
-    }
-
-    if (chatSlots.origin) {
-      chips.push({
-        key: 'trip_direction',
-        label: chatSlots.return_to_origin ? '🔄 Round-trip' : '➡ One-way',
-        className:
-          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
-      })
-    }
-
-    if (chatSlots.travelers) {
-      chips.push({
-        key: 'travelers',
-        label: `👥 ${chatSlots.travelers} Travelers`,
-        className:
-          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
-      })
-    }
-
-    if (chatSlots.budget != null) {
-      chips.push({
-        key: 'budget',
-        label: `💰 Budget: $${chatSlots.budget}`,
-        className:
-          'rounded-full bg-[var(--miro-orange-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-orange-dark)]',
-      })
-    }
-
-    if (chatSlots.pace) {
-      chips.push({
-        key: 'pace',
-        label: `⚡ Pace: ${chatSlots.pace}`,
-        className:
-          'rounded-full bg-[var(--miro-rose-light)] px-3 py-1 text-xs font-semibold text-[#1c1c1e] dark:text-[var(--miro-ink)]',
-      })
-    }
-
-    if (chatSlots.hotel_level) {
-      chips.push({
-        key: 'hotel_level',
-        label: `🏨 ${chatSlots.hotel_level}`,
-        className:
-          'rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-xs font-semibold text-[var(--miro-ink)]',
-      })
-    }
-
-    for (const field of missingMandatory) {
-      chips.push({
-        key: `missing:${field}`,
-        label: `Missing: ${field}`,
-        className:
-          'rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]',
-      })
-    }
-
-    return chips
-  }, [chatSlots, missingMandatory])
+  const slotChips = useMemo(
+    () => buildSlotChips(chatSlots, missingMandatory),
+    [chatSlots, missingMandatory],
+  )
 
   const slotKeys = useMemo(() => slotChips.map((c) => c.key), [slotChips])
   const slotLayoutSignature = useMemo(
@@ -268,6 +184,7 @@ export default function ChatPlanner({
       } catch {
         if (!cancelled) {
           onChatSessionChange(null)
+          onResetToLanding?.()
         }
       }
     }
@@ -275,13 +192,27 @@ export default function ChatPlanner({
     return () => {
       cancelled = true
     }
-  }, [chatSessionId, chatHistory.length, onChatSessionChange])
+  }, [chatSessionId, chatHistory.length, onChatSessionChange, onResetToLanding])
 
   useEffect(() => {
     if (chatFeedRef.current) {
       chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight
     }
   }, [chatHistory, isChatStreaming, sseSteps.length, chatItineraryReady])
+
+  const handleStopStreaming = useCallback(() => {
+    abortControllerRef.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    if (!onRegisterCancel) {
+      return
+    }
+    onRegisterCancel(isChatStreaming ? handleStopStreaming : null)
+    return () => {
+      onRegisterCancel(null)
+    }
+  }, [handleStopStreaming, isChatStreaming, onRegisterCancel])
 
   async function handleSendChat(overrideMessage?: string) {
     const raw = (overrideMessage ?? chatInput).trim()
@@ -304,6 +235,7 @@ export default function ChatPlanner({
     const controller = new AbortController()
     abortControllerRef.current = controller
     let streamedMetrics: AgentRunMetrics | null = null
+    const streamState: { sawGeneration: boolean } = { sawGeneration: false }
 
     try {
       const response: AgentChatResponse = await streamChatWithAgent(
@@ -316,7 +248,12 @@ export default function ChatPlanner({
             !chatSessionId && latestItinerary ? latestItinerary : undefined,
         },
         {
-          onProgress: onProgressEvent,
+          onProgress: (ev) => {
+            if (isGenerationProgressStage(ev.stage)) {
+              streamState.sawGeneration = true
+            }
+            onProgressEvent(ev)
+          },
           onMetrics: (m) => {
             streamedMetrics = m
             onMetricsReceived(m)
@@ -333,7 +270,11 @@ export default function ChatPlanner({
 
       if (response.itinerary) {
         setChatItineraryReady(true)
-        onGenerated(response.itinerary, streamedMetrics, false)
+        if (streamState.sawGeneration && onGenerationCompleted) {
+          onGenerationCompleted(response.itinerary, streamedMetrics)
+        } else {
+          onGenerated(response.itinerary, streamedMetrics, false)
+        }
         if (response.status === 'itinerary_updated') {
           toast.success('Itinerary updated from your message!')
         } else {
@@ -343,6 +284,7 @@ export default function ChatPlanner({
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         onProgressError('Generation stopped by user.')
+        onGenerationAborted?.()
         setChatHistory((prev) => [
           ...prev,
           {
@@ -377,17 +319,28 @@ export default function ChatPlanner({
     }
   }
 
-  function handleStopStreaming() {
-    abortControllerRef.current?.abort()
-  }
+  const handleSendChatRef = useRef(handleSendChat)
+  handleSendChatRef.current = handleSendChat
+
+  useEffect(() => {
+    const prompt = pendingInitialPrompt?.trim()
+    if (!prompt || sentInitialPromptRef.current === prompt) {
+      return
+    }
+    sentInitialPromptRef.current = prompt
+    onConsumeInitialPrompt?.()
+    void handleSendChatRef.current(prompt)
+  }, [onConsumeInitialPrompt, pendingInitialPrompt])
 
   function handleResetChat() {
+    sentInitialPromptRef.current = null
     onChatSessionChange(null)
     setChatHistory([])
     setChatSlots(null)
     setMissingMandatory([])
     setChatItineraryReady(false)
     onResetProgress()
+    onResetToLanding?.()
   }
 
   return (
@@ -511,7 +464,7 @@ export default function ChatPlanner({
           )}
 
           {/* Inline Live SSE Progress inside chat feed */}
-          {isChatStreaming && (
+          {isChatStreaming && !hideInlineProgress && (
             <div className="self-start w-full max-w-[92%]">
               <SseProgressPanel
                 compact
