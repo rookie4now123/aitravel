@@ -7,10 +7,10 @@ import {
 import type { TravelLeg } from '../types'
 import { prefersReducedMotion } from '../utils/motion'
 
-const CARTO_LIGHT_URL =
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'
-const CARTO_DARK_URL =
-  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+const CARTO_LIGHT_URL = 
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5mcr_1_5ff64b2db22f6393fe278d37'
+const CARTO_DARK_URL = 
+  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=cb1_5mcr_1_5ff64b2db22f6393fe278d37'
 const CARTO_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
 
