@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { getAgentMetrics, getQuotaStatus } from '../../services/api'
 import type { AgentObservabilitySummary, QuotaStatus } from '../../types'
@@ -27,6 +29,7 @@ type Props = {
 }
 
 export default function AgentObservabilityPanel({ active }: Props) {
+  const { t } = useTranslation()
   const [metrics, setMetrics] = useState<AgentObservabilitySummary | null>(null)
   const [quota, setQuota] = useState<QuotaStatus | null>(null)
   const [metricsLoading, setMetricsLoading] = useState(false)
@@ -75,7 +78,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
     <Card className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>Agent Observability Dashboard</span>
+          <span>{t('memory.observabilityTitle')}</span>
           <Button
             type="button"
             variant="outline"
@@ -83,7 +86,9 @@ export default function AgentObservabilityPanel({ active }: Props) {
             disabled={metricsLoading}
             onClick={loadMetrics}
           >
-            {metricsLoading ? 'Refreshing...' : 'Refresh Metrics'}
+            {metricsLoading
+              ? t('memory.refreshing')
+              : t('memory.refreshMetrics')}
           </Button>
         </CardTitle>
       </CardHeader>
@@ -91,7 +96,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-5 text-center">
             <div className="text-xs font-medium text-[var(--miro-slate)]">
-              Total Agent Runs
+              {t('memory.totalRuns')}
             </div>
             <div className="text-3xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
               {metrics?.total_runs_recorded ?? 0}
@@ -99,7 +104,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
           </div>
           <div className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-5 text-center">
             <div className="text-xs font-medium text-[var(--miro-slate)]">
-              Avg Latency
+              {t('memory.avgLatency')}
             </div>
             <div className="text-3xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
               {metrics
@@ -109,7 +114,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
           </div>
           <div className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-5 text-center">
             <div className="text-xs font-medium text-[var(--miro-slate)]">
-              Total Tokens
+              {t('memory.totalTokens')}
             </div>
             <div className="text-3xl font-medium tracking-tight mt-1.5 text-[var(--miro-ink-deep)]">
               {(metrics?.total_tokens ?? 0).toLocaleString()}
@@ -117,7 +122,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
           </div>
           <div className="rounded-2xl border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] p-5 text-center">
             <div className="text-xs font-medium text-[var(--miro-blue)]">
-              Est. Total Cost
+              {t('memory.estimatedCost')}
             </div>
             <div className="text-3xl font-medium tracking-tight mt-1.5 text-[var(--miro-blue)]">
               ${(metrics?.total_estimated_cost_usd ?? 0).toFixed(4)}

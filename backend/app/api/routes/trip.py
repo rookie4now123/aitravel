@@ -2,7 +2,7 @@ import json
 import queue
 import threading
 from typing import Any, Callable
-
+from app.core.i18n import resolve_language
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
@@ -44,6 +44,13 @@ _STREAM_END = object()
 def _format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
+def _with_resolved_language(payload, http_request: Request):
+    """Resolve explicit body `language` or HTTP `Accept-Language` header into a supported code."""
+    resolved = resolve_language(
+        getattr(payload, "language", None),
+        http_request.headers.get("accept-language"),
+    )
+    return payload.model_copy(update={"language": resolved})
 
 def _create_sse_response(
     worker_fn: Callable[[Callable[[str, dict[str, Any]], None]], Any],
@@ -144,32 +151,31 @@ def read_quota_status(http_request: Request) -> dict[str, Any]:
 def generate_trip(request: TripRequest, http_request: Request) -> Itinerary:
     """Generate structured itinerary using the standard single-shot workflow."""
     enforce_and_consume_plan_quota(extract_client_ip(http_request))
-    return generate_trip_itinerary(request)
+    return generate_trip_itinerary(_with_resolved_language(request, http_request))
 
 
 @router.post("/agent/generate", response_model=Itinerary)
 def generate_trip_with_agent(request: TripRequest, http_request: Request) -> Itinerary:
     """Generate structured itinerary using the 5-tool + Critic AI agent."""
     enforce_and_consume_plan_quota(extract_client_ip(http_request))
-    return generate_agent_trip_itinerary(request)
+    return generate_agent_trip_itinerary(_with_resolved_language(request, http_request))
 
 
 @router.post("/agent/generate/stream")
 def stream_trip_with_agent(request: TripRequest, http_request: Request) -> StreamingResponse:
-    """Stream live agent tool/critic progress, metrics, and final Itinerary via SSE."""
-    # Check BEFORE opening SSE stream so blocked clients receive a real HTTP 429
     enforce_and_consume_plan_quota(extract_client_ip(http_request))
+    localized_req = _with_resolved_language(request, http_request)
     return _create_sse_response(
-        lambda emit: generate_agent_trip_itinerary(request, on_event=emit)
+        lambda emit: generate_agent_trip_itinerary(localized_req, on_event=emit)
     )
 
 
 @router.post("/agent/chat", response_model=AgentChatResponse)
 def chat_with_travel_agent(request: AgentChatRequest, http_request: Request) -> AgentChatResponse:
-    """Conversational travel agent endpoint (intake, clarification, 5-tool generation, and editing)."""
     client_ip = extract_client_ip(http_request)
     enforce_and_consume_chat_quota(client_ip)
-    return handle_agent_chat(request, client_ip=client_ip)
+    localized_req = _with_resolved_language(request, http_request)
+    return handle_agent_chat(localized_req, client_ip=client_ip)
 
 
 @router.post("/agent/chat/stream")
@@ -177,11 +183,11 @@ def stream_chat_with_travel_agent(
     request: AgentChatRequest,
     http_request: Request,
 ) -> StreamingResponse:
-    """Stream live conversational travel agent progress, metrics, and AgentChatResponse via SSE."""
     client_ip = extract_client_ip(http_request)
     enforce_and_consume_chat_quota(client_ip)
+    localized_req = _with_resolved_language(request, http_request)
     return _create_sse_response(
-        lambda emit: handle_agent_chat(request, on_event=emit, client_ip=client_ip)
+        lambda emit: handle_agent_chat(localized_req, on_event=emit, client_ip=client_ip)
     )
 
 
@@ -205,7 +211,7 @@ def edit_trip(request: TripEditRequest, http_request: Request) -> Itinerary:
     """Export updated itinerary based on user edit instructions."""
     enforce_and_consume_chat_quota(extract_client_ip(http_request))
     try:
-        return edit_trip_itinerary(request)
+        return edit_trip_itinerary(_with_resolved_language(request, http_request))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

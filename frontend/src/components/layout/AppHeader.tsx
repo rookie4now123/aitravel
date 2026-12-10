@@ -6,7 +6,10 @@ import {
   useState,
 } from 'react'
 import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
+import LanguageSwitcher from './LanguageSwitcher'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
@@ -123,6 +126,7 @@ export default function AppHeader({
   onShowHistory,
   onShowMemory,
 }: Props) {
+  const { t } = useTranslation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [drawerMounted, setDrawerMounted] = useState(false)
   const headerRef = useRef<HTMLElement | null>(null)
@@ -343,7 +347,7 @@ export default function AppHeader({
   }> = [
     {
       key: 'home',
-      label: 'Workspace',
+      label: t('nav.workspace'),
       onClick: () => {
         onShowHome()
         setMobileMenuOpen(false)
@@ -352,7 +356,9 @@ export default function AppHeader({
     },
     {
       key: 'result',
-      label: tripLabel ? `Board: ${tripLabel}` : 'Trip Board',
+      label: tripLabel
+        ? t('nav.boardLabel', { destination: tripLabel })
+        : t('nav.tripBoard'),
       onClick: () => {
         onShowResult()
         setMobileMenuOpen(false)
@@ -362,7 +368,7 @@ export default function AppHeader({
     },
     {
       key: 'history',
-      label: 'Saved Trips',
+      label: t('nav.savedTrips'),
       onClick: () => {
         onShowHistory()
         setMobileMenuOpen(false)
@@ -371,7 +377,7 @@ export default function AppHeader({
     },
     {
       key: 'memory',
-      label: 'Preferences & Metrics',
+      label: t('nav.preferencesMetrics'),
       onClick: () => {
         onShowMemory()
         setMobileMenuOpen(false)
@@ -414,10 +420,10 @@ export default function AppHeader({
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
-                  ai.travel
+                  {t('common.brandName')}
                 </span>
                 <span className="hidden sm:inline-block lg:hidden xl:inline-block rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
-                  Visual Board
+                  {t('common.visualBoard')}
                 </span>
               </div>
             </button>
@@ -457,38 +463,42 @@ export default function AppHeader({
             >
               <ThemePillButton
                 mode="light"
-                title="Light Mode"
+                title={t('nav.themeLight')}
                 icon={<Sun className="h-3.5 w-3.5" />}
-                label="Light"
+                label={t('nav.themeLight')}
                 hideLabelClass="hidden md:inline lg:hidden xl:inline"
                 onClick={() => onChangeThemeMode('light')}
               />
               <ThemePillButton
                 mode="dark"
-                title="Dark Mode"
+                title={t('nav.themeDark')}
                 icon={<Moon className="h-3.5 w-3.5" />}
-                label="Dark"
+                label={t('nav.themeDark')}
                 hideLabelClass="hidden md:inline lg:hidden xl:inline"
                 onClick={() => onChangeThemeMode('dark')}
               />
               <ThemePillButton
                 mode="auto"
-                title="Follow System Theme"
+                title={t('nav.themeAuto')}
                 icon={<Monitor className="h-3.5 w-3.5" />}
-                label="Auto"
+                label={t('nav.themeAuto')}
                 hideLabelClass="hidden xl:inline"
                 onClick={() => onChangeThemeMode('auto')}
               />
             </SegmentedPillGroup>
 
+            <div className="hidden sm:block">
+              <LanguageSwitcher compact />
+            </div>
+
             <button
               type="button"
               onClick={onShowMemory}
-              title="Manage Visitor/Member Preferences & Agent Metrics"
+              title={t('nav.preferencesMetrics')}
               className="inline-flex items-center gap-2 rounded-full border border-[var(--miro-hairline-strong)] bg-[var(--miro-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--miro-ink)] hover:bg-[var(--miro-surface)] transition cursor-pointer"
             >
               <span className="truncate max-w-[110px]">
-                {activeUserId ? activeUserId : 'Visitor'}
+                {activeUserId ? activeUserId : t('nav.visitor')}
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
@@ -497,7 +507,8 @@ export default function AppHeader({
                     : 'bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]'
                 }`}
               >
-                {activeMemCount} {activeUserId ? 'mem' : 'prefs'}
+                {activeMemCount}{' '}
+                {activeUserId ? t('nav.memSuffix') : t('nav.prefsSuffix')}
               </span>
             </button>
 
@@ -507,7 +518,7 @@ export default function AppHeader({
                 onClick={onShowHome}
                 className="hidden md:inline-flex lg:hidden xl:inline-flex"
               >
-                Plan new trip
+                {t('nav.planNewTrip')}
               </Button>
             )}
 
@@ -515,7 +526,9 @@ export default function AppHeader({
             <button
               ref={hamburgerRef}
               type="button"
-              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-label={
+                mobileMenuOpen ? t('nav.closeMenu') : t('nav.openMenu')
+              }
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-nav-drawer"
               onKeyDown={(e) => {
@@ -577,30 +590,42 @@ export default function AppHeader({
 
             <div
               data-drawer-item="true"
-              className="flex items-center justify-between pt-2 border-t border-[var(--miro-hairline-soft)]"
+              className="space-y-2.5 pt-2 border-t border-[var(--miro-hairline-soft)]"
             >
-              <span className="text-xs font-medium text-[var(--miro-slate)]">
-                Appearance
-              </span>
-              <SegmentedPillGroup
-                value={themeMode}
-                role="group"
-                aria-label="Mobile theme mode"
-                className="inline-flex rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1 text-xs"
-                pillClassName="bg-[var(--miro-canvas)] shadow-xs"
-              >
-                {(['light', 'dark', 'auto'] as ThemeMode[]).map((mode) => (
-                  <ThemePillButton
-                    key={mode}
-                    mode={mode}
-                    title={`${mode} mode`}
-                    icon={null}
-                    label={mode.charAt(0).toUpperCase() + mode.slice(1)}
-                    hideLabelClass=""
-                    onClick={() => onChangeThemeMode(mode)}
-                  />
-                ))}
-              </SegmentedPillGroup>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--miro-slate)]">
+                  {t('nav.appearance')}
+                </span>
+                <SegmentedPillGroup
+                  value={themeMode}
+                  role="group"
+                  aria-label="Mobile theme mode"
+                  className="inline-flex rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1 text-xs"
+                  pillClassName="bg-[var(--miro-canvas)] shadow-xs"
+                >
+                  {(
+                    [
+                      ['light', t('nav.themeLight')],
+                      ['dark', t('nav.themeDark')],
+                      ['auto', t('nav.themeAuto')],
+                    ] as Array<[ThemeMode, string]>
+                  ).map(([mode, modeLabel]) => (
+                    <ThemePillButton
+                      key={mode}
+                      mode={mode}
+                      title={modeLabel}
+                      icon={null}
+                      label={modeLabel}
+                      hideLabelClass=""
+                      onClick={() => onChangeThemeMode(mode)}
+                    />
+                  ))}
+                </SegmentedPillGroup>
+              </div>
+
+              <div className="flex items-center justify-end sm:hidden">
+                <LanguageSwitcher />
+              </div>
             </div>
           </div>
         )}

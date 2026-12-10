@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import '../i18n'
 import TripRouteMap from '../components/TripRouteMap'
 import type { TripMapPoint } from '../components/TripRouteMap'
 import AiAdjustmentCard from '../components/result/AiAdjustmentCard'
@@ -53,6 +55,7 @@ export default function Result({
   onUpdated,
   onSaved,
 }: Props) {
+  const { t, i18n } = useTranslation()
   const [saving, setSaving] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [exportingMarkdown, setExportingMarkdown] = useState(false)
@@ -132,7 +135,7 @@ export default function Result({
         if (!cancelled) {
           setWeatherByCity(nextMap)
           if (Object.keys(nextMap).length === 0) {
-            setWeatherError('Failed to load weather forecasts.')
+            setWeatherError(t('result.weatherError'))
           }
         }
       } finally {
@@ -146,7 +149,7 @@ export default function Result({
     return () => {
       cancelled = true
     }
-  }, [weatherKey])
+  }, [weatherKey, i18n.language, t])
 
   const mapPoints = useMemo<TripMapPoint[]>(() => {
     if (!itinerary) {
@@ -321,16 +324,15 @@ export default function Result({
         <Card className="w-full max-w-md rounded-[28px] border-[var(--miro-hairline)]">
           <CardContent className="text-center p-8 space-y-4">
             <span className="inline-block rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]">
-              Empty Board
+              {t('result.emptyBadge')}
             </span>
             <h2 className="text-2xl font-medium text-[var(--miro-ink-deep)]">
-              No Itinerary Loaded Yet
+              {t('result.emptyTitle')}
             </h2>
             <p className="text-sm text-[var(--miro-slate)] leading-relaxed">
-              Plan a trip on the Workspace page or open a saved itinerary from
-              Saved Trips.
+              {t('result.emptyDescription')}
             </p>
-            <Button onClick={onBackHome}>Go to Workspace</Button>
+            <Button onClick={onBackHome}>{t('result.goToWorkspace')}</Button>
           </CardContent>
         </Card>
       </div>
@@ -392,10 +394,10 @@ export default function Result({
             <div className="miro-whiteboard-mockup overflow-hidden">
               <div className="px-6 py-4 border-b border-[var(--miro-hairline-soft)] flex items-center justify-between gap-2">
                 <h3 className="text-[20px] font-medium text-[var(--miro-ink-deep)]">
-                  🗺️ Interactive Route Map
+                  🗺️ {t('result.interactiveMapTitle')}
                 </h3>
                 <span className="rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--miro-slate)]">
-                  Live Canvas
+                  {t('result.liveCanvas')}
                 </span>
               </div>
               <div className="p-5">

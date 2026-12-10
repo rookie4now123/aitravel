@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { TFunction } from 'i18next'
 import { Check, Loader2, Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import i18n from '../i18n'
 import type { SseStepItem } from '../components/plan/SseProgressPanel'
 import type { AgentRunMetrics, Itinerary } from '../types'
 import { prefersReducedMotion } from '../utils/motion'
@@ -29,27 +32,29 @@ export type GenerationProgressSummary = {
   activePhaseIndex: number
 }
 
-const MILESTONE_LABELS = [
-  'Understand',
-  'Research Tools',
-  'Draft Plan',
-  'Quality Check',
-]
+const MILESTONE_KEYS = [
+  'generating.milestones.understand',
+  'generating.milestones.researchTools',
+  'generating.milestones.draftPlan',
+  'generating.milestones.qualityCheck',
+] as const
 
 export function computeGenerationProgress(
   steps: SseStepItem[],
   isCompleted: boolean,
+  translate?: TFunction,
 ): GenerationProgressSummary {
+  const t = translate ?? i18n.t.bind(i18n)
   if (isCompleted) {
     return {
       percent: 100,
-      phaseLabel: 'Trip board ready! Opening your Trip Board...',
+      phaseLabel: t('generating.phases.ready'),
       activePhaseIndex: 4,
     }
   }
 
   let percent = 8
-  let phaseLabel = 'Initializing AI travel planner...'
+  let phaseLabel = t('generating.phases.initializing')
   let activePhaseIndex = 0
   let toolStartCount = 0
   let toolEndCount = 0
@@ -59,28 +64,28 @@ export function computeGenerationProgress(
       case 'intake':
         if (percent < 14) {
           percent = 14
-          phaseLabel = 'Understanding your travel request...'
+          phaseLabel = t('generating.phases.understanding')
           activePhaseIndex = 0
         }
         break
       case 'memory_recall':
         if (percent < 18) {
           percent = 18
-          phaseLabel = step.message || 'Recalling saved travel preferences...'
+          phaseLabel = step.message || t('generating.phases.understanding')
           activePhaseIndex = 0
         }
         break
       case 'agent_start':
         if (percent < 22) {
           percent = 22
-          phaseLabel = 'Launching 5-tool AI travel planner...'
+          phaseLabel = t('generating.phases.launching')
           activePhaseIndex = 1
         }
         break
       case 'editing':
         if (percent < 45) {
           percent = 45
-          phaseLabel = 'Updating your itinerary...'
+          phaseLabel = t('generating.phases.updating')
           activePhaseIndex = 2
         }
         break
@@ -93,8 +98,7 @@ export function computeGenerationProgress(
         if (toolPct > percent) {
           percent = toolPct
         }
-        phaseLabel =
-          step.message || 'Gathering routes, weather & local guides...'
+        phaseLabel = step.message || t('generating.phases.gathering')
         activePhaseIndex = 1
         break
       }
@@ -104,8 +108,7 @@ export function computeGenerationProgress(
         if (toolPct > percent) {
           percent = toolPct
         }
-        phaseLabel =
-          step.message || 'Verifying routes, weather & local guides...'
+        phaseLabel = step.message || t('generating.phases.verifying')
         activePhaseIndex = 1
         break
       }
@@ -113,21 +116,21 @@ export function computeGenerationProgress(
         if (percent < 76) {
           percent = 76
         }
-        phaseLabel = 'Drafting your multi-day itinerary...'
+        phaseLabel = t('generating.phases.drafting')
         activePhaseIndex = 2
         break
       case 'critic_start':
         if (percent < 86) {
           percent = 86
         }
-        phaseLabel = 'Quality Critic reviewing route, weather & budget...'
+        phaseLabel = t('generating.phases.critic')
         activePhaseIndex = 3
         break
       case 'revision':
         if (percent < 91) {
           percent = 91
         }
-        phaseLabel = 'Refining itinerary from Quality Critic feedback...'
+        phaseLabel = t('generating.phases.refining')
         activePhaseIndex = 3
         break
       case 'critic_result':
@@ -135,16 +138,14 @@ export function computeGenerationProgress(
         if (percent < 94) {
           percent = 94
         }
-        phaseLabel = 'Finalizing trip board...'
+        phaseLabel = t('generating.phases.finalizing')
         activePhaseIndex = 3
         break
       case 'assembling':
         if (percent < 97) {
           percent = 97
         }
-        phaseLabel =
-          step.message ||
-          'Calculating exact group budget and finalizing trip board...'
+        phaseLabel = step.message || t('generating.phases.finalizing')
         activePhaseIndex = 3
         break
       default:
@@ -186,6 +187,7 @@ export default function GeneratingView({
   onBackToChat,
   onCompleteJump,
 }: Props) {
+  const { t } = useTranslation()
   const [activeIndex, setActiveIndex] = useState(() =>
     steps.length > 0 ? 0 : -1,
   )
@@ -276,8 +278,8 @@ export default function GeneratingView({
   }, [steps, activeIndex, isCompletedReady])
 
   const progress = useMemo(
-    () => computeGenerationProgress(stepsThroughCurrent, isCompletedReady),
-    [stepsThroughCurrent, isCompletedReady],
+    () => computeGenerationProgress(stepsThroughCurrent, isCompletedReady, t),
+    [stepsThroughCurrent, isCompletedReady, t],
   )
 
   const inferredRouteTitle = useMemo(() => {
@@ -295,13 +297,13 @@ export default function GeneratingView({
     completedItinerary?.destination ||
     inferredRouteTitle ||
     tripLabel ||
-    'Building Your Personalized Trip Board'
+    t('generating.titleFallback')
 
   const panelStatusText = isCompletedReady
-    ? statusText || 'Completed'
+    ? statusText || t('generating.completed')
     : errorMessage
       ? errorMessage
-      : 'Streaming live SSE agent progress...'
+      : t('generating.streamingProgress')
 
   return (
     <div className="min-h-screen w-full miro-board-grid px-4 sm:px-8 py-8 sm:py-12">
@@ -330,10 +332,10 @@ export default function GeneratingView({
                   <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
                 )}
                 {errorMessage
-                  ? 'Generation Interrupted'
+                  ? t('generating.badgeInterrupted')
                   : isCompletedReady
-                    ? 'Completed'
-                    : 'Generating Trip Board'}
+                    ? t('generating.badgeCompleted')
+                    : t('generating.badgeGenerating')}
               </span>
               <span className="text-xs font-mono text-[var(--miro-slate)]">
                 {formatElapsed(elapsedSeconds)}
@@ -358,7 +360,7 @@ export default function GeneratingView({
           <div className="space-y-3">
             <div
               role="progressbar"
-              aria-label="Itinerary generation progress"
+              aria-label={t('generating.progressAria')}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={progress.percent}
@@ -378,7 +380,8 @@ export default function GeneratingView({
 
             {/* 4-Stage Milestone Pills */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {MILESTONE_LABELS.map((label, idx) => {
+              {MILESTONE_KEYS.map((key, idx) => {
+                const label = t(key)
                 const isDone =
                   isCompletedReady || idx < progress.activePhaseIndex
                 const isActive =
@@ -387,7 +390,7 @@ export default function GeneratingView({
                   idx === progress.activePhaseIndex
                 return (
                   <div
-                    key={label}
+                    key={key}
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
                       isDone
                         ? 'border-[var(--miro-teal)]/35 bg-[var(--miro-teal-light)] text-[var(--miro-moss-dark)]'
@@ -419,14 +422,14 @@ export default function GeneratingView({
           <div className="rounded-2xl border border-[var(--miro-red-border)] bg-[var(--miro-red-bg)] px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[var(--miro-red-ink)]">
             <span>{errorMessage}</span>
             <Button type="button" size="sm" onClick={onBackToChat}>
-              Back to AI Chat
+              {t('generating.backToChat')}
             </Button>
           </div>
         )}
 
         {/* Single-Line One-Step-at-a-Time Live SSE Ticker */}
         <section
-          aria-label="Live Agent Execution"
+          aria-label={t('generating.liveAgentExecution')}
           className="rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-5 space-y-3 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[var(--miro-ink)]">
@@ -438,7 +441,7 @@ export default function GeneratingView({
                     : 'bg-[var(--miro-success)]'
                 }`}
               />
-              ⚡ Live Agent Execution
+              ⚡ {t('generating.liveAgentExecution')}
             </span>
             <div className="flex items-center gap-2">
               <span className="font-normal text-[var(--miro-slate)]">
@@ -477,9 +480,14 @@ export default function GeneratingView({
 
           {isCompletedReady && metrics && (
             <div className="text-[11px] text-[var(--miro-slate)] font-mono pt-1 border-t border-[var(--miro-hairline-soft)]">
-              Run: {metrics.run_id} · LLM Calls: {metrics.llm_call_count} ·
-              Tools: {metrics.tool_call_count} · Revision:{' '}
-              {metrics.revision_triggered ? 'Yes' : 'No'}
+              {t('generating.runSummary', {
+                runId: metrics.run_id,
+                llmCalls: metrics.llm_call_count,
+                toolCalls: metrics.tool_call_count,
+                revision: metrics.revision_triggered
+                  ? t('generating.yes')
+                  : t('generating.no'),
+              })}
             </div>
           )}
         </section>

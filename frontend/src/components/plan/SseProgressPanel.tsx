@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
+import { getCurrentLanguage } from '../../i18n'
+import { translateSseEvent } from '../../utils/i18nHelpers'
 import { useCompactReflow } from '../../utils/useCompactReflow'
 import type { AgentRunMetrics, SseProgressEvent } from '../../types'
 
@@ -16,6 +19,10 @@ export function applySseProgressEvent(
   ev: SseProgressEvent,
 ): SseStepItem[] {
   const next = [...prev]
+  const resolvedMessage =
+    getCurrentLanguage() !== 'en' || !ev.message
+      ? translateSseEvent(ev)
+      : ev.message
   if (ev.stage === 'tool_end' && ev.tool) {
     for (let i = next.length - 1; i >= 0; i -= 1) {
       if (
@@ -25,7 +32,7 @@ export function applySseProgressEvent(
       ) {
         next[i] = {
           ...next[i],
-          message: ev.message,
+          message: resolvedMessage,
           status: ev.ok === false ? 'warn' : 'done',
           durationMs: ev.duration_ms,
         }
@@ -53,7 +60,7 @@ export function applySseProgressEvent(
     id: `${Date.now()}_${updated.length}`,
     stage: ev.stage,
     tool: ev.tool,
-    message: ev.message,
+    message: resolvedMessage,
     status: itemStatus,
     durationMs: ev.duration_ms,
   })
@@ -78,6 +85,7 @@ export default function SseProgressPanel({
   compact = false,
   maxListHeightClass = 'max-h-56',
 }: Props) {
+  const { t } = useTranslation()
   const listRef = useRef<HTMLUListElement | null>(null)
   const stepKeys = useMemo(() => steps.map((s) => s.id), [steps])
   const layoutSignature = useMemo(
@@ -120,7 +128,7 @@ export default function SseProgressPanel({
                 : 'bg-[var(--miro-success)]'
             }`}
           />
-          ⚡ Live Agent Execution
+          ⚡ {t('generating.liveAgentExecution')}
         </span>
         <div className="flex items-center gap-2">
           <span className="font-normal text-[var(--miro-slate)]">
@@ -167,9 +175,14 @@ export default function SseProgressPanel({
 
       {metrics && (
         <div className="text-[11px] text-[var(--miro-slate)] font-mono pt-1 border-t border-[var(--miro-hairline-soft)]">
-          Run: {metrics.run_id} · LLM Calls: {metrics.llm_call_count} · Tools:{' '}
-          {metrics.tool_call_count} · Revision:{' '}
-          {metrics.revision_triggered ? 'Yes' : 'No'}
+          {t('generating.runSummary', {
+            runId: metrics.run_id,
+            llmCalls: metrics.llm_call_count,
+            toolCalls: metrics.tool_call_count,
+            revision: metrics.revision_triggered
+              ? t('generating.yes')
+              : t('generating.no'),
+          })}
         </div>
       )}
     </div>

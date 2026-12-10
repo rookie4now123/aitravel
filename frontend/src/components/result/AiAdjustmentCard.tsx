@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Select,
@@ -37,6 +39,7 @@ export default function AiAdjustmentCard({
   guestMemories,
   onUpdated,
 }: Props) {
+  const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
   const [editScope, setEditScope] = useState(
     `day_${itinerary.days[0]?.day_index ?? 1}`,
@@ -128,16 +131,16 @@ export default function AiAdjustmentCard({
       <CardHeader className="border-b border-[var(--miro-blue)]/15 pb-4">
         <CardTitle className="flex items-center gap-2.5">
           <span className="rounded-full bg-[var(--miro-blue)] px-3 py-0.5 text-xs font-semibold text-white">
-            AI Co-Pilot
+            {t('result.aiCopilot')}
           </span>
-          <span>Intelligent Adjustment &amp; Q&amp;A</span>
+          <span>{t('result.aiAdjustmentTitle')}</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3.5 pt-5">
         <div className="flex flex-wrap gap-3 items-end">
           <div className="flex-1 min-w-[240px]">
             <label className="block text-xs font-medium mb-1.5 text-[var(--miro-slate)]">
-              Target Day or Question
+              {t('result.targetDayOrQuestion')}
             </label>
             <Select value={editScope} onValueChange={setEditScope}>
               <SelectTrigger>
@@ -155,7 +158,7 @@ export default function AiAdjustmentCard({
                   </SelectItem>
                 ))}
                 <SelectItem value="ask_question">
-                  💬 Ask a Question or Full-Trip Chat Update
+                  💬 {t('result.askQuestionOption')}
                 </SelectItem>
               </SelectContent>
             </Select>
@@ -166,10 +169,10 @@ export default function AiAdjustmentCard({
             onClick={handleEditOrQuestion}
           >
             {editing
-              ? 'Working...'
+              ? t('result.working')
               : editScope === 'ask_question'
-                ? 'Ask Assistant'
-                : 'Apply Adjustment'}
+                ? t('result.askAssistant')
+                : t('result.applyAdjustment')}
           </Button>
         </div>
 
@@ -178,8 +181,8 @@ export default function AiAdjustmentCard({
           value={editInstruction}
           placeholder={
             editScope === 'ask_question'
-              ? "e.g., 'What should I pack for Miami?' or 'Swap Day 2 and Day 3'"
-              : "e.g., 'Make this day more relaxed with indoor museums and a sunset dinner spot'"
+              ? t('result.questionPlaceholder')
+              : t('result.adjustmentPlaceholder')
           }
           onChange={(e) => setEditInstruction(e.target.value)}
         />

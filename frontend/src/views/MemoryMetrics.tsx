@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
 } from '@/components/ui/SegmentedPillGroup'
+import '../i18n'
 import AccountMemoryPanel from '../components/memory/AccountMemoryPanel'
 import AgentObservabilityPanel from '../components/memory/AgentObservabilityPanel'
 import type { GuestMemoryItem } from '../types'
@@ -57,6 +59,7 @@ export default function MemoryMetrics({
   onUpdateGuestMemories,
   onMemberMemoryCountChange,
 }: Props) {
+  const { t } = useTranslation()
   const [activeTab, setActiveTab] = useState<'profile' | 'metrics'>('profile')
   const subtabPaneRef = useRef<HTMLDivElement | null>(null)
   const activeTabRef = useRef<'profile' | 'metrics'>('profile')
@@ -87,12 +90,12 @@ export default function MemoryMetrics({
         >
           <MemoryTabButton
             value="profile"
-            label="👤 Profile & Preferences"
+            label={`👤 ${t('memory.profileTab')}`}
             onClick={() => switchTab('profile')}
           />
           <MemoryTabButton
             value="metrics"
-            label="📊 Developer Metrics"
+            label={`📊 ${t('memory.metricsTab')}`}
             onClick={() => switchTab('metrics')}
           />
         </SegmentedPillGroup>

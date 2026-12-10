@@ -5,27 +5,30 @@ import math
 from uuid import uuid4
 
 from pydantic import ValidationError
+
 from app.agents.chat_intake_agent import ChatTurnAnalysis, analyze_chat_turn
+from app.agents.travel_agent import EventCallback
+from app.core.config import LLM_MODEL
+from app.core.i18n import get_chat_message, resolve_language
 from app.schemas.chat import (
     AgentChatRequest,
     AgentChatResponse,
     ChatMessageItem,
     TripSlots,
 )
-from app.schemas.trip import MAX_TRIP_DAYS, TripEditRequest, TripRequest, DestinationStop
+from app.schemas.trip import DestinationStop, MAX_TRIP_DAYS, TripEditRequest, TripRequest
 from app.services.chat_storage_service import (
     ChatSessionState,
     get_chat_session,
     save_chat_session,
 )
+from app.services.observability_service import AgentRunTracker, record_run
+from app.services.quota_service import enforce_and_consume_plan_quota
 from app.services.trip_service import (
     edit_trip_itinerary,
     generate_agent_trip_itinerary,
 )
-from app.services.quota_service import enforce_and_consume_plan_quota
-from app.agents.travel_agent import EventCallback
-from app.core.config import LLM_MODEL
-from app.services.observability_service import AgentRunTracker, record_run
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -139,7 +142,7 @@ def _validate_mandatory_slots(slots: TripSlots) -> tuple[list[str], str | None]:
     Returns (missing_mandatory_list, date_error_message_or_none).
     """
     missing: list[str] = []
-    if not slots.destination or not slots.destination.strip():
+    if not slots.destinations and (not slots.destination or not slots.destination.strip()):
         missing.append("destination")
 
     if not slots.start_date or not slots.end_date:
@@ -155,12 +158,18 @@ def _validate_mandatory_slots(slots: TripSlots) -> tuple[list[str], str | None]:
 
     if end_dt < start_dt:
         missing.append("dates")
-        return missing, f"The end date ({end_dt.isoformat()}) is earlier than the start date ({start_dt.isoformat()})."
+        return (
+            missing,
+            f"The end date ({end_dt.isoformat()}) is earlier than the start date ({start_dt.isoformat()}).",
+        )
 
     day_count = (end_dt - start_dt).days + 1
     if day_count > MAX_TRIP_DAYS:
         missing.append("dates")
-        return missing, f"Trips currently support up to {MAX_TRIP_DAYS} days (requested {day_count} days)."
+        return (
+            missing,
+            f"Trips currently support up to {MAX_TRIP_DAYS} days (requested {day_count} days).",
+        )
 
     return missing, None
 
@@ -169,50 +178,58 @@ def _build_missing_mandatory_message(
     slots: TripSlots,
     missing: list[str],
     date_error: str | None = None,
+    lang: str = "en",
 ) -> str:
     if date_error:
-        return (
-            f"{date_error} Could you please share valid start and end dates "
-            f"(for example, 'Nov 25 to Nov 28')?"
-        )
+        return get_chat_message(lang, "date_error", date_error=date_error)
 
     if "destination" in missing and "dates" in missing:
-        return (
-            "I'd love to plan your trip! To get started, please tell me both your "
-            "**destination** and **travel dates** (both are required)—and feel free to include "
-            "any budget, spot views, or food preferences."
-        )
+        return get_chat_message(lang, "missing_both")
+
     if "destination" in missing:
-        return (
-            f"Got your travel dates ({slots.start_date} to {slots.end_date})! "
-            "Which **destination city** would you like to visit? (Destination is required to start planning.)"
+        return get_chat_message(
+            lang,
+            "missing_destination",
+            start_date=slots.start_date,
+            end_date=slots.end_date,
         )
 
-    duration_hint = f" ({slots.duration_days} days)" if slots.duration_days else ""
-    return (
-        f"{slots.destination}{duration_hint} sounds wonderful! Could you please tell me your "
-        "**travel dates** (e.g., 'Nov 26 to Nov 29' or 'starting next Friday')? "
-        "Dates are required so I can check the real weather forecast and build your schedule."
+    dest_label = slots.destination or " → ".join(s.city for s in slots.destinations)
+    duration_hint = f" ({slots.duration_days})" if slots.duration_days else ""
+    return get_chat_message(
+        lang,
+        "missing_dates",
+        destination=dest_label,
+        duration_hint=duration_hint,
     )
 
 
-def _build_optional_preferences_question(slots: TripSlots) -> str:
+def _build_optional_preferences_question(slots: TripSlots, lang: str = "en") -> str:
     """Ask once about missing optional details (budget, spot views, restaurants/food, etc.)."""
     missing_hints: list[str] = []
     if slots.budget is None:
-        missing_hints.append("target budget")
+        missing_hints.append(get_chat_message(lang, "hint_budget"))
     if not slots.preferences and not slots.special_notes and not slots.dietary_preferences:
-        missing_hints.append("favorite spot views, attractions, or restaurants/local food")
+        missing_hints.append(get_chat_message(lang, "hint_views_food"))
     if slots.travelers is None:
-        missing_hints.append("number of travelers")
+        missing_hints.append(get_chat_message(lang, "hint_travelers"))
     if not slots.pace:
-        missing_hints.append("travel pace (relaxed/moderate/compact)")
+        missing_hints.append(get_chat_message(lang, "hint_pace"))
 
-    hints_text = ", ".join(missing_hints) if missing_hints else "budget, views, or food"
-    return (
-        f"Got it — **{slots.destination}** from **{slots.start_date}** to **{slots.end_date}**! "
-        f"Before I generate your itinerary, do you have any preferences for {hints_text}? "
-        "(If not, just reply 'no preferences' or 'go ahead' and I'll generate your itinerary right away!)"
+    sep = "、" if lang == "ja" else ", "
+    hints_text = (
+        sep.join(missing_hints)
+        if missing_hints
+        else get_chat_message(lang, "hint_views_food")
+    )
+    dest_label = slots.destination or " → ".join(s.city for s in slots.destinations)
+    return get_chat_message(
+        lang,
+        "ask_optional",
+        destination=dest_label,
+        start_date=slots.start_date,
+        end_date=slots.end_date,
+        hints=hints_text,
     )
 
 
@@ -220,9 +237,12 @@ def _slots_to_trip_request(
     slots: TripSlots,
     user_id: str | None = None,
     guest_memories: list[str] | None = None,
+    language: str = "en",
 ) -> TripRequest:
     """Convert validated TripSlots into a TripRequest with sensible defaults for optional fields."""
-    assert slots.destination and slots.start_date and slots.end_date
+    dest_label = slots.destination or " → ".join(s.city for s in slots.destinations)
+    assert dest_label and slots.start_date and slots.end_date
+
     start_dt = DateType.fromisoformat(slots.start_date)
     end_dt = DateType.fromisoformat(slots.end_date)
     day_count = max((end_dt - start_dt).days + 1, 1)
@@ -234,7 +254,7 @@ def _slots_to_trip_request(
 
     return TripRequest(
         origin=slots.origin,
-        destination=slots.destination,
+        destination=dest_label,
         destinations=list(slots.destinations),
         return_to_origin=slots.return_to_origin,
         intercity_transport=slots.intercity_transport,
@@ -249,6 +269,7 @@ def _slots_to_trip_request(
         special_notes=slots.special_notes,
         user_id=user_id,
         guest_memories=list(guest_memories or []),
+        language=language,
     )
 
 
@@ -264,6 +285,7 @@ def get_agent_chat_session(session_id: str) -> AgentChatResponse | None:
         "",
     )
     status = "itinerary_ready" if state.itinerary is not None else "needs_clarification"
+    lang = resolve_language(state.itinerary.language if state.itinerary else "en")
     return AgentChatResponse(
         session_id=state.session_id,
         status=status,
@@ -275,6 +297,7 @@ def get_agent_chat_session(session_id: str) -> AgentChatResponse | None:
         extracted_slots=state.slots,
         itinerary=state.itinerary,
         history=state.history,
+        language=lang,
     )
 
 
@@ -283,6 +306,8 @@ def handle_agent_chat(
     on_event: EventCallback | None = None,
     client_ip: str | None = None,
 ) -> AgentChatResponse:
+    """Process one turn of multi-language conversational travel planning, editing, or Q&A."""
+    lang = resolve_language(request.language)
     session_id = (request.session_id or "").strip() or f"chat_{uuid4().hex[:12]}"
     state = get_chat_session(session_id) or ChatSessionState(session_id=session_id)
 
@@ -340,16 +365,19 @@ def handle_agent_chat(
         current_itinerary=state.itinerary,
         asked_optional_preferences=state.asked_optional_preferences,
         tracker=tracker,
+        language=lang,
     )
 
     state.history.append(
         ChatMessageItem(role="user", content=user_text, created_at=_now_iso())
     )
 
+    # Case A: Question about the already-generated itinerary
     if analysis.intent == "question" and state.itinerary is not None:
-        reply = (
-            analysis.direct_reply
-            or f"Here is your current itinerary for {state.itinerary.destination}. Let me know if you'd like to adjust any day!"
+        reply = analysis.direct_reply or get_chat_message(
+            lang,
+            "question_fallback",
+            destination=state.itinerary.destination,
         )
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
@@ -365,9 +393,11 @@ def handle_agent_chat(
                 extracted_slots=state.slots,
                 itinerary=state.itinerary,
                 history=state.history,
+                language=lang,
             )
         )
 
+    # Case B: Edit the already-generated itinerary -> automatic handoff to Day Editor
     if analysis.intent == "edit_itinerary" and state.itinerary is not None:
         edit_instruction = analysis.edit_instruction or user_text
         if on_event is not None:
@@ -385,14 +415,19 @@ def handle_agent_chat(
                 current_itinerary=state.itinerary,
                 user_instruction=edit_instruction,
                 edit_scope=analysis.edit_scope,
+                language=lang,
             ),
             tracker=tracker,
         )
         state.itinerary = updated_itinerary
         scope_text = f" ({analysis.edit_scope.replace('_', ' ').title()})" if analysis.edit_scope else ""
-        reply = (
-            f"I've updated your {updated_itinerary.destination} itinerary{scope_text} based on your request: "
-            f"\"{edit_instruction}\". Updated estimated total: ${updated_itinerary.estimated_budget:.2f}."
+        reply = get_chat_message(
+            lang,
+            "itinerary_updated",
+            destination=updated_itinerary.destination,
+            scope=scope_text,
+            instruction=edit_instruction,
+            budget=updated_itinerary.estimated_budget,
         )
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
@@ -408,9 +443,11 @@ def handle_agent_chat(
                 extracted_slots=state.slots,
                 itinerary=state.itinerary,
                 history=state.history,
+                language=lang,
             )
         )
 
+    # Case C: Starting a brand-new trip -> reset previous slots & itinerary
     if analysis.intent == "new_trip":
         state.slots = TripSlots()
         state.itinerary = None
@@ -418,9 +455,15 @@ def handle_agent_chat(
 
     state.slots = _merge_slots(state.slots, analysis)
 
+    # Rule 1: Destination and Dates are mandatory
     missing_mandatory, date_error = _validate_mandatory_slots(state.slots)
     if missing_mandatory:
-        reply = _build_missing_mandatory_message(state.slots, missing_mandatory, date_error)
+        reply = _build_missing_mandatory_message(
+            state.slots,
+            missing_mandatory,
+            date_error=date_error,
+            lang=lang,
+        )
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
@@ -435,9 +478,11 @@ def handle_agent_chat(
                 extracted_slots=state.slots,
                 itinerary=state.itinerary,
                 history=state.history,
+                language=lang,
             )
         )
 
+    # Rule 2: Ask once for optional preferences if budget or views/food are missing
     has_budget = state.slots.budget is not None
     has_style_prefs = bool(
         state.slots.preferences
@@ -450,7 +495,7 @@ def handle_agent_chat(
         and not analysis.user_declined_optional_preferences
     ):
         state.asked_optional_preferences = True
-        reply = _build_optional_preferences_question(state.slots)
+        reply = _build_optional_preferences_question(state.slots, lang=lang)
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
@@ -465,17 +510,20 @@ def handle_agent_chat(
                 extracted_slots=state.slots,
                 itinerary=state.itinerary,
                 history=state.history,
+                language=lang,
             )
         )
 
+    # Rule 3: Build TripRequest and run the 5-Tool + Critic AI Agent
     try:
         trip_request = _slots_to_trip_request(
             state.slots,
             user_id=request.user_id,
             guest_memories=request.guest_memories,
+            language=lang,
         )
     except ValidationError as exc:
-        reply = f"Please double-check your trip details: {exc.errors()[0]['msg']}"
+        reply = get_chat_message(lang, "validation_error", error=exc.errors()[0]["msg"])
         state.history.append(
             ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
         )
@@ -490,12 +538,13 @@ def handle_agent_chat(
                 extracted_slots=state.slots,
                 itinerary=state.itinerary,
                 history=state.history,
+                language=lang,
             )
         )
 
     if client_ip:
         enforce_and_consume_plan_quota(client_ip, consume_global=False)
-        
+
     itinerary = generate_agent_trip_itinerary(
         trip_request,
         on_event=on_event,
@@ -508,12 +557,15 @@ def handle_agent_chat(
     state.slots.hotel_level = trip_request.hotel_level
 
     day_count = len(itinerary.days)
-    reply = (
-        f"Your {day_count}-day **{itinerary.destination}** itinerary "
-        f"({trip_request.start_date.isoformat()} to {trip_request.end_date.isoformat()}) is ready! "
-        f"I checked the live weather forecast, city travel guides, and verified local venues "
-        f"(estimated total: **${itinerary.estimated_budget:.2f}** for {trip_request.travelers} traveler(s)). "
-        "Let me know if you'd like to adjust any day—for example, 'Make Day 2 more relaxed' or 'Swap Day 1 dinner for vegetarian food'."
+    reply = get_chat_message(
+        lang,
+        "itinerary_ready",
+        day_count=day_count,
+        destination=itinerary.destination,
+        start_date=trip_request.start_date.isoformat(),
+        end_date=trip_request.end_date.isoformat(),
+        budget=itinerary.estimated_budget,
+        travelers=trip_request.travelers,
     )
     state.history.append(
         ChatMessageItem(role="assistant", content=reply, created_at=_now_iso())
@@ -530,5 +582,6 @@ def handle_agent_chat(
             extracted_slots=state.slots,
             itinerary=itinerary,
             history=state.history,
+            language=lang,
         )
     )

@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from app.core.i18n import get_language_name, resolve_language
 from datetime import date
 import json
 import re
@@ -314,10 +314,17 @@ def _fallback_parse_chat_turn(
     travelers = int(travelers_match.group(1)) if travelers_match else None
 
     declined = any(
-        phrase in msg_l
-        for phrase in ("no preference", "no preferences", "none", "skip", "go ahead", "surprise me", "just generate", "anything")
+    phrase in msg_l
+    for phrase in (
+        "no preference", "no preferences", "none", "skip", "go ahead", "surprise me", "just generate",
+        "brak preferencji", "bez preferencji", "generuj", "nie mam",
+        "sin preferencias", "adelante",
+        "sem preferências", "sem preferencias", "pode seguir",
+        "keine vorlieben", "keine wünsche", "los geht",
+        "aucune préférence", "aucune preference", "allez-y",
+        "おまかせ", "特になし", "なし", "そのまま",
     )
-
+)
     if has_itinerary and any(word in msg_l for word in ("change", "edit", "swap", "replace", "make day", "more relaxed", "instead")):
         day_match = re.search(r"\bday\s*(\d+)\b", msg_l)
         return ChatTurnAnalysis(
@@ -409,9 +416,12 @@ def analyze_chat_turn(
     current_itinerary: Itinerary | None,
     asked_optional_preferences: bool,
     tracker: AgentRunTracker | None = None,
+    language: str = "en",
 ) -> ChatTurnAnalysis:
     """Use Gemini structured output to extract trip requirements, dates, and user intent."""
     llm = _build_chat_llm()
+    lang_code = resolve_language(language)
+    lang_name = get_language_name(lang_code)
     if llm is None:
         return _fallback_parse_chat_turn(user_message, has_itinerary=current_itinerary is not None)
 
@@ -449,6 +459,9 @@ def analyze_chat_turn(
 
     system_prompt = (
         "You are a precise travel-chat intake and intent-routing assistant.\n"
+        f"The user may write in English, Polish, Spanish, Portuguese, German, French, or Japanese.\n"
+        f"- ALWAYS normalize extracted `origin`, `destination`, and `destinations[].city` to standard English/international city names (e.g., 'Warszawa' / 'ワルシャワ' -> 'Warsaw', 'Monachium' -> 'Munich', 'Wiedeń' -> 'Vienna') so weather/map/route tools work reliably.\n"
+        f"- For `question` intent, write `direct_reply` in {lang_name} ({lang_code}).\n"
         f"Today's date is {today.isoformat()} ({today.strftime('%A')}).\n\n"
         "RULES:\n"
         "1. Extract ONLY fields stated or clearly implied by the user's latest message.\n"

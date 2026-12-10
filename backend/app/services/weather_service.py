@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 import httpx
-
+from app.core.i18n import resolve_language, translate_weather_code
 from app.core.config import (
     GOOGLE_MAPS_API_KEY,
     GOOGLE_MAPS_TIMEOUT_SECONDS,
@@ -191,6 +191,7 @@ def _fetch_open_meteo_weather(city: str) -> dict[str, Any]:
             {
                 "date": date_str,
                 "week": _weekday_name(date_str),
+                "weather_code": int(code) if code is not None else None,
                 "day_weather": description,
                 "night_weather": description,
                 "day_temp": str(round(t_max[i])) if i < len(t_max) and t_max[i] is not None else None,
@@ -208,18 +209,30 @@ def _fetch_open_meteo_weather(city: str) -> dict[str, Any]:
         "days": days,
     }
 
+def _localize_weather_payload(payload: dict[str, Any], lang: str) -> dict[str, Any]:
+    resolved = resolve_language(lang)
+    localized = {**payload, "days": []}
+    for day in payload.get("days", []):
+        item = dict(day)
+        code = item.get("weather_code")
+        if code is not None:
+            translated = translate_weather_code(int(code), resolved)
+            if translated:
+                item["day_weather"] = translated
+                item["night_weather"] = translated
+        localized["days"].append(item)
+    return localized
 
-def get_weather_forecast(city: str) -> dict[str, Any]:
-    """Get the weather forecast for a specified city."""
+def get_weather_forecast(city: str, lang: str = "en") -> dict[str, Any]:
+    """Get weather forecast for `city`; shares one Redis cache across all 7 languages."""
     cache_key = f"weather:forecast:{_normalize_cache_text(city)}"
     cached_value = get_cached_json(cache_key)
     if cached_value is not None:
         logger.info("weather cache hit: city=%s", city)
-        return cached_value
+        return _localize_weather_payload(cached_value, lang)
     logger.info("weather cache miss: city=%s", city)
 
     result: dict[str, Any] | None = None
-
     if GOOGLE_MAPS_API_KEY:
         try:
             geocode = geocode_address(city, city=city)
@@ -237,4 +250,4 @@ def get_weather_forecast(city: str) -> dict[str, Any]:
         result = _fetch_open_meteo_weather(city)
 
     set_cached_json(cache_key, result, expire_seconds=REDIS_WEATHER_TTL_SECONDS)
-    return result
+    return _localize_weather_payload(result, lang)

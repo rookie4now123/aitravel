@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Loader2, RotateCcw, Search, Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
+import LanguageSwitcher from '../layout/LanguageSwitcher'
 import { getChatSession, streamChatWithAgent } from '../../services/api'
 import type {
   AgentChatResponse,
@@ -111,6 +114,7 @@ export default function AiLandingScreen({
   onGenerationAborted,
   onSessionStateChange,
 }: Props) {
+  const { t } = useTranslation()
   const [inputText, setInputText] = useState('')
   const [selectedOrigin, setSelectedOrigin] = useState('')
   const [customOriginInput, setCustomOriginInput] = useState('')
@@ -213,8 +217,8 @@ export default function AiLandingScreen({
   }, [chatHistory, isChatStreaming, chatItineraryReady])
 
   const slotChips = useMemo(
-    () => buildSlotChips(chatSlots, missingMandatory),
-    [chatSlots, missingMandatory],
+    () => buildSlotChips(chatSlots, missingMandatory, t),
+    [chatSlots, missingMandatory, t],
   )
   const slotKeys = useMemo(() => slotChips.map((c) => c.key), [slotChips])
   const slotLayoutSignature = useMemo(
@@ -320,9 +324,9 @@ export default function AiLandingScreen({
           onGenerated(response.itinerary, streamedMetrics, false)
         }
         if (response.status === 'itinerary_updated') {
-          toast.success('Itinerary updated from your message!')
+          toast.success(t('landing.itineraryUpdatedToast'))
         } else {
-          toast.success('Your itinerary is ready!')
+          toast.success(t('landing.itineraryReadyToast'))
         }
       }
     } catch (err) {
@@ -333,8 +337,7 @@ export default function AiLandingScreen({
           ...prev,
           {
             role: 'assistant',
-            content:
-              'Generation stopped. Feel free to adjust your prompt and try again.',
+            content: t('landing.generationStopped'),
             created_at: new Date().toISOString(),
           },
         ])
@@ -343,16 +346,14 @@ export default function AiLandingScreen({
 
       console.error(err)
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'Chat request failed. Check backend connection.'
+        err instanceof Error ? err.message : t('landing.connectionError')
       onProgressError(msg)
       toast.error(msg)
       setChatHistory((prev) => [
         ...prev,
         {
           role: 'assistant',
-          content: `Request error: ${msg}`,
+          content: t('landing.requestError', { message: msg }),
           created_at: new Date().toISOString(),
         },
       ])
@@ -397,9 +398,16 @@ export default function AiLandingScreen({
     })
   }
 
+  const translatedSuggestions = t('landing.suggestions', {
+    returnObjects: true,
+  })
+  const quickSuggestions = Array.isArray(translatedSuggestions)
+    ? translatedSuggestions
+    : QUICK_SUGGESTIONS
+
   return (
     <section
-      aria-label="Search with AI"
+      aria-label={t('landing.searchAria')}
       className="relative min-h-screen w-full miro-board-grid flex flex-col px-4 sm:px-8 py-6 overflow-x-clip"
     >
       {/* Subtle Miro pastel ambient glows matching website palette */}
@@ -417,38 +425,41 @@ export default function AiLandingScreen({
         <div className="flex items-center gap-2.5">
           <BrandMark />
           <span className="text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
-            ai.travel
+            {t('common.brandName')}
           </span>
           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--miro-surface-yellow)] border border-[var(--miro-yellow-deep)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
             <Sparkles className="h-3 w-3" />
-            Beta
+            {t('common.beta')}
           </span>
         </div>
 
-        {isDialogueOpen && (
-          <div className="flex items-center gap-2">
-            {chatItineraryReady && latestItinerary && (
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher compact />
+          {isDialogueOpen && (
+            <>
+              {chatItineraryReady && latestItinerary && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="blue"
+                  onClick={handleOpenBoardFromReadyBar}
+                >
+                  {t('landing.openTripBoard')}
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
-                variant="blue"
-                onClick={handleOpenBoardFromReadyBar}
+                variant="outline"
+                disabled={isChatStreaming}
+                onClick={handleResetSession}
               >
-                Open Trip Board →
+                <RotateCcw className="h-3.5 w-3.5" />
+                {t('landing.newTrip')}
               </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isChatStreaming}
-              onClick={handleResetSession}
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              New Trip
-            </Button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Centered AI Prompt + In-Place Dialogue (stays right here without switching windows) */}
@@ -459,16 +470,15 @@ export default function AiLandingScreen({
       >
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--miro-surface-featured)] border border-[var(--miro-blue)]/20 px-3.5 py-1 text-xs font-semibold text-[var(--miro-blue)]">
           <Sparkles className="h-3.5 w-3.5" />
-          AI Travel Assistant
+          {t('landing.assistantBadge')}
         </span>
 
         <h1 className="mt-4 text-4xl sm:text-5xl md:text-[58px] font-medium tracking-[-1.5px] leading-[1.06] text-[var(--miro-ink-deep)]">
-          Search with AI
+          {t('landing.headline')}
         </h1>
 
         <p className="mt-3 text-sm sm:text-base text-[var(--miro-slate)] max-w-xl leading-relaxed">
-          Let us inspire your next trip—just tell us the vibe, when, and where
-          you want to go.
+          {t('landing.subtitle')}
         </p>
 
         {/* Origin Selector Pill ("From: ...") */}
@@ -481,7 +491,11 @@ export default function AiLandingScreen({
             className="inline-flex items-center gap-2 rounded-full border border-[var(--miro-hairline-strong)] bg-[var(--miro-canvas)] hover:bg-[var(--miro-surface)] px-4 py-2 text-sm font-medium text-[var(--miro-ink)] shadow-xs transition cursor-pointer"
           >
             <span className="h-2 w-2 rounded-full bg-[var(--miro-teal)]" />
-            <span>From: {selectedOrigin || 'Anywhere'}</span>
+            <span>
+              {t('landing.fromPrefix', {
+                origin: selectedOrigin || t('landing.anywhere'),
+              })}
+            </span>
             <ChevronDown
               className={`h-4 w-4 text-[var(--miro-slate)] transition-transform duration-150 ${
                 originMenuOpen ? 'rotate-180' : ''
@@ -492,7 +506,7 @@ export default function AiLandingScreen({
           {originMenuOpen && (
             <div
               role="listbox"
-              aria-label="Departure city"
+              aria-label={t('landing.departureCityLabel')}
               className="absolute left-1/2 -translate-x-1/2 mt-2 w-64 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-2 text-left text-[var(--miro-ink)] shadow-xl z-30"
             >
               <div className="flex items-center gap-1.5 p-1 pb-2 border-b border-[var(--miro-hairline-soft)]">
@@ -506,7 +520,7 @@ export default function AiLandingScreen({
                       handleApplyCustomOrigin()
                     }
                   }}
-                  placeholder="Type departure city..."
+                  placeholder={t('landing.typeDepartureCity')}
                   className="flex-1 min-w-0 rounded-lg border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-2.5 py-1.5 text-xs text-[var(--miro-ink)] placeholder:text-[var(--miro-steel)] outline-none focus:border-[var(--miro-blue)]"
                 />
                 <button
@@ -514,7 +528,7 @@ export default function AiLandingScreen({
                   onClick={handleApplyCustomOrigin}
                   className="rounded-lg bg-[var(--miro-blue)] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--miro-blue-pressed)] cursor-pointer"
                 >
-                  Set
+                  {t('landing.setOrigin')}
                 </button>
               </div>
               <div className="mt-1 max-h-52 overflow-y-auto space-y-0.5">
@@ -532,7 +546,7 @@ export default function AiLandingScreen({
                       : 'text-[var(--miro-ink)] hover:bg-[var(--miro-surface)]'
                   }`}
                 >
-                  Anywhere (No departure city)
+                  {t('landing.anywhereOption')}
                 </button>
                 {PRESET_ORIGINS.map((city) => (
                   <button
@@ -585,20 +599,20 @@ export default function AiLandingScreen({
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder={
                   isDialogueOpen
-                    ? "Reply to AI (e.g., 'May 10 to May 15, budget $2000')..."
-                    : 'Tell us what you’re looking for...'
+                    ? t('landing.replyPlaceholder')
+                    : t('landing.inputPlaceholder')
                 }
                 aria-label={
                   isDialogueOpen
-                    ? 'Reply to AI'
-                    : 'Tell us what you’re looking for'
+                    ? t('landing.replyAria')
+                    : t('landing.inputPlaceholder')
                 }
                 className="flex-1 min-w-0 bg-transparent py-2.5 text-sm sm:text-base text-[var(--miro-ink)] placeholder:text-[var(--miro-steel)] outline-none disabled:opacity-60"
               />
               <button
                 type="submit"
                 disabled={isChatStreaming}
-                aria-label="Search with AI"
+                aria-label={t('landing.searchAria')}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--miro-blue)] hover:bg-[var(--miro-blue-pressed)] disabled:opacity-60 active:scale-[0.98] text-white shadow-xs transition cursor-pointer"
               >
                 {isChatStreaming ? (
@@ -614,10 +628,10 @@ export default function AiLandingScreen({
           {suggestionsOpen && !isDialogueOpen && (
             <div
               role="region"
-              aria-label="Suggested prompts"
+              aria-label={t('landing.suggestedPromptsLabel')}
               className="absolute left-0 right-0 top-[calc(100%+10px)] z-20 rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] shadow-xl overflow-hidden text-left divide-y divide-[var(--miro-hairline-soft)]"
             >
-              {QUICK_SUGGESTIONS.map((suggestion) => (
+              {quickSuggestions.map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -676,7 +690,7 @@ export default function AiLandingScreen({
               {isChatStreaming && (
                 <div className="self-start inline-flex items-center gap-2.5 rounded-full border border-[var(--miro-blue)]/30 bg-[var(--miro-surface-featured)] px-4 py-2 text-xs font-medium text-[var(--miro-blue)]">
                   <span className="h-2 w-2 rounded-full bg-[var(--miro-blue)] animate-pulse motion-reduce:animate-none" />
-                  <span>Understanding your travel request...</span>
+                  <span>{t('landing.understandingRequest')}</span>
                 </div>
               )}
 
@@ -690,7 +704,7 @@ export default function AiLandingScreen({
                       ref={readyBadgeRef}
                       className="inline-block rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white"
                     >
-                      Itinerary Ready
+                      {t('landing.itineraryReady')}
                     </div>
                     <div
                       ref={readyTitleRef}
@@ -704,8 +718,13 @@ export default function AiLandingScreen({
                       ref={readyMetaRef}
                       className="w-fit text-xs text-[var(--miro-moss-dark)] font-medium"
                     >
-                      {latestItinerary.days.length} days · Est. $
-                      {latestItinerary.estimated_budget.toFixed(0)}
+                      {t('common.daysCount', {
+                        count: latestItinerary.days.length,
+                      })}{' '}
+                      ·{' '}
+                      {t('common.estBudget', {
+                        amount: latestItinerary.estimated_budget.toFixed(0),
+                      })}
                     </div>
                   </div>
                   <Button
@@ -713,7 +732,7 @@ export default function AiLandingScreen({
                     size="sm"
                     onClick={handleOpenBoardFromReadyBar}
                   >
-                    View Full Board &amp; Map →
+                    {t('landing.viewFullBoardMap')}
                   </Button>
                 </div>
               )}

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import './i18n'
 import AppHeader from './components/layout/AppHeader'
 import type { PageView } from './components/layout/AppHeader'
 import type { SseStepItem } from './components/plan/SseProgressPanel'
@@ -147,6 +149,7 @@ type AppProps = {
 }
 
 function App({ initialView = 'home', initialTripId = null }: AppProps) {
+  const { t } = useTranslation()
   const [currentView, setCurrentView] = useState<PageView>(initialView)
   const [routeTripId, setRouteTripId] = useState<string | null>(initialTripId)
   const [latestItinerary, setLatestItinerary] = useState<Itinerary | null>(null)
@@ -576,7 +579,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
 
           {currentView === 'result' && routeLoading && (
             <div className="mb-4 rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-4 py-3 text-sm text-[var(--miro-slate)]">
-              Loading itinerary from link...
+              {t('result.loadingFromLink')}
             </div>
           )}
           {currentView === 'result' && routeError && (
@@ -645,9 +648,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
                   </span>
                 </div>
                 <p className="text-sm text-[#a5a8b5] max-w-sm leading-relaxed">
-                  The AI-powered visual trip workspace. Turn multi-city ideas
-                  into weather-adapted itineraries, budget boards, and
-                  interactive maps.
+                  {t('nav.footerTagline')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
@@ -660,7 +661,9 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
               </div>
 
               <div className="space-y-2.5">
-                <div className="text-sm font-medium text-white">Workspace</div>
+                <div className="text-sm font-medium text-white">
+                  {t('nav.workspace')}
+                </div>
                 <ul className="space-y-1.5 text-sm text-[#a5a8b5]">
                   <li>
                     <button
@@ -668,7 +671,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
                       onClick={showHome}
                       className="hover:text-white transition cursor-pointer"
                     >
-                      AI Chat &amp; Form
+                      {t('nav.planNewTrip')}
                     </button>
                   </li>
                   <li>
@@ -677,7 +680,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
                       onClick={showHistory}
                       className="hover:text-white transition cursor-pointer"
                     >
-                      Saved Trips
+                      {t('nav.savedTrips')}
                     </button>
                   </li>
                   {latestItinerary && (
@@ -687,7 +690,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
                         onClick={() => showResult(latestItinerary)}
                         className="hover:text-white transition cursor-pointer"
                       >
-                        Active Trip Board
+                        {t('nav.tripBoard')}
                       </button>
                     </li>
                   )}

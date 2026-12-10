@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import '../../i18n'
 import type { Itinerary } from '../../types'
 import { prefersReducedMotion } from '../../utils/motion'
 import { computeDayBudgets } from '../../utils/tripFormatters'
@@ -48,6 +50,7 @@ function useAnimatedNumber(target: number, resetKey: string): number {
 }
 
 export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
+  const { t } = useTranslation()
   const totalPillRef = useRef<HTMLSpanElement | null>(null)
   const prevTotalRef = useRef<{ tripId: string; total: number }>({
     tripId: itinerary.trip_id,
@@ -106,14 +109,14 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
   }, [itinerary.trip_id, itinerary.estimated_budget])
 
   const budgetItems = [
-    { label: 'Attraction Tickets', value: `$${animatedTickets.toFixed(0)}` },
-    { label: 'Accommodation', value: `$${animatedHotel.toFixed(0)}` },
-    { label: 'Meals', value: `$${animatedMeals.toFixed(0)}` },
+    { label: t('result.tickets'), value: `$${animatedTickets.toFixed(0)}` },
+    { label: t('result.accommodation'), value: `$${animatedHotel.toFixed(0)}` },
+    { label: t('result.meals'), value: `$${animatedMeals.toFixed(0)}` },
     {
       label:
         itinerary.intercity_legs.length > 0
-          ? 'Transport (Local + Inter-City)'
-          : 'Transportation',
+          ? t('result.transportWithIntercity')
+          : t('result.transportation'),
       value: `$${animatedTransport.toFixed(0)}`,
     },
   ]
@@ -122,12 +125,15 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
     <Card id="sec-budget" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>💰 Budget Details</span>
+          <span>💰 {t('result.budgetDetails')}</span>
           <span
             ref={totalPillRef}
             className="rounded-full border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)] px-4 py-1 text-sm font-semibold text-[var(--miro-blue)] tabular-nums"
           >
-            Est. Total: ${animatedTotal.toFixed(2)} ({itinerary.days.length}d)
+            {t('result.estTotal', {
+              amount: animatedTotal.toFixed(2),
+              days: itinerary.days.length,
+            })}
           </span>
         </CardTitle>
       </CardHeader>
@@ -153,6 +159,7 @@ export function BudgetSummaryCard({ itinerary }: { itinerary: Itinerary }) {
 }
 
 export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
+  const { t } = useTranslation()
   const dayBudgetItems = useMemo(
     () => computeDayBudgets(itinerary),
     [itinerary],
@@ -161,7 +168,7 @@ export function DayExpensesCard({ itinerary }: { itinerary: Itinerary }) {
   return (
     <Card id="sec-expenses" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
-        <CardTitle>🧾 Day-by-Day Expenses</CardTitle>
+        <CardTitle>🧾 {t('result.sections.dayByDayExpenses')}</CardTitle>
       </CardHeader>
       <CardContent className="pt-5">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">

@@ -18,6 +18,7 @@ from app.core.config import (
     LLM_USE_VERTEXAI,
     resolve_vertex_credentials,
 )
+from app.core.i18n import get_language_name, resolve_language
 from app.schemas.trip import DayPlan, TripEditRequest, TripRequest
 
 if TYPE_CHECKING:
@@ -301,6 +302,8 @@ def generate_planner_draft(
     day_count: int,
 ) -> PlannerDraft | None:
     """Generate a structured trip draft with realistic unit costs via Vertex AI / Gemini."""
+    target_lang = resolve_language(request.language)
+    target_lang_name = get_language_name(target_lang)
     guide_context = "\n\n".join(rag_contexts) if rag_contexts else "No local context"
 
     system_prompt = (
@@ -312,7 +315,9 @@ def generate_planner_draft(
         "Recommend real, well-known hotels (or realistic neighborhood boutique hotels) and practical local "
         "transport modes (walking, tram, metro, bus, or taxi) appropriate for the city. "
         "If the user explicitly states specific requests in Additional Notes (e.g., watching the sunset, "
-        "sleeping in, photography, dietary limits), incorporate them directly into the daily attractions and notes."
+        "sleeping in, photography, dietary limits), incorporate them directly into the daily attractions and notes. "
+        f"Write all user-facing text (`summary`, `tips`, `theme`, `spot_description`, `meal_notes`, `daily_note`) "
+        f"in natural, idiomatic {target_lang_name} ({target_lang}), keeping JSON keys and `transport_mode` in English."
     )
 
     human_prompt = f"""

@@ -34,6 +34,7 @@ export interface TripRequestPayload {
   special_notes?: string | null
   user_id?: string | null
   guest_memories?: string[]
+  language?: string | null
 }
 
 export interface TripEditPayload {
@@ -42,6 +43,7 @@ export interface TripEditPayload {
   user_instruction: string
   edit_scope?: string | null
   preserve_constraints: string[]
+  language?: string | null
 }
 
 export interface SpotItem {
@@ -130,6 +132,7 @@ export interface Itinerary {
   summary: string
   intercity_legs: TravelLeg[]
   hero_image_url?: string | null
+  language?: string
   days: DayPlan[]
   estimated_budget: number
   budget_breakdown: BudgetBreakdown
@@ -214,6 +217,7 @@ export interface AgentChatRequestPayload {
   user_id?: string | null
   guest_memories?: string[]
   current_itinerary?: Itinerary | null
+  language?: string | null
 }
 
 export type AgentChatStatus =
@@ -231,6 +235,7 @@ export interface AgentChatResponse {
   extracted_slots: TripSlots
   itinerary?: Itinerary | null
   history: ChatMessageItem[]
+  language?: string
 }
 
 export interface GuestMemoryItem {

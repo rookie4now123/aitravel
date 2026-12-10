@@ -6,7 +6,9 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Itinerary, WeatherForecastResponse } from '../../types'
 import {
@@ -94,6 +96,7 @@ export default function DailyItinerarySection({
   highlightedDay,
   onFocusDayOnMap,
 }: Props) {
+  const { t } = useTranslation()
   const [expandedDays, setExpandedDays] = useState<Set<number>>(
     () =>
       new Set(
@@ -354,7 +357,7 @@ export default function DailyItinerarySection({
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>📅 Daily Itinerary</span>
           <Button type="button" size="sm" variant="outline" onClick={toggleAll}>
-            {allExpanded ? 'Collapse All' : 'Expand All'}
+            {allExpanded ? t('result.collapseAll') : t('result.expandAll')}
           </Button>
         </CardTitle>
       </CardHeader>

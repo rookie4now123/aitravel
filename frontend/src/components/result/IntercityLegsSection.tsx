@@ -1,4 +1,6 @@
+import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import '../../i18n'
 import type { TravelLeg } from '../../types'
 import { MODE_BADGE } from '../../utils/tripFormatters'
 
@@ -7,6 +9,7 @@ type Props = {
 }
 
 export default function IntercityLegsSection({ legs }: Props) {
+  const { t } = useTranslation()
   if (legs.length === 0) {
     return null
   }
@@ -15,9 +18,9 @@ export default function IntercityLegsSection({ legs }: Props) {
     <Card id="sec-legs" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex items-center justify-between">
-          <span>🛫 Door-to-Door Inter-City Travel Legs</span>
+          <span>🛫 {t('result.intercityLegsTitle')}</span>
           <span className="rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline)] px-3 py-0.5 text-xs font-semibold text-[var(--miro-slate)]">
-            {legs.length} leg(s)
+            {t('result.legsCount', { count: legs.length })}
           </span>
         </CardTitle>
       </CardHeader>
@@ -72,7 +75,7 @@ export default function IntercityLegsSection({ legs }: Props) {
                     rel="noopener noreferrer"
                     className="font-semibold text-[var(--miro-blue)] hover:underline"
                   >
-                    Check Live Schedule &amp; Fares ↗
+                    {t('result.checkLiveFares')}
                   </a>
                 )}
               </div>

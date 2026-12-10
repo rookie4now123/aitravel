@@ -1,5 +1,6 @@
 import axios from 'axios'
 
+import i18n, { getCurrentLanguage } from '../i18n'
 import type {
   AgentChatRequestPayload,
   AgentChatResponse,
@@ -31,6 +32,12 @@ const canUseStorage = typeof window !== 'undefined'
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 120000,
+})
+
+api.interceptors.request.use((config) => {
+  config.headers = config.headers ?? {}
+  config.headers['Accept-Language'] = getCurrentLanguage()
+  return config
 })
 
 // -------------------- Identity & Visitor Local Storage Helpers --------------------
@@ -134,6 +141,14 @@ export function extractDetailMessage(detail: unknown): string | null {
   }
   if (typeof detail === 'object') {
     const record = detail as Record<string, unknown>
+    if (
+      typeof record.code === 'string' &&
+      record.code.trim() &&
+      getCurrentLanguage() !== 'en' &&
+      i18n.exists(`errors.${record.code.trim()}`)
+    ) {
+      return i18n.t(`errors.${record.code.trim()}`)
+    }
     if (typeof record.message === 'string' && record.message.trim()) {
       return record.message.trim()
     }
@@ -191,24 +206,30 @@ export async function getQuotaStatus(): Promise<QuotaStatus> {
 export async function generateTrip(
   payload: TripRequestPayload,
 ): Promise<Itinerary> {
-  const response = await api.post<Itinerary>('/trip/generate', payload)
+  const response = await api.post<Itinerary>('/trip/generate', {
+    ...payload,
+    language: payload.language ?? getCurrentLanguage(),
+  })
   return response.data
 }
 
 export async function generateTripWithAgent(
   payload: TripRequestPayload,
 ): Promise<Itinerary> {
-  const response = await api.post<Itinerary>('/trip/agent/generate', payload)
+  const response = await api.post<Itinerary>('/trip/agent/generate', {
+    ...payload,
+    language: payload.language ?? getCurrentLanguage(),
+  })
   return response.data
 }
 
 export async function chatWithAgent(
   payload: AgentChatRequestPayload,
 ): Promise<AgentChatResponse> {
-  const response = await api.post<AgentChatResponse>(
-    '/trip/agent/chat',
-    payload,
-  )
+  const response = await api.post<AgentChatResponse>('/trip/agent/chat', {
+    ...payload,
+    language: payload.language ?? getCurrentLanguage(),
+  })
   return response.data
 }
 
@@ -234,7 +255,10 @@ export async function getAgentMetrics(
 }
 
 export async function editTrip(payload: TripEditPayload): Promise<Itinerary> {
-  const response = await api.post<Itinerary>('/trip/edit', payload)
+  const response = await api.post<Itinerary>('/trip/edit', {
+    ...payload,
+    language: payload.language ?? getCurrentLanguage(),
+  })
   return response.data
 }
 
@@ -311,19 +335,26 @@ export async function clearUserMemories(userId: string): Promise<void> {
 
 export async function fetchWeatherForecast(
   city: string,
+  lang = getCurrentLanguage(),
 ): Promise<WeatherForecastResponse> {
   const response = await api.get<WeatherForecastResponse>('/weather/forecast', {
-    params: { city },
+    params: { city, lang },
   })
   return response.data
 }
 
-export function getMarkdownExportUrl(tripId: string): string {
-  return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/markdown`
+export function getMarkdownExportUrl(
+  tripId: string,
+  lang = getCurrentLanguage(),
+): string {
+  return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/markdown?lang=${encodeURIComponent(lang)}`
 }
 
-export function getPdfExportUrl(tripId: string): string {
-  return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/pdf`
+export function getPdfExportUrl(
+  tripId: string,
+  lang = getCurrentLanguage(),
+): string {
+  return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/pdf?lang=${encodeURIComponent(lang)}`
 }
 
 // -------------------- Real-Time POST SSE Streaming Helpers --------------------
@@ -341,11 +372,13 @@ async function consumePostSse<TResult>(
   handlers: StreamHandlers<TResult>,
   signal?: AbortSignal,
 ): Promise<TResult> {
+  const lang = getCurrentLanguage()
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
+      'Accept-Language': lang,
     },
     body: JSON.stringify(body),
     signal,
@@ -461,7 +494,7 @@ export function streamTripWithAgent(
 ): Promise<Itinerary> {
   return consumePostSse<Itinerary>(
     '/trip/agent/generate/stream',
-    payload,
+    { ...payload, language: payload.language ?? getCurrentLanguage() },
     handlers,
     signal,
   )
@@ -474,7 +507,7 @@ export function streamChatWithAgent(
 ): Promise<AgentChatResponse> {
   return consumePostSse<AgentChatResponse>(
     '/trip/agent/chat/stream',
-    payload,
+    { ...payload, language: payload.language ?? getCurrentLanguage() },
     handlers,
     signal,
   )

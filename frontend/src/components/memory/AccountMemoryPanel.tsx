@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
@@ -49,6 +51,7 @@ export default function AccountMemoryPanel({
   onUpdateGuestMemories,
   onMemberMemoryCountChange,
 }: Props) {
+  const { t } = useTranslation()
   const [accountDraft, setAccountDraft] = useState(activeUserId || '')
   const [memberMemories, setMemberMemories] = useState<UserMemoryItem[]>([])
   const [memLoading, setMemLoading] = useState(false)
@@ -200,8 +203,8 @@ export default function AccountMemoryPanel({
           <CardTitle className="flex flex-wrap items-center justify-between gap-3">
             <span>
               {activeUserId
-                ? `Member Profile: ${activeUserId}`
-                : 'Visitor / Guest Mode'}
+                ? `${t('memory.memberMode')}: ${activeUserId}`
+                : t('memory.visitorMode')}
             </span>
             <span
               className={`rounded-full px-3 py-1 text-xs font-semibold ${
@@ -233,7 +236,7 @@ export default function AccountMemoryPanel({
                   toast.success(`Switched to member account "${cleaned}".`)
                 }
               }}
-              placeholder="Enter your member ID (e.g., alex)"
+              placeholder={t('memory.accountPlaceholder')}
             />
             <Button
               type="button"
@@ -249,7 +252,7 @@ export default function AccountMemoryPanel({
                 toast.success(`Switched to member account "${cleaned}".`)
               }}
             >
-              Use Member ID
+              {t('memory.switchAccount')}
             </Button>
           </div>
           {activeUserId && (
@@ -263,7 +266,7 @@ export default function AccountMemoryPanel({
                 )
               }}
             >
-              Switch to Visitor Mode
+              {t('memory.useVisitorMode')}
             </Button>
           )}
         </CardContent>
@@ -296,7 +299,7 @@ export default function AccountMemoryPanel({
                       size="sm"
                       onClick={() => setConfirmClear(false)}
                     >
-                      Cancel
+                      {t('common.cancel')}
                     </Button>
                   </>
                 ) : (
@@ -306,7 +309,7 @@ export default function AccountMemoryPanel({
                     size="sm"
                     onClick={() => setConfirmClear(true)}
                   >
-                    Clear All
+                    {t('memory.clearAll')}
                   </Button>
                 )}
               </div>
@@ -374,12 +377,22 @@ export default function AccountMemoryPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="dietary">Dietary</SelectItem>
-                  <SelectItem value="style">Style</SelectItem>
-                  <SelectItem value="preference">Preference</SelectItem>
-                  <SelectItem value="budget">Budget</SelectItem>
+                  <SelectItem value="dietary">
+                    {t('memory.categories.dietary')}
+                  </SelectItem>
+                  <SelectItem value="style">
+                    {t('memory.categories.style')}
+                  </SelectItem>
+                  <SelectItem value="preference">
+                    {t('memory.categories.preference')}
+                  </SelectItem>
+                  <SelectItem value="budget">
+                    {t('memory.categories.budget')}
+                  </SelectItem>
                   {activeUserId && (
-                    <SelectItem value="episodic">Episodic</SelectItem>
+                    <SelectItem value="episodic">
+                      {t('memory.categories.episodic')}
+                    </SelectItem>
                   )}
                 </SelectContent>
               </Select>
@@ -394,14 +407,14 @@ export default function AccountMemoryPanel({
                   void handleAddMemory()
                 }
               }}
-              placeholder="e.g., Vegetarian, boutique hotels near Old Town, avoid early flights..."
+              placeholder={t('memory.preferencePlaceholder')}
             />
             <Button
               type="button"
               disabled={savingMem}
               onClick={handleAddMemory}
             >
-              {savingMem ? 'Saving...' : '+ Add Preference'}
+              {savingMem ? t('common.saving') : t('memory.addPreference')}
             </Button>
           </div>
         </CardContent>

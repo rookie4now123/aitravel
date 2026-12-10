@@ -189,7 +189,7 @@ def test_export_trip_pdf_returns_pdf_bytes(client: TestClient, monkeypatch) -> N
     monkeypatch.setattr(
         export_route,
         "itinerary_to_pdf_bytes",
-        lambda trip_detail: b"%PDF-1.4\n%mock pdf\n",
+        lambda trip_detail, lang=None: b"%PDF-1.4\n%mock pdf\n",
     )
 
     response = client.get(f"/export/{generated_itinerary['trip_id']}/pdf")

@@ -1,9 +1,11 @@
+import i18n, { getCurrentLanguage } from '../i18n'
 import type {
   AgentRunMetrics,
   Itinerary,
   WeatherForecastDay,
   WeatherForecastResponse,
 } from '../types'
+import { formatLocalDate } from './i18nHelpers'
 
 export const TECHNICAL_NOTE_PREFIXES = [
   '[Agent',
@@ -46,7 +48,7 @@ export const MODE_BADGE: Record<
 
 export function formatShortDate(dateText?: string | null): string {
   if (!dateText) {
-    return 'TBA'
+    return i18n.t('common.tba')
   }
   const parts = dateText.split('-')
   if (parts.length !== 3) {
@@ -58,7 +60,14 @@ export function formatShortDate(dateText?: string | null): string {
 export function formatWeatherDate(
   dateText?: string | null,
   week?: string | null,
+  lang = getCurrentLanguage(),
 ): string {
+  if (lang !== 'en' && dateText) {
+    const localized = formatLocalDate(dateText, lang)
+    if (localized && localized !== dateText) {
+      return localized
+    }
+  }
   const weekdayMap: Record<string, string> = {
     '1': 'Mon',
     '2': 'Tue',
@@ -72,15 +81,18 @@ export function formatWeatherDate(
   return [formatShortDate(dateText), weekday].filter(Boolean).join(' · ')
 }
 
-export function formatTimestamp(value?: string | null): string {
+export function formatTimestamp(
+  value?: string | null,
+  lang = getCurrentLanguage(),
+): string {
   if (!value) {
-    return 'Not recorded'
+    return i18n.t('common.tba')
   }
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) {
     return value
   }
-  return parsed.toLocaleString(undefined, {
+  return parsed.toLocaleString(lang, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

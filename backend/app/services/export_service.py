@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape
 
 import httpx
 
+from app.core.i18n import contains_cjk, get_export_labels, resolve_language
 from app.schemas.trip import Itinerary, TripDetailResponse
 
 
@@ -30,7 +31,6 @@ def _safe_text(value: object) -> str:
 
 
 def _clean_export_tips(tips: list[str]) -> list[str]:
-    """Filter out internal technical notes from exported tips."""
     cleaned_tips: list[str] = []
     for tip in tips:
         normalized_tip = tip.strip()
@@ -45,7 +45,6 @@ def _clean_export_tips(tips: list[str]) -> list[str]:
 
 
 def _public_source_notes(source_notes: list[str]) -> list[str]:
-    """Keep reader-friendly source notes that are suitable for export."""
     public_notes: list[str] = []
     for note in source_notes:
         normalized_note = note.strip()
@@ -59,122 +58,136 @@ def _public_source_notes(source_notes: list[str]) -> list[str]:
     return public_notes
 
 
-def _render_budget_lines(itinerary: Itinerary) -> list[str]:
-    """Format the budget breakdown into a Markdown list."""
+def _render_budget_lines(itinerary: Itinerary, labels: dict[str, str]) -> list[str]:
     budget = itinerary.budget_breakdown
     return [
-        f"- Transport: {budget.transport:.2f} USD",
-        f"- Accommodation: {budget.hotel:.2f} USD",
-        f"- Meals: {budget.meals:.2f} USD",
-        f"- Tickets: {budget.tickets:.2f} USD",
-        f"- Other: {budget.other:.2f} USD",
-        f"- Total: {budget.total:.2f} USD",
+        f"- {labels['transportation']}: {budget.transport:.2f} USD",
+        f"- {labels['accommodation']}: {budget.hotel:.2f} USD",
+        f"- {labels['meals']}: {budget.meals:.2f} USD",
+        f"- {labels['tickets']}: {budget.tickets:.2f} USD",
+        f"- {labels['other']}: {budget.other:.2f} USD",
+        f"- {labels['total']}: {budget.total:.2f} USD",
     ]
 
 
-def itinerary_to_markdown(trip_detail: TripDetailResponse) -> str:
-    """Render itinerary to Markdown."""
+def itinerary_to_markdown(trip_detail: TripDetailResponse, lang: str | None = None) -> str:
+    """Render itinerary to localized Markdown."""
     itinerary = trip_detail.itinerary
+    resolved_lang = resolve_language(lang or itinerary.language)
+    labels = get_export_labels(resolved_lang)
 
     lines: list[str] = [
-        f"# {itinerary.destination} Itinerary",
+        f"# {itinerary.destination} {labels['itinerary_suffix']}",
         "",
-        f"- Trip ID: {trip_detail.trip_id}",
-        f"- Destination: {itinerary.destination}",
-        *([f"- Origin: {itinerary.origin}"] if itinerary.origin else []),
-        f"- Estimated Budget: {itinerary.estimated_budget:.2f} USD",
+        f"- {labels['trip_id']}: {trip_detail.trip_id}",
+        f"- {labels['destination']}: {itinerary.destination}",
+        *([f"- {labels['origin']}: {itinerary.origin}"] if itinerary.origin else []),
+        f"- {labels['budget']}: {itinerary.estimated_budget:.2f} USD",
         "",
-        "## Trip Overview",
+        f"## {labels['trip_overview']}",
         itinerary.summary,
     ]
 
     if itinerary.intercity_legs:
-        lines.extend(["", "## Inter-City Travel Legs"])
+        lines.extend(["", f"## {labels['intercity_legs']}"])
         for leg in itinerary.intercity_legs:
-            dist = f"{leg.estimated_distance_km:.0f} km" if leg.estimated_distance_km is not None else "N/A"
-            dur = f"{leg.estimated_duration_hours:.1f} h" if leg.estimated_duration_hours is not None else "N/A"
+            day_tag = labels["day_label"].format(n=leg.departure_day) if leg.departure_day else ""
+            dur = f" · ~{leg.estimated_duration_hours}h" if leg.estimated_duration_hours else ""
             lines.append(
-                f"- Day {leg.departure_day}: {leg.from_city} -> {leg.to_city} "
-                f"[{leg.mode.upper()}] ({dist}, {dur}, {leg.estimated_cost:.2f} USD)"
+                f"- {day_tag}: {leg.from_city} → {leg.to_city} ({leg.mode}{dur}, ${leg.estimated_cost:.2f})"
             )
             if leg.notes:
-                lines.append(f"  - Notes: {leg.notes}")
+                lines.append(f"  - {leg.notes}")
             if leg.booking_url:
-                lines.append(f"  - Booking: {leg.booking_url}")
+                lines.append(f"  - {leg.booking_url}")
 
-    lines.extend(["", "## Daily Schedule"])
+    lines.extend(["", f"## {labels['daily_schedule']}"])
 
     for day in itinerary.days:
+        day_heading = labels["day_label"].format(n=day.day_index)
         city_tag = f" ({day.city})" if day.city else ""
-        theme_tag = f" {day.theme}" if day.theme else ""
         lines.extend(
             [
                 "",
-                f"### Day {day.day_index}{city_tag}{theme_tag}".rstrip(),
-                f"- Date: {day.date.isoformat()}" if day.date else "- Date: TBA",
+                f"### {day_heading}{city_tag} {day.theme or ''}".rstrip(),
+                f"- {labels['date']}: {day.date.isoformat()}" if day.date else f"- {labels['date']}: {labels['tba']}",
             ]
         )
 
         for spot in day.spots:
             lines.extend(
                 [
-                    f"- Main Attraction: {spot.name}",
-                    f"  - Time: {spot.start_time or 'TBA'} - {spot.end_time or 'TBA'}",
-                    f"  - Description: {spot.description or 'None'}",
+                    f"- {labels['main_attraction']}: {spot.name}",
+                    f"  - {labels['time']}: {spot.start_time or labels['tba']} - {spot.end_time or labels['tba']}",
+                    f"  - {labels['description']}: {spot.description or labels['none']}",
                 ]
             )
 
         for meal in day.meals:
             lines.extend(
                 [
-                    f"- Meal Recommendation: {meal.name} ({meal.meal_type})",
-                    f"  - Notes: {meal.notes or 'None'}",
+                    f"- {labels['meal']}: {meal.name} ({meal.meal_type})",
+                    f"  - {labels['notes']}: {meal.notes or labels['none']}",
                 ]
             )
 
         if day.hotel is not None:
             lines.append(
-                f"- Hotel: {day.hotel.name} ({day.hotel.level or 'Level not specified'})"
+                f"- {labels['accommodation']}: {day.hotel.name} ({day.hotel.level or labels['level_unspecified']})"
             )
 
         for tr in day.transport:
             route_parts = [p for p in (tr.from_place, tr.to_place) if p]
             route_desc = f" ({' -> '.join(route_parts)})" if route_parts else ""
             duration_desc = f", {tr.duration}" if tr.duration else ""
-            lines.append(f"- Transport: {tr.mode}{route_desc}{duration_desc}")
+            lines.append(f"- {labels['transport_local']}: {tr.mode}{route_desc}{duration_desc}")
 
         for note in day.notes:
-            lines.append(f"- Note: {note}")
+            lines.append(f"- {labels['note']}: {note}")
 
-    lines.extend(["", "## Budget Breakdown", *_render_budget_lines(itinerary)])
+    lines.extend(["", f"## {labels['budget_breakdown']}", *_render_budget_lines(itinerary, labels)])
 
     export_tips = _clean_export_tips(itinerary.tips)
     if export_tips:
-        lines.extend(["", "## Travel Tips"])
+        lines.extend(["", f"## {labels['travel_tips']}"])
         lines.extend(f"- {tip}" for tip in export_tips)
 
     packing_tips = _clean_export_tips(itinerary.packing_tips)
     if packing_tips:
-        lines.extend(["", "## Packing & Preparation Tips"])
+        lines.extend(["", f"## {labels['packing_tips']}"])
         lines.extend(f"- {tip}" for tip in packing_tips)
 
     public_notes = _public_source_notes(itinerary.source_notes)
     if public_notes:
-        lines.extend(["", "## References"])
+        lines.extend(["", f"## {labels['references']}"])
         lines.extend(f"- {note}" for note in public_notes)
 
     return "\n".join(lines).strip() + "\n"
 
 
-def _register_pdf_font() -> str:
-    """Register a Unicode TrueType font supporting European diacritics, falling back to Helvetica."""
+def _register_pdf_font(lang: str, sample_text: str) -> tuple[str, bool]:
+    """
+    Register the right font for the target script:
+    - Japanese / CJK -> ReportLab built-in UnicodeCIDFont('HeiseiKakuGo-W5') + wordWrap='CJK'
+    - Latin (EN/PL/ES/PT/DE/FR) -> Unicode TrueType font (DejaVuSans/LiberationSans/Arial) + standard wrap
+    Returns (font_name, use_cjk_wrap).
+    """
     from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
     from reportlab.pdfbase.ttfonts import TTFont
 
-    font_name = "TripUnicodeSans"
+    if lang == "ja" or contains_cjk(sample_text):
+        ja_font = "HeiseiKakuGo-W5"
+        try:
+            pdfmetrics.getFont(ja_font)
+        except KeyError:
+            pdfmetrics.registerFont(UnicodeCIDFont(ja_font))
+        return ja_font, True
+
+    latin_font = "TripUnicodeSans"
     try:
-        pdfmetrics.getFont(font_name)
-        return font_name
+        pdfmetrics.getFont(latin_font)
+        return latin_font, False
     except KeyError:
         pass
 
@@ -192,16 +205,21 @@ def _register_pdf_font() -> str:
         font_path = Path(raw_path)
         if font_path.exists():
             try:
-                pdfmetrics.registerFont(TTFont(font_name, str(font_path)))
-                return font_name
+                pdfmetrics.registerFont(TTFont(latin_font, str(font_path)))
+                return latin_font, False
             except Exception:
                 continue
 
-    return "Helvetica"
+    return "Helvetica", False
 
 
-def _draw_pdf_footer(canvas, doc, trip_detail: TripDetailResponse, font_name: str) -> None:
-    """Draw footer and page number at the bottom of each PDF page."""
+def _draw_pdf_footer(
+    canvas,
+    doc,
+    trip_detail: TripDetailResponse,
+    font_name: str,
+    page_template: str,
+) -> None:
     from reportlab.lib import colors
     from reportlab.lib.units import mm
 
@@ -217,12 +235,15 @@ def _draw_pdf_footer(canvas, doc, trip_detail: TripDetailResponse, font_name: st
     canvas.setFont(font_name, 9)
     canvas.setFillColor(colors.HexColor("#52606d"))
     canvas.drawString(doc.leftMargin, footer_y, f"Trip Planner | {trip_detail.trip_id}")
-    canvas.drawRightString(page_width - doc.rightMargin, footer_y, f"Page {canvas.getPageNumber()}")
+    canvas.drawRightString(
+        page_width - doc.rightMargin,
+        footer_y,
+        page_template.format(n=canvas.getPageNumber()),
+    )
     canvas.restoreState()
 
 
 def _is_safe_public_http_url(url: str) -> bool:
-    """Validate that a URL is an http(s) URL resolving strictly to public IP addresses (anti-SSRF)."""
     try:
         parsed = urlparse(url.strip())
     except ValueError:
@@ -232,7 +253,9 @@ def _is_safe_public_http_url(url: str) -> bool:
         return False
 
     try:
-        addr_infos = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+        addr_infos = socket.getaddrinfo(
+            parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
+        )
     except socket.gaierror:
         return False
 
@@ -240,14 +263,12 @@ def _is_safe_public_http_url(url: str) -> bool:
         return False
 
     for info in addr_infos:
-        ip_str = info[4][0]
         try:
-            ip_obj = ipaddress.ip_address(ip_str)
+            ip_obj = ipaddress.ip_address(info[4][0])
         except ValueError:
             return False
         if not ip_obj.is_global:
             return False
-
     return True
 
 
@@ -284,9 +305,9 @@ def _load_pdf_image(image_url: str, max_width: float, max_height: float):
             content_type = response.headers.get("content-type", "").lower()
             if not content_type.startswith("image/"):
                 return None
-            image_bytes = response.content[:2_000_000]
             if len(response.content) > 2_000_000:
                 return None
+            image_bytes = response.content[:2_000_000]
     except Exception:
         return None
 
@@ -298,8 +319,8 @@ def _load_pdf_image(image_url: str, max_width: float, max_height: float):
         return None
 
 
-def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
-    """Render the complete itinerary into styled PDF bytes."""
+def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse, lang: str | None = None) -> bytes:
+    """Render the complete itinerary into styled, multi-language PDF bytes."""
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
@@ -317,8 +338,22 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
             "PDF export depends on reportlab, please install it first: pip install reportlab"
         ) from exc
 
-    font_name = _register_pdf_font()
     itinerary = trip_detail.itinerary
+    resolved_lang = resolve_language(lang or itinerary.language)
+    labels = get_export_labels(resolved_lang)
+
+    sample_text = " ".join(
+        [
+            itinerary.destination,
+            itinerary.origin or "",
+            itinerary.summary,
+            *(d.theme or "" for d in itinerary.days),
+            *(s.name for d in itinerary.days for s in d.spots),
+            *(m.name for d in itinerary.days for m in d.meals),
+        ]
+    )
+    font_name, use_cjk_wrap = _register_pdf_font(resolved_lang, sample_text)
+    wrap_kwargs = {"wordWrap": "CJK"} if use_cjk_wrap else {}
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -336,10 +371,11 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         "TripTitle",
         parent=base_styles["Title"],
         fontName=font_name,
-        fontSize=22,
-        leading=28,
+        fontSize=20,
+        leading=26,
         textColor=colors.HexColor("#16324f"),
         spaceAfter=8,
+        **wrap_kwargs,
     )
     subtitle_style = ParagraphStyle(
         "TripSubtitle",
@@ -349,6 +385,7 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         leading=14,
         textColor=colors.HexColor("#4b5d73"),
         spaceAfter=10,
+        **wrap_kwargs,
     )
     section_style = ParagraphStyle(
         "TripSection",
@@ -359,6 +396,7 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         textColor=colors.HexColor("#0f4c5c"),
         spaceBefore=10,
         spaceAfter=6,
+        **wrap_kwargs,
     )
     day_style = ParagraphStyle(
         "TripDay",
@@ -369,6 +407,7 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         textColor=colors.HexColor("#1b4332"),
         spaceBefore=6,
         spaceAfter=4,
+        **wrap_kwargs,
     )
     body_style = ParagraphStyle(
         "TripBody",
@@ -378,6 +417,7 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         leading=15,
         textColor=colors.HexColor("#222222"),
         spaceAfter=4,
+        **wrap_kwargs,
     )
     note_style = ParagraphStyle(
         "TripNote",
@@ -385,26 +425,41 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
         leftIndent=8,
         bulletIndent=0,
         spaceAfter=3,
+        **wrap_kwargs,
+    )
+
+    route_line = (
+        f"{_safe_text(itinerary.origin)} → {_safe_text(itinerary.destination)}"
+        if itinerary.origin
+        else _safe_text(itinerary.destination)
     )
 
     story = [
-        Paragraph(f"{_safe_text(itinerary.destination)} Itinerary", title_style),
         Paragraph(
-            f"Trip ID: {_safe_text(trip_detail.trip_id)}<br/>"
-            + (f"Origin: {_safe_text(itinerary.origin)}<br/>" if itinerary.origin else "")
-            + f"Destination: {_safe_text(itinerary.destination)}<br/>"
-            + f"Budget: {itinerary.estimated_budget:.2f} USD",
+            f"{_safe_text(itinerary.destination)} — {_safe_text(labels['itinerary_suffix'])}",
+            title_style,
+        ),
+        Paragraph(
+            f"{_safe_text(labels['trip_id'])}: {_safe_text(trip_detail.trip_id)}<br/>"
+            f"{_safe_text(labels['route'])}: {route_line}<br/>"
+            f"{_safe_text(labels['budget'])}: {itinerary.estimated_budget:.2f} USD",
             subtitle_style,
         ),
     ]
 
     meta_table = Table(
         [
-            ["Trip Duration", f"{len(itinerary.days)} days"],
-            ["Created At", trip_detail.created_at.isoformat() if trip_detail.created_at else "Not recorded"],
-            ["Updated At", trip_detail.updated_at.isoformat() if trip_detail.updated_at else "Not recorded"],
+            [labels["trip_duration"], f"{len(itinerary.days)} {labels['days_unit']}"],
+            [
+                labels["created_at"],
+                trip_detail.created_at.isoformat() if trip_detail.created_at else labels["not_recorded"],
+            ],
+            [
+                labels["updated_at"],
+                trip_detail.updated_at.isoformat() if trip_detail.updated_at else labels["not_recorded"],
+            ],
         ],
-        colWidths=[32 * mm, 120 * mm],
+        colWidths=[36 * mm, 116 * mm],
     )
     meta_table.setStyle(
         TableStyle(
@@ -422,68 +477,97 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
     )
     story.extend([meta_table, Spacer(1, 8)])
 
-    story.append(Paragraph("Trip Overview", section_style))
+    story.append(Paragraph(_safe_text(labels["trip_overview"]), section_style))
     story.append(Paragraph(_safe_text(itinerary.summary), body_style))
 
     if itinerary.intercity_legs:
-        story.append(Paragraph("Inter-City Travel Legs", section_style))
+        story.append(Paragraph(_safe_text(labels["intercity_legs"]), section_style))
         for leg in itinerary.intercity_legs:
-            dist = f"{leg.estimated_distance_km:.0f} km" if leg.estimated_distance_km is not None else "N/A"
-            dur = f"{leg.estimated_duration_hours:.1f} h" if leg.estimated_duration_hours is not None else "N/A"
-            leg_text = (
-                f"- Day {leg.departure_day}: {leg.from_city} -> {leg.to_city} "
-                f"[{leg.mode.upper()}] ({dist}, {dur}, {leg.estimated_cost:.2f} USD)"
+            day_tag = (
+                f"{labels['day_label'].format(n=leg.departure_day)} · "
+                if leg.departure_day
+                else ""
             )
-            story.append(Paragraph(_safe_text(leg_text), body_style))
+            dur = f" (~{leg.estimated_duration_hours}h)" if leg.estimated_duration_hours else ""
+            story.append(
+                Paragraph(
+                    f"- {_safe_text(day_tag)}{_safe_text(leg.from_city)} → {_safe_text(leg.to_city)} "
+                    f"({_safe_text(leg.mode)}{_safe_text(dur)}, ${leg.estimated_cost:.2f})",
+                    body_style,
+                )
+            )
             if leg.notes:
-                story.append(Paragraph(_safe_text(f"  Notes: {leg.notes}"), body_style))
+                story.append(Paragraph(_safe_text(leg.notes), note_style))
 
-    story.append(Paragraph("Daily Schedule", section_style))
+    story.append(Paragraph(_safe_text(labels["daily_schedule"]), section_style))
     for day in itinerary.days:
-        title = f"Day {day.day_index}"
+        day_title = labels["day_label"].format(n=day.day_index)
         if day.city:
-            title += f" ({day.city})"
+            day_title += f" ({day.city})"
         if day.theme:
-            title += f" - {day.theme}"
-        story.append(Paragraph(_safe_text(title), day_style))
+            day_title += f" · {day.theme}"
+        story.append(Paragraph(_safe_text(day_title), day_style))
 
         if day.date:
-            story.append(Paragraph(f"Date: {day.date.isoformat()}", body_style))
+            story.append(
+                Paragraph(
+                    f"{_safe_text(labels['date'])}: {day.date.isoformat()}",
+                    body_style,
+                )
+            )
 
         for spot in day.spots:
-            story.append(Paragraph(f"Main Attraction: {_safe_text(spot.name)}", body_style))
+            story.append(
+                Paragraph(
+                    f"{_safe_text(labels['main_attraction'])}: {_safe_text(spot.name)}",
+                    body_style,
+                )
+            )
             image_url = getattr(spot, "image_url", None)
             spot_image = _load_pdf_image(image_url or "", max_width=72 * mm, max_height=42 * mm)
             if spot_image is not None:
                 story.extend([spot_image, Spacer(1, 4)])
             story.append(
                 Paragraph(
-                    f"Time: {_safe_text(spot.start_time or 'TBA')} - {_safe_text(spot.end_time or 'TBA')}",
+                    f"{_safe_text(labels['time'])}: "
+                    f"{_safe_text(spot.start_time or labels['tba'])} - "
+                    f"{_safe_text(spot.end_time or labels['tba'])}",
                     note_style,
                 )
             )
             if spot.address or spot.location:
                 story.append(
                     Paragraph(
-                        f"Address: {_safe_text(spot.address or spot.location)}",
+                        f"{_safe_text(labels['address'])}: {_safe_text(spot.address or spot.location)}",
                         note_style,
                     )
                 )
-            story.append(Paragraph(f"Description: {_safe_text(spot.description or 'None')}", note_style))
+            story.append(
+                Paragraph(
+                    f"{_safe_text(labels['description'])}: {_safe_text(spot.description or labels['none'])}",
+                    note_style,
+                )
+            )
 
         for meal in day.meals:
             story.append(
                 Paragraph(
-                    f"Meal Recommendation: {_safe_text(meal.name)} ({_safe_text(meal.meal_type)})",
+                    f"{_safe_text(labels['meal'])}: {_safe_text(meal.name)} ({_safe_text(meal.meal_type)})",
                     body_style,
                 )
             )
-            story.append(Paragraph(f"Notes: {_safe_text(meal.notes or 'None')}", note_style))
+            story.append(
+                Paragraph(
+                    f"{_safe_text(labels['notes'])}: {_safe_text(meal.notes or labels['none'])}",
+                    note_style,
+                )
+            )
 
         if day.hotel is not None:
             story.append(
                 Paragraph(
-                    f"Accommodation: {_safe_text(day.hotel.name)} ({_safe_text(day.hotel.level or 'Not specified')})",
+                    f"{_safe_text(labels['accommodation'])}: {_safe_text(day.hotel.name)} "
+                    f"({_safe_text(day.hotel.level or labels['level_unspecified'])})",
                     body_style,
                 )
             )
@@ -494,29 +578,29 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
             duration_desc = f", {tr.duration}" if tr.duration else ""
             story.append(
                 Paragraph(
-                    f"Transport: {_safe_text(tr.mode)}{_safe_text(route_desc)}{_safe_text(duration_desc)}",
+                    f"{_safe_text(labels['transport_local'])}: {_safe_text(tr.mode)}{_safe_text(route_desc)}{_safe_text(duration_desc)}",
                     note_style,
                 )
             )
 
         for note in day.notes:
-            story.append(Paragraph(f"Notes: {_safe_text(note)}", note_style))
+            story.append(Paragraph(f"{_safe_text(labels['note'])}: {_safe_text(note)}", note_style))
 
         story.append(Spacer(1, 4))
 
-    story.append(Paragraph("Budget Breakdown", section_style))
+    story.append(Paragraph(_safe_text(labels["budget_breakdown"]), section_style))
     budget = itinerary.budget_breakdown
     budget_table = Table(
         [
-            ["Item", "Amount (USD)"],
-            ["Transportation", f"{budget.transport:.2f}"],
-            ["Accommodation", f"{budget.hotel:.2f}"],
-            ["Meals", f"{budget.meals:.2f}"],
-            ["Tickets", f"{budget.tickets:.2f}"],
-            ["Other", f"{budget.other:.2f}"],
-            ["Total", f"{budget.total:.2f}"],
+            [labels["item"], labels["amount_usd"]],
+            [labels["transportation"], f"{budget.transport:.2f}"],
+            [labels["accommodation"], f"{budget.hotel:.2f}"],
+            [labels["meals"], f"{budget.meals:.2f}"],
+            [labels["tickets"], f"{budget.tickets:.2f}"],
+            [labels["other"], f"{budget.other:.2f}"],
+            [labels["total"], f"{budget.total:.2f}"],
         ],
-        colWidths=[48 * mm, 48 * mm],
+        colWidths=[54 * mm, 48 * mm],
     )
     budget_table.setStyle(
         TableStyle(
@@ -538,24 +622,24 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse) -> bytes:
 
     export_tips = _clean_export_tips(itinerary.tips)
     if export_tips:
-        story.append(Paragraph("Travel Tips", section_style))
+        story.append(Paragraph(_safe_text(labels["travel_tips"]), section_style))
         for tip in export_tips:
             story.append(Paragraph(f"- {_safe_text(tip)}", body_style))
 
     packing_tips = _clean_export_tips(itinerary.packing_tips)
     if packing_tips:
-        story.append(Paragraph("Packing & Preparation Tips", section_style))
+        story.append(Paragraph(_safe_text(labels["packing_tips"]), section_style))
         for tip in packing_tips:
             story.append(Paragraph(f"- {_safe_text(tip)}", body_style))
 
     public_notes = _public_source_notes(itinerary.source_notes)
     if public_notes:
-        story.append(Paragraph("References", section_style))
+        story.append(Paragraph(_safe_text(labels["references"]), section_style))
         for note in public_notes:
             story.append(Paragraph(f"- {_safe_text(note)}", body_style))
 
     def draw_footer(canvas, document) -> None:
-        _draw_pdf_footer(canvas, document, trip_detail, font_name)
+        _draw_pdf_footer(canvas, document, trip_detail, font_name, labels["page"])
 
     doc.build(
         story,

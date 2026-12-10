@@ -1,5 +1,7 @@
 import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import '../../i18n'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
@@ -56,6 +58,7 @@ export default function WeatherForecastCard({
   weatherError,
   onSelectCity,
 }: Props) {
+  const { t } = useTranslation()
   const weatherPaneRef = useRef<HTMLDivElement | null>(null)
 
   const activeWeather = selectedWeatherCity
@@ -83,7 +86,7 @@ export default function WeatherForecastCard({
     <Card id="sec-weather" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>🌦️ Weather Forecast</span>
+          <span>🌦️ {t('result.weatherForecast')}</span>
           {weatherCities.length > 1 && (
             <SegmentedPillGroup
               value={selectedWeatherCity}
@@ -107,7 +110,7 @@ export default function WeatherForecastCard({
         <div ref={weatherPaneRef} className="miro-weather-pane">
           {weatherLoading ? (
             <div className="text-center py-4 text-sm text-[var(--miro-slate)]">
-              Loading weather forecasts...
+              {t('result.loadingWeather')}
             </div>
           ) : weatherError && !activeWeather ? (
             <div className="text-center py-4 text-sm text-[var(--miro-red-ink)]">
@@ -116,11 +119,11 @@ export default function WeatherForecastCard({
           ) : activeWeather ? (
             <div className="space-y-3">
               <div className="text-xs text-[var(--miro-slate)]">
-                Showing live forecast for{' '}
-                <strong className="font-semibold text-[var(--miro-ink)]">
-                  {activeWeather.city}
-                </strong>
-                {activeWeather.province ? `, ${activeWeather.province}` : ''}
+                {t('result.showingLiveForecast', {
+                  city: activeWeather.province
+                    ? `${activeWeather.city}, ${activeWeather.province}`
+                    : activeWeather.city,
+                })}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
                 {activeWeather.days.map((day, i) => {

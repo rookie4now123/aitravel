@@ -6,8 +6,10 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import '../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { deleteTrip, getTripDetail, listTrips } from '../services/api'
@@ -61,6 +63,7 @@ type PendingGridReflow = {
 }
 
 export default function History({ active, activeUserId, onOpenTrip }: Props) {
+  const { t } = useTranslation()
   const [loading, setLoading] = useState(active)
   const [items, setItems] = useState<TripSummaryItem[]>([])
   const [openingTripId, setOpeningTripId] = useState('')
@@ -384,7 +387,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
             Trip Boards
           </span>
           <h1 className="text-3xl sm:text-[36px] font-medium tracking-[-0.5px] leading-[1.2] text-[var(--miro-ink-deep)]">
-            Saved Trips
+            {t('history.title')}
           </h1>
           <p className="text-sm text-[var(--miro-slate)]">
             Browse, reopen, or clean up your saved multi-city boards.
@@ -395,7 +398,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
           <Input
             className="w-60 h-10 bg-[var(--miro-surface)] border-[var(--miro-hairline)]"
             value={searchQuery}
-            placeholder="Filter by destination..."
+            placeholder={t('history.searchPlaceholder')}
             onChange={(e) => {
               captureGridSnapshot()
               setSearchQuery(e.target.value)
@@ -415,7 +418,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
             </Button>
           )}
           <Button type="button" size="sm" variant="outline" onClick={loadTrips}>
-            Refresh
+            {t('common.refresh')}
           </Button>
         </div>
       </div>
@@ -508,8 +511,8 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
           {filteredItems.length === 0 ? (
             <div className="relative z-10 text-center py-14 rounded-[28px] border border-dashed border-[var(--miro-hairline-strong)] bg-[var(--miro-surface-soft)] text-sm text-[var(--miro-slate)]">
               {items.length === 0
-                ? 'No saved trips available yet.'
-                : 'No saved trips match your filter.'}
+                ? t('history.emptyDescription')
+                : t('history.emptyTitle')}
             </div>
           ) : (
             <div className="relative grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -582,7 +585,9 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                           disabled={isOpening || isDeleting}
                           onClick={() => void openTrip(item.trip_id, accentBar)}
                         >
-                          {isOpening ? 'Opening...' : 'Open Board'}
+                          {isOpening
+                            ? t('common.loading')
+                            : t('history.openBoard')}
                         </Button>
                         {isConfirming ? (
                           <>
@@ -592,7 +597,9 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                               disabled={isDeleting}
                               onClick={() => void removeTrip(item.trip_id)}
                             >
-                              {isDeleting ? 'Deleting...' : 'Confirm'}
+                              {isDeleting
+                                ? t('common.loading')
+                                : t('common.confirm')}
                             </Button>
                             <Button
                               variant="outline"
@@ -600,7 +607,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                               disabled={isDeleting}
                               onClick={() => setConfirmDeleteId('')}
                             >
-                              Cancel
+                              {t('common.cancel')}
                             </Button>
                           </>
                         ) : (
@@ -611,7 +618,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                             disabled={isOpening}
                             onClick={() => setConfirmDeleteId(item.trip_id)}
                           >
-                            Delete
+                            {t('history.deleteTrip')}
                           </Button>
                         )}
                       </div>

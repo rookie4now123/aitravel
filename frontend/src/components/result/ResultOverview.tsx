@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import '../../i18n'
 import type { AgentRunMetrics, Itinerary } from '../../types'
 import {
   TECHNICAL_NOTE_PREFIXES,
@@ -17,6 +19,7 @@ export default function ResultOverview({
   latestRunMetrics,
   accentBarClass,
 }: Props) {
+  const { t } = useTranslation()
   const [heroFailed, setHeroFailed] = useState(false)
 
   useEffect(() => {
@@ -74,7 +77,7 @@ export default function ResultOverview({
                 data-vt-badge="true"
                 className="inline-block rounded-full bg-[#ffd02f] px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e] shadow-xs"
               >
-                Trip Board
+                {t('result.tripBoard')}
               </span>
               <h2
                 data-vt-title="true"
@@ -101,7 +104,7 @@ export default function ResultOverview({
                   data-vt-badge="true"
                   className="inline-block rounded-full bg-[#ffd02f] px-3 py-0.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#1c1c1e]"
                 >
-                  Trip Board
+                  {t('result.tripBoard')}
                 </span>
                 <h2
                   data-vt-title="true"
@@ -124,9 +127,9 @@ export default function ResultOverview({
           className="flex flex-wrap gap-2 text-xs font-medium w-fit max-w-full"
         >
           <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-[var(--miro-ink)]">
-            📅 {itinerary.days[0]?.date || 'TBA'} →{' '}
-            {itinerary.days[itinerary.days.length - 1]?.date || 'TBA'} (
-            {itinerary.days.length} days)
+            📅 {itinerary.days[0]?.date || t('common.tba')} →{' '}
+            {itinerary.days[itinerary.days.length - 1]?.date || t('common.tba')}{' '}
+            ({t('common.daysCount', { count: itinerary.days.length })})
           </span>
           {itinerary.origin && (
             <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-3 py-1 text-[var(--miro-ink)]">
@@ -147,7 +150,7 @@ export default function ResultOverview({
         {displayTips.length > 0 && (
           <div className="rounded-2xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-4">
             <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)] mb-2">
-              Travel Tips
+              {t('result.travelTips')}
             </h4>
             <ul className="list-disc list-inside space-y-1 text-sm text-[var(--miro-slate)]">
               {displayTips.map((tip) => (
@@ -160,7 +163,7 @@ export default function ResultOverview({
         {itinerary.packing_tips.length > 0 && (
           <div className="rounded-2xl border border-[var(--miro-yellow-deep)]/30 bg-[var(--miro-yellow-light)] p-4">
             <h4 className="text-sm font-semibold text-[var(--miro-yellow-dark)] mb-2">
-              🧳 Multi-Climate Packing &amp; Preparation Tips
+              🧳 {t('result.packingTips')}
             </h4>
             <ul className="list-disc list-inside space-y-1 text-xs sm:text-sm text-[var(--miro-yellow-dark)]">
               {itinerary.packing_tips.map((tip) => (

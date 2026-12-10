@@ -41,6 +41,8 @@ from app.services.intercity_service import (
     estimate_intercity_route,
     geocode_city_global,
 )
+from app.core.i18n import get_language_name, resolve_language
+
 TECHNICAL_TIP_PHRASES = (
     "llm",
     "rag",
@@ -466,7 +468,7 @@ def _assemble_itinerary_from_draft(
     stop_cities = [s.city for s in request.destinations] or [request.destination]
     fallback_day_cities = _expand_fallback_day_cities(request, day_count)
     fallback_spot_names = _build_demo_spot_names(request.destination, rag_contexts, day_count)
-
+    
     # Build inter-city legs first so fallback budget allocation accounts for flights/trains/cars/vessels
     intercity_legs = _build_intercity_legs(
         request,
@@ -732,6 +734,7 @@ def _assemble_itinerary_from_draft(
         destinations=stop_cities,
         summary=summary,
         intercity_legs=intercity_legs,
+        language=resolve_language(request.language),
         days=days,
         estimated_budget=0.0,
         budget_breakdown=BudgetBreakdown(),
@@ -897,6 +900,20 @@ def edit_trip_itinerary(
     updated_itinerary = request.current_itinerary.model_copy(deep=True)
     if request.trip_id:
         updated_itinerary.trip_id = request.trip_id
+    target_lang = resolve_language(request.language, updated_itinerary.language)
+    updated_itinerary.language = target_lang
+    if target_lang != "en":
+        lang_name = get_language_name(target_lang)
+        effective_request = request.model_copy(
+            update={
+                "user_instruction": (
+                    f"{request.user_instruction}\n"
+                    f"[Important: Write theme, spot_description, meal_notes, and daily_note in {lang_name} ({target_lang}).]"
+                )
+            }
+        )
+    else:
+        effective_request = request
 
     target_day = updated_itinerary.days[0] if updated_itinerary.days else None
     if request.edit_scope and request.edit_scope.strip():
@@ -918,9 +935,9 @@ def edit_trip_itinerary(
 
     if target_day is not None:
         day_edit_draft = (
-            generate_day_edit_draft(request, target_day, tracker=tracker)
+            generate_day_edit_draft(effective_request, target_day, tracker=tracker)
             if tracker is not None
-            else generate_day_edit_draft(request, target_day)
+            else generate_day_edit_draft(effective_request, target_day)
         )
         if day_edit_draft is not None:
             target_day.theme = day_edit_draft.theme

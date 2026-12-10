@@ -1,5 +1,7 @@
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import '../../i18n'
 
 type Props = {
   hasLegs: boolean
@@ -26,6 +28,7 @@ export default function ResultSidebar({
   onBackHome,
   onViewHistory,
 }: Props) {
+  const { t } = useTranslation()
   return (
     <>
       {/* Mobile / Tablet Compact Sticky Action Bar */}
@@ -35,10 +38,14 @@ export default function ResultSidebar({
             ← Plan
           </Button>
           <Button size="sm" disabled={saving} onClick={onSave}>
-            {saving ? 'Saving...' : isDirty ? 'Save*' : 'Saved ✓'}
+            {saving
+              ? t('common.saving')
+              : isDirty
+                ? `${t('common.save')}*`
+                : `${t('common.saved')} ✓`}
           </Button>
           <Button size="sm" variant="outline" onClick={onViewHistory}>
-            Saved Trips
+            {t('nav.savedTrips')}
           </Button>
         </div>
         <div className="flex items-center gap-1.5">
@@ -66,7 +73,7 @@ export default function ResultSidebar({
         <Card className="border-[var(--miro-hairline)]">
           <CardHeader className="pb-3 border-b border-[var(--miro-hairline-soft)]">
             <CardTitle className="flex items-center justify-between text-base font-medium">
-              <span>Board Guide</span>
+              <span>{t('result.boardGuide')}</span>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                   isDirty
@@ -74,7 +81,7 @@ export default function ResultSidebar({
                     : 'bg-[var(--miro-success)] text-white'
                 }`}
               >
-                {isDirty ? 'Unsaved' : 'Saved'}
+                {isDirty ? t('common.unsaved') : t('common.saved')}
               </span>
             </CardTitle>
           </CardHeader>
@@ -84,49 +91,49 @@ export default function ResultSidebar({
                 href="#sec-overview"
                 className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
               >
-                Overview &amp; Trust
+                {t('result.sections.overviewTrust')}
               </a>
               {hasLegs && (
                 <a
                   href="#sec-legs"
                   className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
                 >
-                  Inter-City Travel Legs
+                  {t('result.sections.intercityLegs')}
                 </a>
               )}
               <a
                 href="#sec-budget"
                 className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
               >
-                Budget &amp; Weather
+                {t('result.sections.budgetWeather')}
               </a>
               <a
                 href="#sec-daily"
                 className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
               >
-                Daily Itinerary &amp; Map
+                {t('result.sections.dailyItineraryMap')}
               </a>
               <a
                 href="#sec-adjust"
                 className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
               >
-                AI Adjustment &amp; Q&amp;A
+                {t('result.sections.aiAdjustmentQa')}
               </a>
               <a
                 href="#sec-expenses"
                 className="rounded-lg px-2.5 py-1.5 hover:bg-[var(--miro-surface)] hover:text-[var(--miro-ink)] transition-colors"
               >
-                Day-by-Day Expenses
+                {t('result.sections.dayByDayExpenses')}
               </a>
             </nav>
 
             <div className="space-y-2 pt-3 border-t border-[var(--miro-hairline-soft)]">
               <Button disabled={saving} onClick={onSave} className="w-full">
                 {saving
-                  ? 'Saving...'
+                  ? t('common.saving')
                   : isDirty
-                    ? 'Save Itinerary'
-                    : 'Save Update'}
+                    ? t('result.saveItinerary')
+                    : t('result.saveUpdate')}
               </Button>
               <Button
                 variant="blue"
@@ -134,7 +141,9 @@ export default function ResultSidebar({
                 onClick={onExportPdf}
                 className="w-full"
               >
-                {exportingPdf ? 'Preparing PDF...' : 'Export PDF'}
+                {exportingPdf
+                  ? t('result.preparingPdf')
+                  : t('result.exportPdf')}
               </Button>
               <Button
                 variant="outline"
@@ -142,17 +151,19 @@ export default function ResultSidebar({
                 onClick={onExportMarkdown}
                 className="w-full"
               >
-                {exportingMarkdown ? 'Preparing...' : 'Export Markdown'}
+                {exportingMarkdown
+                  ? t('result.preparingGeneric')
+                  : t('result.exportMarkdown')}
               </Button>
               <Button
                 variant="outline"
                 onClick={onViewHistory}
                 className="w-full"
               >
-                Saved Trips
+                {t('nav.savedTrips')}
               </Button>
               <Button variant="ghost" onClick={onBackHome} className="w-full">
-                ← Return to Workspace
+                {t('result.returnToWorkspace')}
               </Button>
             </div>
           </CardContent>

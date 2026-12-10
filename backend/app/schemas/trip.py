@@ -45,6 +45,10 @@ class TripRequest(BaseModel):
         default="auto",
         description="Preferred inter-city transport mode: 'auto' (defaults to flight for long-haul), 'flight', 'train', 'car', or 'vessel'",
     )
+    language: str | None = Field(
+    default=None,
+    description="Output language code: en, pl, es, pt, de, fr, ja (falls back to Accept-Language header)",
+)
     start_date: DateType = Field(..., description="Start date of the trip")
     end_date: DateType = Field(..., description="End date of the trip")
     travelers: int = Field(..., ge=1, description="Number of travelers")
@@ -124,6 +128,10 @@ class TripEditRequest(BaseModel):
         default_factory=list,
         description="Conditions to be preserved as much as possible",
     )
+    language: str | None = Field(
+    default=None,
+    description="Output language code: en, pl, es, pt, de, fr, ja",
+)
 
 
 class TripSaveRequest(BaseModel):
@@ -238,6 +246,10 @@ class Itinerary(BaseModel):
         default_factory=list,
         description="Door-to-door inter-city legs (flights, trains, cars, vessels) with coordinates for map rendering",
     )
+    language: str = Field(
+    default="en",
+    description="Language code in which this itinerary was generated",
+)
     days: list[DayPlan] = Field(default_factory=list, description="Daily itineraries")
     estimated_budget: float = Field(default=0.0, ge=0, description="Total budget")
     budget_breakdown: BudgetBreakdown = Field(..., description="Budget breakdown")

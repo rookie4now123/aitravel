@@ -28,7 +28,7 @@ from app.core.config import (
 )
 from app.schemas.trip import TripRequest
 from app.services.observability_service import AgentRunTracker
-
+from app.core.i18n import get_language_name, resolve_language
 
 logger = logging.getLogger(__name__)
 
@@ -471,6 +471,8 @@ def run_travel_planner_agent(
       - Tool 5: plan_intercity_route (global flights/trains/cars/vessels feasibility & distances)
       - Siloed Critic / Verifier + 1-pass revision loop.
     """
+    target_lang = resolve_language(request.language)
+    target_lang_name = get_language_name(target_lang)
     agent_notes: list[str] = []
     route_str, expected_legs = _describe_route_plan(request)
 
@@ -516,6 +518,16 @@ def run_travel_planner_agent(
         if user_memories
         else "None"
     )
+    language_rule = (
+    f"\nLANGUAGE RULES (CRITICAL):\n"
+    f"- Write ALL user-facing text fields (`summary`, `theme`, `spot_description`, `meal_notes`, "
+    f"`daily_note`, `tips`, `packing_tips`, and `intercity_legs[].notes`) in natural, idiomatic {target_lang_name} ({target_lang}).\n"
+    f"- Keep ALL JSON keys, ISO dates (YYYY-MM-DD), and enum transport modes (`flight`, `train`, `car`, `vessel`, "
+    f"`walking`, `tram`, `metro`, `bus`, `taxi`) strictly in English.\n"
+    f"- When calling tools (`plan_intercity_route`, `fetch_weather_forecast`, `search_local_guide`, "
+    f"`fetch_wikivoyage_guide`, `search_places`), ALWAYS pass standard English/international city names "
+    f"(e.g., 'Warsaw', 'Munich', 'Vienna', 'Miami') so geocoding, weather, and caches resolve reliably."
+)
 
     system_prompt = (
         "You are an autonomous, worldwide, door-to-door AI travel planning agent.\n"
@@ -540,7 +552,8 @@ def run_travel_planner_agent(
         "   - If not specified, split total days proportionally based on city size and transit time.\n"
         "   - On long-haul arrival or inter-city transfer days, schedule lighter activities (account for jet lag & airport/station transfer).\n"
         "   - Match indoor vs. outdoor attractions and local transport to each city's real weather forecast.\n"
-        "6. Provide realistic city-specific USD unit prices (0 for free parks/beaches/squares) and concise multi-climate `packing_tips`."
+        "6. Provide realistic city-specific USD unit prices (0 for free parks/beaches/squares) and concise multi-climate `packing_tips`.\n"
+        +language_rule
     )
 
     human_prompt = f"""
@@ -697,6 +710,8 @@ First use your tools to check inter-city routes, weather for each destination, c
             f"4. Ground attractions, restaurants, dishes, and hotels in the guides and `search_places` results.\n"
             f"5. Provide realistic USD unit prices (ticket_cost_per_person, meal_cost_per_person, hotel_cost_per_night, "
             f"transport_cost_per_person) and 3-5 concise `packing_tips` tailored to all cities' climates & timezones."
+            f"6. Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
+
         )
     )
     final_messages = [*messages, finalization_instruction]
@@ -797,6 +812,7 @@ First use your tools to check inter-city routes, weather for each destination, c
                 + f"\n\nRevision Instructions:\n{critique.revision_feedback}\n\n"
                 f"Output the revised, improved {day_count}-day AgentPlannerDraft addressing every issue above "
                 f"while preserving day_index 1..{day_count}, per-day `city`, `intercity_legs`, and realistic USD unit pricing."
+                + f"Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
             )
         )
         revised_draft = _invoke_structured(

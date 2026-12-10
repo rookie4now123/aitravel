@@ -62,6 +62,10 @@ class AgentChatRequest(BaseModel):
         default=None,
         description="Optional existing itinerary to attach to the chat session for editing or Q&A",
     )
+    language: str | None = Field(
+    default=None,
+    description="Conversation & itinerary language code: en, pl, es, pt, de, fr, ja",
+)
 
     @field_validator("guest_memories", mode="before")
     @classmethod
@@ -91,3 +95,4 @@ class AgentChatResponse(BaseModel):
     extracted_slots: TripSlots = Field(default_factory=TripSlots, description="Requirements extracted so far")
     itinerary: Itinerary | None = Field(default=None, description="Generated or updated itinerary when available")
     history: list[ChatMessageItem] = Field(default_factory=list, description="Full session conversation history")
+    language: str = Field(default="en", description="Resolved language code for this response")
