@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
@@ -18,8 +18,8 @@ type Props = {
 }
 
 /**
- * On-demand slide-over drawer hosting the interactive route & day-by-day map.
- * Keeping the map in an overlay frees the full viewport width for the itinerary cards.
+ * Centered full-size solid modal hosting the interactive route & day-by-day map.
+ * Uses opaque `--miro-canvas` surface so underlying page content never bleeds through.
  */
 export function RouteMapDrawer({
   isOpen,
@@ -32,6 +32,16 @@ export function RouteMapDrawer({
   onSelectDay,
 }: Props) {
   const { t } = useTranslation()
+
+  const visiblePinCount = useMemo(() => {
+    const filtered = points.filter(
+      (pt) =>
+        typeof pt.latitude === 'number' &&
+        typeof pt.longitude === 'number' &&
+        (selectedDay === 'all' || pt.dayIndex === selectedDay),
+    )
+    return filtered.length
+  }, [points, selectedDay])
 
   useEffect(() => {
     if (!isOpen) {
@@ -54,23 +64,26 @@ export function RouteMapDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px] sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label={t('result.interactiveMapTitle')}
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-[780px] flex-col border-l border-[var(--miro-hairline)] bg-[var(--miro-card)] shadow-2xl"
+        className="flex h-[min(780px,88vh)] w-[min(1140px,94vw)] flex-col overflow-hidden rounded-[20px] border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--miro-hairline-soft)] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] px-6 py-4">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="text-[20px] font-medium text-[var(--miro-ink-deep)]">
               🗺️ {t('result.interactiveMapTitle')}
             </h3>
-            <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--miro-slate)]">
-              {t('result.liveCanvas')}
+            <span className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--miro-slate)] tabular-nums">
+              {t('result.pinsVisible', {
+                count: visiblePinCount,
+                defaultValue: '{{count}} pins visible',
+              })}
             </span>
           </div>
 
@@ -85,7 +98,7 @@ export function RouteMapDrawer({
           </Button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="flex min-h-0 flex-1 flex-col p-5">
           <TripRouteMap
             points={points}
             intercityLegs={intercityLegs}
@@ -93,7 +106,7 @@ export function RouteMapDrawer({
             dayCities={dayCities}
             selectedDay={selectedDay}
             onSelectDay={onSelectDay}
-            height="clamp(360px, calc(100vh - 230px), 680px)"
+            height="100%"
           />
         </div>
       </div>

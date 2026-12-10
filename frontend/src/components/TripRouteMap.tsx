@@ -58,7 +58,49 @@ export interface TripMapPoint {
   poiId?: string | null
   imageUrl?: string | null
   description: string
-  kind?: 'spot' | 'hotel'
+  kind?: 'spot' | 'hotel' | 'meal'
+}
+
+/**
+ * Deduplicate repeated hotel pins across multi-day stays and gently spiral apart
+ * pins that share identical coordinates so none stay hidden underneath another.
+ */
+function prepareDisplayPins(
+  points: TripMapPoint[],
+): Array<TripMapPoint & { displayLat: number; displayLng: number }> {
+  const seenHotels = new Set<string>()
+  const coordCounts = new Map<string, number>()
+  const result: Array<
+    TripMapPoint & { displayLat: number; displayLng: number }
+  > = []
+
+  for (const point of points) {
+    const lat = point.latitude as number
+    const lng = point.longitude as number
+    if (point.kind === 'hotel') {
+      const hotelKey = `${point.name.trim().toLowerCase()}-${lat.toFixed(4)}-${lng.toFixed(4)}`
+      if (seenHotels.has(hotelKey)) {
+        continue
+      }
+      seenHotels.add(hotelKey)
+    }
+    const coordKey = `${lat.toFixed(4)},${lng.toFixed(4)}`
+    const overlapCount = coordCounts.get(coordKey) ?? 0
+    coordCounts.set(coordKey, overlapCount + 1)
+
+    if (overlapCount === 0) {
+      result.push({ ...point, displayLat: lat, displayLng: lng })
+    } else {
+      const angle = overlapCount * 1.4
+      const radius = 0.00045 * Math.ceil(overlapCount / 2)
+      result.push({
+        ...point,
+        displayLat: lat + Math.sin(angle) * radius,
+        displayLng: lng + Math.cos(angle) * radius,
+      })
+    }
+  }
+  return result
 }
 
 declare global {
@@ -631,23 +673,27 @@ export default function TripRouteMap({
     }
 
     const pointsByDay = new Map<number, Array<[number, number]>>()
-    filteredPoints.forEach((point) => {
-      const coord: [number, number] = [
-        point.latitude as number,
-        point.longitude as number,
-      ]
+    const displayPins = prepareDisplayPins(filteredPoints)
+    let daySpotSeq = 0
+
+    displayPins.forEach((point) => {
+      const coord: [number, number] = [point.displayLat, point.displayLng]
       boundsCoords.push(coord)
 
-      if (point.kind !== 'hotel') {
+      const kind = point.kind ?? 'spot'
+      if (kind === 'spot') {
+        daySpotSeq += 1
         const arr = pointsByDay.get(point.dayIndex) ?? []
         arr.push(coord)
         pointsByDay.set(point.dayIndex, arr)
       }
 
-      const isHotel = point.kind === 'hotel'
-      const iconHtml = isHotel
-        ? `<div style="background:#1c1c1e;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">🏨</div>`
-        : `<div style="background:#4262ff;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:600;box-shadow:0 2px 6px rgba(5,0,56,0.25);white-space:nowrap;">D${point.dayIndex}</div>`
+      const iconHtml =
+        kind === 'hotel'
+          ? `<div style="background:#1c1c1e;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(5,0,56,0.28);white-space:nowrap;">🏨</div>`
+          : kind === 'meal'
+            ? `<div style="background:#ea580c;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(5,0,56,0.28);white-space:nowrap;">🍽</div>`
+            : `<div style="background:#4262ff;color:#ffffff;border:2px solid #ffffff;border-radius:999px;padding:2px 7px;font-size:11px;font-weight:700;box-shadow:0 2px 6px rgba(5,0,56,0.28);white-space:nowrap;">${activeDay === 'all' ? `D${point.dayIndex}` : daySpotSeq}</div>`
 
       const icon = L.divIcon({
         className: 'custom-trip-pin',
@@ -811,8 +857,14 @@ export default function TripRouteMap({
     )
   }
 
+  const fillHeight = height === '100%'
+
   return (
-    <div className="space-y-3">
+    <div
+      className={
+        fillHeight ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-3'
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedPillGroup
           value={String(activeDay)}
@@ -856,8 +908,10 @@ export default function TripRouteMap({
       ) : (
         <div
           ref={mapContainer}
-          className="w-full rounded-xl border border-[var(--miro-hairline)] overflow-hidden bg-[var(--miro-surface)]"
-          style={{ height, zIndex: 1 }}
+          className={`w-full rounded-xl border border-[var(--miro-hairline)] overflow-hidden bg-[var(--miro-surface)] ${
+            fillHeight ? 'min-h-[340px] flex-1' : ''
+          }`}
+          style={fillHeight ? { zIndex: 1 } : { height, zIndex: 1 }}
         />
       )}
 
@@ -871,6 +925,7 @@ export default function TripRouteMap({
         <div className="flex flex-wrap items-center gap-3">
           <span>🔵 Day Spot</span>
           <span>🏨 Hotel</span>
+          <span>🟠 🍽 Restaurant</span>
           <span className="inline-flex items-center gap-1">
             <span
               className={`inline-block w-4 border-t-[3px] ${

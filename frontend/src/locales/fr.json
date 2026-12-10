@@ -158,6 +158,7 @@
     "showingLiveForecast": "Prévisions en direct pour {{city}}",
     "interactiveMapTitle": "Carte interactive de l'itinéraire",
     "liveCanvas": "Canevas en direct",
+    "pinsVisible": "{{count}} repères visibles",
     "viewRouteMap": "Voir la carte",
     "free": "Gratuit",
     "expandAll": "Tout développer",

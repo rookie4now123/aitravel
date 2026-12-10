@@ -165,6 +165,9 @@ class MealItem(BaseModel):
     meal_type: str = Field(..., description="Breakfast, lunch, dinner, etc.")
     estimated_cost: float = Field(default=0.0, ge=0, description="Estimated cost")
     notes: str | None = Field(default=None, description="Additional notes")
+    address: str | None = Field(default=None, description="Restaurant address")
+    latitude: float | None = Field(default=None, description="Restaurant latitude")
+    longitude: float | None = Field(default=None, description="Restaurant longitude")
 
 
 class HotelItem(BaseModel):

@@ -158,6 +158,7 @@
     "showingLiveForecast": "Live-Vorhersage für {{city}}",
     "interactiveMapTitle": "Interaktive Routenkarte",
     "liveCanvas": "Live-Ansicht",
+    "pinsVisible": "{{count}} Pins sichtbar",
     "viewRouteMap": "Routenkarte öffnen",
     "free": "Kostenlos",
     "expandAll": "Alle aufklappen",

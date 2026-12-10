@@ -13,7 +13,7 @@ from app.core.config import (
     GOOGLE_MAPS_TIMEOUT_SECONDS,
     REDIS_MAP_TTL_SECONDS,
 )
-from app.schemas.trip import HotelItem, Itinerary, SpotItem, TransportItem
+from app.schemas.trip import HotelItem, Itinerary, MealItem, SpotItem, TransportItem
 from app.services.cache_service import get_cached_json, set_cached_json
 
 
@@ -353,30 +353,52 @@ def _enrich_spot(
     return True
 
 
+def _enrich_venue_coords(
+    venue: HotelItem | MealItem,
+    fallback_query: str | None = None,
+    city: str | None = None,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Populate address and coordinates on a hotel or meal using Google Places + geocode fallback."""
+    place = _pick_best_place(venue.name, city=city, client=client)
+    if place is None and fallback_query:
+        place = _pick_best_place(fallback_query, city=city, client=client)
+
+    if place is None:
+        query_address = venue.address or fallback_query or venue.name
+        geocode = geocode_address(query_address, city=city, client=client)
+        if geocode is None:
+            return False
+        venue.address = _clean_address_text(
+            geocode.get("formatted_address") or venue.address,
+            venue.name,
+        )
+        venue.latitude = geocode.get("latitude")
+        venue.longitude = geocode.get("longitude")
+        return True
+
+    venue.address = _clean_address_text(place.get("address") or venue.address, venue.name)
+    venue.latitude = place.get("latitude")
+    venue.longitude = place.get("longitude")
+    return True
+
+
 def _enrich_hotel(
     hotel: HotelItem,
     city: str | None = None,
     client: httpx.Client | None = None,
 ) -> bool:
     """Complete the address and coordinates of a single hotel."""
-    place = _pick_best_place(hotel.name, city=city, client=client)
-    if place is None and hotel.location:
-        place = _pick_best_place(hotel.location, city=city, client=client)
+    return _enrich_venue_coords(hotel, fallback_query=hotel.location, city=city, client=client)
 
-    if place is None:
-        query_address = hotel.address or hotel.location or hotel.name
-        geocode = geocode_address(query_address, city=city, client=client)
-        if geocode is None:
-            return False
-        hotel.address = _clean_address_text(geocode.get("formatted_address") or hotel.address, hotel.name)
-        hotel.latitude = geocode.get("latitude")
-        hotel.longitude = geocode.get("longitude")
-        return True
 
-    hotel.address = _clean_address_text(place.get("address") or hotel.address, hotel.name)
-    hotel.latitude = place.get("latitude")
-    hotel.longitude = place.get("longitude")
-    return True
+def _enrich_meal(
+    meal: MealItem,
+    city: str | None = None,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Complete the address and coordinates of a single restaurant/meal."""
+    return _enrich_venue_coords(meal, fallback_query=None, city=city, client=client)
 
 
 def _geocode_place_text(
@@ -460,6 +482,13 @@ def enrich_itinerary_with_map_data(itinerary: Itinerary, city: str | None = None
                 except Exception:
                     pass
 
+            for meal in day.meals:
+                try:
+                    if _enrich_meal(meal, city=day_city, client=client):
+                        enriched_count += 1
+                except Exception:
+                    continue
+
             for transport in day.transport:
                 try:
                     if _enrich_transport(transport, city=day_city, client=client):
@@ -540,7 +569,7 @@ def enrich_itinerary_with_free_map_data(
     itinerary: Itinerary,
     city: str | None = None,
     verified_places_by_city: dict[str, list[dict[str, Any]]] | None = None,
-    max_lookups: int = 12,
+    max_lookups: int = 24,
 ) -> Itinerary:
     """
     Populate missing spot/hotel coordinates and addresses using:
@@ -589,7 +618,8 @@ def enrich_itinerary_with_free_map_data(
         for spot in day.spots:
             if spot.latitude is not None and spot.longitude is not None:
                 continue
-            if "flexible schedule" in (spot.name or "").lower():
+            spot_l = (spot.name or "").lower()
+            if "flexible schedule" in spot_l or "recommended attractions" in spot_l:
                 continue
             hit = resolve_place(spot.name, day_city)
             if hit is not None:
@@ -608,6 +638,22 @@ def enrich_itinerary_with_free_map_data(
                     day.hotel.longitude = _parse_float(hit.get("longitude"))
                     day.hotel.address = _clean_address_text(hit.get("address") or day.hotel.address, day.hotel.name)
                     enriched_count += 1
+
+        for meal in day.meals:
+            if meal.latitude is not None and meal.longitude is not None:
+                continue
+            meal_l = (meal.name or "").lower()
+            if any(
+                placeholder in meal_l
+                for placeholder in ("local bistro", "traditional kitchen", "local street food")
+            ):
+                continue
+            hit = resolve_place(meal.name, day_city)
+            if hit is not None:
+                meal.latitude = _parse_float(hit.get("latitude"))
+                meal.longitude = _parse_float(hit.get("longitude"))
+                meal.address = _clean_address_text(hit.get("address") or meal.address, meal.name)
+                enriched_count += 1
 
     if enriched_count > 0:
         note = "OpenStreetMap coordinates completed for daily map pins."

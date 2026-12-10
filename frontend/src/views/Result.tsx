@@ -176,6 +176,23 @@ export default function Result({
           kind: 'spot',
         })
       }
+      for (const meal of day.meals) {
+        if (meal.latitude != null && meal.longitude != null) {
+          pts.push({
+            key: `meal-${day.day_index}-${meal.name}`,
+            dayIndex: day.day_index,
+            city: day.city,
+            date: day.date || 'TBA',
+            theme: meal.meal_type || 'Meal',
+            name: meal.name,
+            address: meal.address || day.city || itinerary.destination,
+            latitude: meal.latitude,
+            longitude: meal.longitude,
+            description: meal.notes || '',
+            kind: 'meal',
+          })
+        }
+      }
       if (
         day.hotel &&
         day.hotel.latitude != null &&
@@ -242,10 +259,20 @@ export default function Result({
         day.hotel != null &&
         typeof day.hotel.latitude === 'number' &&
         typeof day.hotel.longitude === 'number'
+      const hasMeal = day.meals.some(
+        (m) =>
+          typeof m.latitude === 'number' && typeof m.longitude === 'number',
+      )
       const hasCityCoord = Boolean(
         day.city && legCities.has(day.city.trim().toLowerCase()),
       )
-      if (hasSpot || hasHotel || hasCityCoord || legDays.has(day.day_index)) {
+      if (
+        hasSpot ||
+        hasHotel ||
+        hasMeal ||
+        hasCityCoord ||
+        legDays.has(day.day_index)
+      ) {
         set.add(day.day_index)
       }
     }

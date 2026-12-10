@@ -122,9 +122,7 @@ class AgentDayDraft(BaseModel):
     )
     theme: str = Field(..., description="Short evocative theme for the day")
     spots: list[AgentSpotDraft] = Field(
-        ...,
-        min_length=1,
-        max_length=5,
+        default_factory=list,
         description=(
             "Chronological morning-to-night spots/activities. AI dynamically decides the right count per day: "
             "typically 2-4 spots on full exploration days (morning, afternoon, sunset/evening) and 1-2 lighter "
@@ -132,9 +130,7 @@ class AgentDayDraft(BaseModel):
         ),
     )
     meals: list[AgentMealDraft] = Field(
-        ...,
-        min_length=1,
-        max_length=3,
+        default_factory=list,
         description=(
             "Realistic daily meals (typically 2 meals: lunch + dinner on full days, or 1-2 meals on arrival/departure days)."
         ),
@@ -346,6 +342,12 @@ def _invoke_structured(
                     if isinstance(parsed, schema_cls)
                     else schema_cls.model_validate(parsed)
                 )
+            if bundle.get("parsing_error"):
+                logger.warning(
+                    "Structured %s parsing_error: %s",
+                    schema_cls.__name__,
+                    bundle["parsing_error"],
+                )
             raw_msg = bundle.get("raw")
             if raw_msg is not None:
                 json_text = _extract_json_object(_extract_raw_text(raw_msg))
@@ -377,13 +379,20 @@ def _invoke_structured(
 
     t1 = time.monotonic()
     try:
-        response = llm.invoke(messages)
+        schema_hint = HumanMessage(
+            content=(
+                "Return ONLY a single valid JSON object (no markdown fences, no commentary) "
+                f"strictly matching this JSON schema:\n{json.dumps(schema_cls.model_json_schema(), ensure_ascii=False)}"
+            )
+        )
+        response = llm.invoke([*messages, schema_hint])
         duration_ms = int(round((time.monotonic() - t1) * 1000))
         if tracker is not None:
             tracker.record_llm_call(f"{step_name}_fallback", duration_ms, response)
         json_text = _extract_json_object(_extract_raw_text(response))
         if json_text is not None:
             return schema_cls.model_validate(json.loads(json_text))
+        logger.warning("%s fallback JSON extraction returned None.", schema_cls.__name__)
     except Exception as fallback_exc:
         logger.warning(
             "%s JSON fallback failed: %s: %s",

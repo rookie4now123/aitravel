@@ -158,6 +158,7 @@
     "showingLiveForecast": "Mostrando pronóstico en vivo para {{city}}",
     "interactiveMapTitle": "Mapa interactivo de la ruta",
     "liveCanvas": "Lienzo en vivo",
+    "pinsVisible": "{{count}} pines visibles",
     "viewRouteMap": "Ver mapa de ruta",
     "free": "Gratis",
     "expandAll": "Expandir todo",

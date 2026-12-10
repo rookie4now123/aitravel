@@ -158,6 +158,7 @@
     "showingLiveForecast": "Showing live forecast for {{city}}",
     "interactiveMapTitle": "Interactive Route Map",
     "liveCanvas": "Live Canvas",
+    "pinsVisible": "{{count}} pins visible",
     "viewRouteMap": "View Route Map",
     "free": "Free",
     "expandAll": "Expand All",

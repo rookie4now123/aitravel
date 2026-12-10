@@ -421,3 +421,137 @@ def test_assemble_multi_spot_multi_meal_draft_and_departure_hotel_omission(
     intercity_sum = sum(leg.estimated_cost for leg in itinerary.intercity_legs)
     assert local_transport_sum == 72.0
     assert itinerary.budget_breakdown.transport == local_transport_sum + intercity_sum
+
+
+def test_agent_day_draft_schema_omits_min_max_items_and_fallback_sends_schema() -> None:
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.agents.travel_agent import (
+        AgentDayDraft,
+        AgentPlannerDraft,
+        _invoke_structured,
+    )
+
+    schema = AgentDayDraft.model_json_schema()
+    spots_schema = schema["properties"]["spots"]
+    meals_schema = schema["properties"]["meals"]
+    assert "minItems" not in spots_schema
+    assert "maxItems" not in spots_schema
+    assert "minItems" not in meals_schema
+    assert "maxItems" not in meals_schema
+
+    seen_messages: list[list] = []
+
+    class FakeFallbackLLM:
+        def with_structured_output(self, schema_cls, include_raw=True):
+            raise RuntimeError("Vertex schema compiler rejected field")
+
+        def invoke(self, messages):
+            seen_messages.append(messages)
+            payload = {
+                "summary": "1-day Paris trip",
+                "tips": [],
+                "packing_tips": [],
+                "intercity_legs": [],
+                "days": [
+                    {
+                        "day_index": 1,
+                        "city": "Paris",
+                        "theme": "Seine Landmarks",
+                        "spots": [
+                            {
+                                "name": "Louvre Museum",
+                                "start_time": "09:30",
+                                "end_time": "12:00",
+                                "description": "Explore the Richelieu wing.",
+                                "ticket_cost_per_person": 22.0,
+                            }
+                        ],
+                        "meals": [
+                            {
+                                "name": "Cafe Marly",
+                                "meal_type": "lunch",
+                                "notes": "Terrace overlooking the pyramid.",
+                                "cost_per_person": 28.0,
+                            }
+                        ],
+                        "hotel_name": "Hotel Le Six",
+                        "hotel_cost_per_night": 210.0,
+                        "transport_mode": "metro",
+                        "transport_cost_per_person": 5.0,
+                        "daily_note": "Book Louvre timed entry.",
+                    }
+                ],
+            }
+            return AIMessage(content=json.dumps(payload))
+
+    import json
+
+    result = _invoke_structured(
+        FakeFallbackLLM(),
+        AgentPlannerDraft,
+        [HumanMessage(content="Plan 1 day in Paris.")],
+        step_name="draft_test",
+    )
+    assert result is not None
+    assert len(result.days) == 1
+    assert result.days[0].spots[0].name == "Louvre Museum"
+    assert len(seen_messages) == 1
+    assert "AgentPlannerDraft" in seen_messages[0][-1].content
+    assert "properties" in seen_messages[0][-1].content
+
+
+def test_free_map_enrichment_populates_restaurant_meal_coordinates(
+    monkeypatch,
+) -> None:
+    import app.services.map_service as map_service
+    from app.schemas.trip import BudgetBreakdown, DayPlan, Itinerary, MealItem, SpotItem
+
+    def fake_nominatim(query: str, city: str):
+        if "cafe marly" in query.lower():
+            return {
+                "name": "Cafe Marly",
+                "address": "93 Rue de Rivoli, 75001 Paris, Metropolitan France, France",
+                "latitude": 48.8622,
+                "longitude": 2.3361,
+            }
+        return None
+
+    monkeypatch.setattr(map_service, "_nominatim_lookup_first", fake_nominatim)
+
+    itinerary = Itinerary(
+        trip_id="t-meal-map",
+        destination="Paris",
+        destinations=["Paris"],
+        summary="Food & art day",
+        budget_breakdown=BudgetBreakdown(meals=55.0, total=55.0),
+        days=[
+            DayPlan(
+                day_index=1,
+                date="2026-12-10",
+                city="Paris",
+                theme="Louvre & Bistro",
+                spots=[
+                    SpotItem(
+                        name="Louvre Museum",
+                        latitude=48.8606,
+                        longitude=2.3376,
+                    )
+                ],
+                meals=[
+                    MealItem(
+                        name="Cafe Marly",
+                        meal_type="lunch",
+                        estimated_cost=55.0,
+                        notes="Pyramids view",
+                    )
+                ],
+            )
+        ],
+    )
+
+    enriched = map_service.enrich_itinerary_with_free_map_data(itinerary)
+    meal = enriched.days[0].meals[0]
+    assert meal.latitude == 48.8622
+    assert meal.longitude == 2.3361
+    assert meal.address == "93 Rue de Rivoli, 75001 Paris, France"
