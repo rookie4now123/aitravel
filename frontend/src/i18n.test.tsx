@@ -40,7 +40,7 @@ describe('Frontend i18n configuration & language switcher', () => {
 
   it('updates active language from LanguageSwitcher select control', async () => {
     render(<LanguageSwitcher />)
-    const select = screen.getByLabelText('Language') as HTMLSelectElement
+    const select = screen.getByLabelText('Language')
     fireEvent.change(select, { target: { value: 'ja' } })
     await vi.waitFor(() => {
       expect(getCurrentLanguage()).toBe('ja')

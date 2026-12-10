@@ -632,14 +632,14 @@ export default function DailyItinerarySection({
                       <strong className="font-medium text-[var(--miro-ink)]">
                         🚇 Transit:
                       </strong>
-                      {day.transport.map((t, idx) => (
+                      {day.transport.map((tr, idx) => (
                         <span
                           key={`${day.day_index}-tr-${idx}`}
                           className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-2.5 py-0.5 text-[11px]"
                         >
-                          {t.distance_km != null
-                            ? `${t.mode} (${t.distance_km.toFixed(1)} km / ${t.estimated_minutes ?? 0} min)`
-                            : `${t.mode}${t.duration ? ` (${t.duration})` : ''}`}
+                          {tr.distance_km != null
+                            ? `${tr.mode} (${tr.distance_km.toFixed(1)} km / ${tr.estimated_minutes ?? 0} min)`
+                            : `${tr.mode}${tr.duration ? ` (${tr.duration})` : ''}`}
                         </span>
                       ))}
                     </div>

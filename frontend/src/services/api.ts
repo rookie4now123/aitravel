@@ -35,7 +35,6 @@ const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
-  config.headers = config.headers ?? {}
   config.headers['Accept-Language'] = getCurrentLanguage()
   return config
 })

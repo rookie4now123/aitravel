@@ -33,11 +33,11 @@ export default function ResultOverview({
       Array.from(
         new Set(
           itinerary.tips
-            .map((t) => t.trim())
+            .map((tip) => tip.trim())
             .filter(Boolean)
             .filter(
-              (t) =>
-                !TECHNICAL_NOTE_PREFIXES.some((prefix) => t.includes(prefix)),
+              (tip) =>
+                !TECHNICAL_NOTE_PREFIXES.some((prefix) => tip.includes(prefix)),
             ),
         ),
       ),
