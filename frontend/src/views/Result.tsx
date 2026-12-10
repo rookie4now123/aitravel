@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import '../i18n'
-import TripRouteMap from '../components/TripRouteMap'
 import type { TripMapPoint } from '../components/TripRouteMap'
 import AiAdjustmentCard from '../components/result/AiAdjustmentCard'
 import {
@@ -15,6 +14,7 @@ import DailyItinerarySection from '../components/result/DailyItinerarySection'
 import IntercityLegsSection from '../components/result/IntercityLegsSection'
 import ResultOverview from '../components/result/ResultOverview'
 import ResultSidebar from '../components/result/ResultSidebar'
+import { RouteMapDrawer } from '../components/result/RouteMapDrawer'
 import WeatherForecastCard from '../components/result/WeatherForecastCard'
 import {
   fetchWeatherForecast,
@@ -28,7 +28,6 @@ import type {
   Itinerary,
   WeatherForecastResponse,
 } from '../types'
-import { prefersReducedMotion } from '../utils/motion'
 
 type Props = {
   itinerary: Itinerary | null
@@ -60,6 +59,7 @@ export default function Result({
   const [exportingPdf, setExportingPdf] = useState(false)
   const [exportingMarkdown, setExportingMarkdown] = useState(false)
   const [selectedMapDay, setSelectedMapDay] = useState<number | 'all'>('all')
+  const [mapDrawerOpen, setMapDrawerOpen] = useState(false)
 
   const [weatherByCity, setWeatherByCity] = useState<
     Record<string, WeatherForecastResponse>
@@ -76,6 +76,7 @@ export default function Result({
   useEffect(() => {
     if (itinerary?.trip_id) {
       setSelectedMapDay('all')
+      setMapDrawerOpen(false)
     }
   }, [itinerary?.trip_id])
 
@@ -303,19 +304,8 @@ export default function Result({
   }
 
   function handleFocusDayOnMap(dayIndex: number) {
-    setSelectedMapDay((prev) => {
-      const next = prev === dayIndex ? 'all' : dayIndex
-      if (
-        next !== 'all' &&
-        typeof window !== 'undefined' &&
-        window.innerWidth < 1280
-      ) {
-        document.getElementById('sec-map')?.scrollIntoView({
-          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-        })
-      }
-      return next
-    })
+    setSelectedMapDay(dayIndex)
+    setMapDrawerOpen(true)
   }
 
   if (!itinerary) {
@@ -374,46 +364,28 @@ export default function Result({
           onSelectCity={setSelectedWeatherCity}
         />
 
-        {/* Split Daily Itinerary + Sticky Map on xl screens */}
-        <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-6 items-start">
-          <div className="order-2 xl:order-1 min-w-0">
-            <DailyItinerarySection
-              itinerary={itinerary}
-              weatherByCity={weatherByCity}
-              selectedMapDay={selectedMapDay}
-              focusableDays={focusableDays}
-              highlightedDay={highlightedDay}
-              onFocusDayOnMap={handleFocusDayOnMap}
-            />
-          </div>
+        {/* 100% Full-Width Daily Itinerary; Route Map opens on demand in a slide-over drawer */}
+        <DailyItinerarySection
+          itinerary={itinerary}
+          weatherByCity={weatherByCity}
+          selectedMapDay={selectedMapDay}
+          focusableDays={focusableDays}
+          highlightedDay={highlightedDay}
+          intercityLegs={itinerary.intercity_legs}
+          onFocusDayOnMap={handleFocusDayOnMap}
+          onOpenFullMap={() => setMapDrawerOpen(true)}
+        />
 
-          <div
-            id="sec-map"
-            className="order-1 xl:order-2 xl:sticky xl:top-20 min-w-0"
-          >
-            <div className="miro-whiteboard-mockup overflow-hidden">
-              <div className="px-6 py-4 border-b border-[var(--miro-hairline-soft)] flex items-center justify-between gap-2">
-                <h3 className="text-[20px] font-medium text-[var(--miro-ink-deep)]">
-                  🗺️ {t('result.interactiveMapTitle')}
-                </h3>
-                <span className="rounded-full bg-[var(--miro-surface)] border border-[var(--miro-hairline)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--miro-slate)]">
-                  {t('result.liveCanvas')}
-                </span>
-              </div>
-              <div className="p-5">
-                <TripRouteMap
-                  points={mapPoints}
-                  intercityLegs={itinerary.intercity_legs}
-                  origin={itinerary.origin}
-                  dayCities={dayCities}
-                  selectedDay={selectedMapDay}
-                  onSelectDay={setSelectedMapDay}
-                  height="420px"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        <RouteMapDrawer
+          isOpen={mapDrawerOpen}
+          onClose={() => setMapDrawerOpen(false)}
+          points={mapPoints}
+          intercityLegs={itinerary.intercity_legs}
+          origin={itinerary.origin}
+          dayCities={dayCities}
+          selectedDay={selectedMapDay}
+          onSelectDay={setSelectedMapDay}
+        />
 
         <AiAdjustmentCard
           itinerary={itinerary}

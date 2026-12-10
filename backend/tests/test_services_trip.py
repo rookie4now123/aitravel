@@ -133,7 +133,12 @@ def test_free_map_enrichment_populates_spot_and_hotel_coords_from_tool_cache_and
     monkeypatch,
 ) -> None:
     import app.services.map_service as map_service
-    from app.agents.travel_agent import AgentDayDraft, AgentPlannerDraft
+    from app.agents.travel_agent import (
+        AgentDayDraft,
+        AgentMealDraft,
+        AgentPlannerDraft,
+        AgentSpotDraft,
+    )
 
     draft = AgentPlannerDraft(
         summary="2-day Vienna & Krakow trip.",
@@ -142,10 +147,21 @@ def test_free_map_enrichment_populates_spot_and_hotel_coords_from_tool_cache_and
                 day_index=1,
                 city="Krakow",
                 theme="Royal Castle",
-                spot_name="Wawel Royal Castle (State Rooms)",
-                spot_description="Historic castle",
-                meal_name="Starka",
-                meal_notes="Dinner",
+                spots=[
+                    AgentSpotDraft(
+                        name="Wawel Royal Castle (State Rooms)",
+                        start_time="09:30",
+                        end_time="12:30",
+                        description="Historic castle",
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Starka",
+                        meal_type="dinner",
+                        notes="Dinner",
+                    )
+                ],
                 hotel_name="Hotel Polski Pod Białym Orłem",
                 daily_note="Arrive and explore",
             ),
@@ -153,10 +169,21 @@ def test_free_map_enrichment_populates_spot_and_hotel_coords_from_tool_cache_and
                 day_index=2,
                 city="Vienna",
                 theme="Belvedere Art",
-                spot_name="Upper Belvedere Palace & Gardens",
-                spot_description="Klimt collection",
-                meal_name="Figlmüller",
-                meal_notes="Lunch",
+                spots=[
+                    AgentSpotDraft(
+                        name="Upper Belvedere Palace & Gardens",
+                        start_time="10:00",
+                        end_time="13:00",
+                        description="Klimt collection",
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Figlmüller",
+                        meal_type="lunch",
+                        notes="Lunch",
+                    )
+                ],
                 hotel_name="Motel One Wien-Staatsoper",
                 daily_note="Museum day",
             ),
@@ -222,3 +249,175 @@ def test_free_map_enrichment_populates_spot_and_hotel_coords_from_tool_cache_and
     assert itinerary.days[1].hotel.latitude == 48.2022
     # Wawel matched from verified_places_by_city without calling Nominatim
     assert all("wawel" not in q.lower() for q, _ in nominatim_calls)
+
+
+def test_clean_verbose_address_and_nominatim_formatter() -> None:
+    from app.agents.tools.places_tool import (
+        _format_nominatim_address,
+        clean_verbose_address,
+    )
+
+    noisy = (
+        "Tour Eiffel, 5, Avenue Anatole France, Quartier du Gros-Caillou, "
+        "Paris, Île-de-France, Metropolitan France, Paris, 75007, France"
+    )
+    cleaned = clean_verbose_address(noisy, venue_name="Tour Eiffel")
+    assert cleaned is not None
+    assert not cleaned.startswith("Tour Eiffel")
+    assert "Metropolitan France" not in cleaned
+    assert "5, Avenue Anatole France" in cleaned
+    assert cleaned.count("Paris") == 1
+
+    item = {
+        "display_name": noisy,
+        "address": {
+            "house_number": "5",
+            "road": "Avenue Anatole France",
+            "city": "Paris",
+            "postcode": "75007",
+            "country": "France",
+        },
+    }
+    formatted = _format_nominatim_address(item, venue_name="Tour Eiffel")
+    assert formatted == "5 Avenue Anatole France, 75007 Paris, France"
+
+
+def test_assemble_multi_spot_multi_meal_draft_and_departure_hotel_omission(
+    monkeypatch,
+) -> None:
+    from app.agents.travel_agent import (
+        AgentDayDraft,
+        AgentMealDraft,
+        AgentPlannerDraft,
+        AgentSpotDraft,
+        _compute_draft_group_cost,
+    )
+
+    monkeypatch.setattr(trip_service, "ENABLE_FREE_MAP_ENRICHMENT", False)
+
+    draft = AgentPlannerDraft(
+        summary="2-day Paris -> Warsaw return trip.",
+        days=[
+            AgentDayDraft(
+                day_index=1,
+                city="Paris",
+                theme="Left Bank Icons",
+                spots=[
+                    AgentSpotDraft(
+                        name="Eiffel Tower",
+                        start_time="09:00",
+                        end_time="11:30",
+                        description="Morning ascent.",
+                        ticket_cost_per_person=30.0,
+                    ),
+                    AgentSpotDraft(
+                        name="Louvre Museum",
+                        start_time="14:00",
+                        end_time="17:00",
+                        description="Afternoon wings.",
+                        ticket_cost_per_person=20.0,
+                    ),
+                    AgentSpotDraft(
+                        name="Seine River Cruise",
+                        start_time="19:30",
+                        end_time="21:00",
+                        description="Evening sunset boat.",
+                        ticket_cost_per_person=0.0,
+                    ),
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Cafe de Flore",
+                        meal_type="lunch",
+                        notes="Classic terrace lunch.",
+                        cost_per_person=25.0,
+                    ),
+                    AgentMealDraft(
+                        name="Bistro Paul Bert",
+                        meal_type="dinner",
+                        notes="Steak frites dinner.",
+                        cost_per_person=45.0,
+                    ),
+                ],
+                hotel_name="Hotel Le Six",
+                hotel_cost_per_night=200.0,
+                transport_mode="metro",
+                transport_cost_per_person=6.0,
+                daily_note="Pace out the walking.",
+            ),
+            AgentDayDraft(
+                day_index=2,
+                city="Paris",
+                theme="Departure Morning",
+                spots=[
+                    AgentSpotDraft(
+                        name="Jardin du Luxembourg",
+                        start_time="09:30",
+                        end_time="11:30",
+                        description="Relaxed morning stroll before CDG flight.",
+                        ticket_cost_per_person=0.0,
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="La Palette",
+                        meal_type="lunch",
+                        notes="Light lunch before airport.",
+                        cost_per_person=22.0,
+                    )
+                ],
+                hotel_name=None,
+                hotel_cost_per_night=0.0,
+                transport_mode="taxi",
+                transport_cost_per_person=30.0,
+                daily_note="Head to CDG 3 hours early.",
+            ),
+        ],
+    )
+
+    # 2 travelers, 1 room:
+    # Tickets: 2 * (30 + 20 + 0 + 0) = 100
+    # Meals: 2 * (25 + 45 + 22) = 184
+    # Hotel: 200
+    # Transport: 2 * (6 + 30) = 72
+    # Total: 556
+    cost_summary = _compute_draft_group_cost(draft, travelers=2)
+    assert cost_summary["tickets"] == 100.0
+    assert cost_summary["meals"] == 184.0
+    assert cost_summary["hotels"] == 200.0
+    assert cost_summary["local_transport"] == 72.0
+    assert cost_summary["total"] == 556.0
+
+    req = TripRequest(
+        origin="Warsaw",
+        destination="Paris",
+        return_to_origin=True,
+        start_date="2026-12-10",
+        end_date="2026-12-11",
+        travelers=2,
+        budget=1200,
+    )
+    itinerary = trip_service._assemble_itinerary_from_draft(
+        request=req,
+        rag_contexts=[],
+        llm_draft=draft,
+        day_count=2,
+    )
+
+    assert len(itinerary.days[0].spots) == 3
+    assert itinerary.days[0].spots[0].start_time == "09:00"
+    assert itinerary.days[0].spots[2].end_time == "21:00"
+    assert itinerary.days[0].spots[0].estimated_cost == 60.0
+    assert len(itinerary.days[0].meals) == 2
+    assert itinerary.days[0].hotel is not None
+    assert itinerary.days[0].hotel.name == "Hotel Le Six"
+    assert itinerary.days[1].hotel is None
+    assert itinerary.budget_breakdown.tickets == 100.0
+    assert itinerary.budget_breakdown.meals == 184.0
+    assert itinerary.budget_breakdown.hotel == 200.0
+    local_transport_sum = sum(
+        t.estimated_cost for d in itinerary.days for t in d.transport
+    )
+    intercity_sum = sum(leg.estimated_cost for leg in itinerary.intercity_legs)
+    assert local_transport_sum == 72.0
+    assert itinerary.budget_breakdown.transport == local_transport_sum + intercity_sum

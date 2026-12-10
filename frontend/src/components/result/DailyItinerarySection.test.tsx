@@ -266,3 +266,101 @@ describe('DailyItinerarySection accordion & sibling reflow', () => {
     }
   })
 })
+
+describe('DailyItinerarySection enhanced cards & map trigger', () => {
+  it('renders horizontal photo cards that collapse on image error, cleans verbose addresses, adapts meal grids, and triggers View Route Map', () => {
+    const onOpenFullMap = vi.fn()
+    const richItinerary = {
+      ...SAMPLE_ITINERARY,
+      days: [
+        {
+          ...SAMPLE_ITINERARY.days[0],
+          spots: [
+            {
+              name: 'Eiffel Tower',
+              address:
+                'Eiffel Tower, 5 Avenue Anatole France, Quartier du Gros-Caillou, Paris 7e Arrondissement, Paris, Metropolitan France, 75007, France',
+              latitude: 48.8584,
+              longitude: 2.2945,
+              image_url: 'https://example.com/eiffel.jpg',
+              description: 'Iconic iron lattice tower overlooking the Seine.',
+              start_time: '09:00',
+              end_time: '11:30',
+              estimated_cost: 0,
+            },
+          ],
+          meals: [
+            {
+              name: 'Cafe de Flore',
+              meal_type: 'lunch',
+              notes: 'Vegetarian tartine option',
+              estimated_cost: 22,
+            },
+            {
+              name: 'Bistro Paul Bert',
+              meal_type: 'dinner',
+              notes: 'Evening bistro',
+              estimated_cost: 48,
+            },
+          ],
+        },
+        {
+          ...SAMPLE_ITINERARY.days[1],
+          meals: [
+            {
+              name: 'Single Cafe',
+              meal_type: 'lunch',
+              notes: 'Quick stop',
+              estimated_cost: 15,
+            },
+          ],
+        },
+      ],
+    }
+
+    render(
+      <DailyItinerarySection
+        itinerary={richItinerary}
+        weatherByCity={{}}
+        selectedMapDay="all"
+        focusableDays={new Set([1, 2])}
+        onFocusDayOnMap={vi.fn()}
+        onOpenFullMap={onOpenFullMap}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /View Route Map/i }))
+    expect(onOpenFullMap).toHaveBeenCalledTimes(1)
+
+    expect(screen.getByText('09:00 – 11:30')).toBeTruthy()
+    expect(screen.getByText('Free')).toBeTruthy()
+    expect(
+      screen.getByText('📍 5 Avenue Anatole France, Paris, 75007, France'),
+    ).toBeTruthy()
+
+    const img = screen.getByRole('img', { name: 'Eiffel Tower' })
+    const spotCard = img.closest('[data-itinerary-block="true"]')
+    expect(spotCard?.className).toContain('md:grid-cols-[220px_1fr]')
+
+    // Simulate broken photo: card should collapse gracefully to single column
+    fireEvent.error(img)
+    expect(screen.queryByRole('img', { name: 'Eiffel Tower' })).toBeNull()
+    expect(spotCard?.className).not.toContain('md:grid-cols-[220px_1fr]')
+
+    // Day 1 has 2 meals -> auto-fit grid; Day 2 has 1 meal -> full-width grid-cols-1
+    const multiMealCard = screen
+      .getByText('Cafe de Flore')
+      .closest('[data-itinerary-block="true"]')
+    expect(multiMealCard?.parentElement?.className).toContain(
+      'grid-cols-[repeat(auto-fit,minmax(260px,1fr))]',
+    )
+
+    const singleMealCard = screen
+      .getByText('Single Cafe')
+      .closest('[data-itinerary-block="true"]')
+    expect(singleMealCard?.parentElement?.className).toContain('grid-cols-1')
+    expect(singleMealCard?.parentElement?.className).not.toContain(
+      'minmax(260px,1fr)',
+    )
+  })
+})

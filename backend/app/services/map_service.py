@@ -316,6 +316,14 @@ def _pick_best_place(
     return results[0]
 
 
+def _clean_address_text(raw_address: str | None, venue_name: str | None = None) -> str | None:
+    if not raw_address:
+        return raw_address
+    from app.agents.tools.places_tool import clean_verbose_address
+
+    return clean_verbose_address(raw_address, venue_name=venue_name)
+
+
 def _enrich_spot(
     spot: SpotItem,
     city: str | None = None,
@@ -331,13 +339,13 @@ def _enrich_spot(
         geocode = geocode_address(query_address, city=city, client=client)
         if geocode is None:
             return False
-        spot.address = geocode.get("formatted_address") or spot.address
+        spot.address = _clean_address_text(geocode.get("formatted_address") or spot.address, spot.name)
         spot.latitude = geocode.get("latitude")
         spot.longitude = geocode.get("longitude")
         spot.poi_id = geocode.get("place_id") or spot.poi_id
         return True
 
-    spot.address = place.get("address") or spot.address
+    spot.address = _clean_address_text(place.get("address") or spot.address, spot.name)
     spot.image_url = place.get("image_url") or spot.image_url
     spot.latitude = place.get("latitude")
     spot.longitude = place.get("longitude")
@@ -360,12 +368,12 @@ def _enrich_hotel(
         geocode = geocode_address(query_address, city=city, client=client)
         if geocode is None:
             return False
-        hotel.address = geocode.get("formatted_address") or hotel.address
+        hotel.address = _clean_address_text(geocode.get("formatted_address") or hotel.address, hotel.name)
         hotel.latitude = geocode.get("latitude")
         hotel.longitude = geocode.get("longitude")
         return True
 
-    hotel.address = place.get("address") or hotel.address
+    hotel.address = _clean_address_text(place.get("address") or hotel.address, hotel.name)
     hotel.latitude = place.get("latitude")
     hotel.longitude = place.get("longitude")
     return True
@@ -587,7 +595,7 @@ def enrich_itinerary_with_free_map_data(
             if hit is not None:
                 spot.latitude = _parse_float(hit.get("latitude"))
                 spot.longitude = _parse_float(hit.get("longitude"))
-                spot.address = hit.get("address") or spot.address
+                spot.address = _clean_address_text(hit.get("address") or spot.address, spot.name)
                 spot.poi_id = hit.get("poi_id") or spot.poi_id
                 enriched_count += 1
 
@@ -598,7 +606,7 @@ def enrich_itinerary_with_free_map_data(
                 if hit is not None:
                     day.hotel.latitude = _parse_float(hit.get("latitude"))
                     day.hotel.longitude = _parse_float(hit.get("longitude"))
-                    day.hotel.address = hit.get("address") or day.hotel.address
+                    day.hotel.address = _clean_address_text(hit.get("address") or day.hotel.address, day.hotel.name)
                     enriched_count += 1
 
     if enriched_count > 0:

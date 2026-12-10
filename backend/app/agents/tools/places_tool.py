@@ -21,6 +21,72 @@ logger = logging.getLogger(__name__)
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_USER_AGENT = "TripPlannerAgent/1.0 (https://localhost; travel-planner-backend)"
 
+_VERBOSE_ADDRESS_NOISE = {
+    "metropolitan france",
+    "france métropolitaine",
+}
+
+
+def clean_verbose_address(raw_address: str | None, venue_name: str | None = None) -> str | None:
+    """Remove duplicated leading venue names and verbose regional suffixes from map addresses."""
+    if not raw_address:
+        return None
+
+    parts = [p.strip() for p in raw_address.split(",") if p.strip()]
+    venue_l = (venue_name or "").strip().lower()
+    cleaned: list[str] = []
+    seen_lower: set[str] = set()
+
+    for part in parts:
+        part_l = part.lower()
+        if part_l in _VERBOSE_ADDRESS_NOISE:
+            continue
+        if part_l in seen_lower:
+            continue
+        if not cleaned and venue_l and part_l == venue_l:
+            seen_lower.add(part_l)
+            continue
+        cleaned.append(part)
+        seen_lower.add(part_l)
+
+    return ", ".join(cleaned[:5]) if cleaned else raw_address.strip()
+
+
+def _format_nominatim_address(item: dict[str, Any], venue_name: str) -> str | None:
+    """Build a concise, human-friendly address from Nominatim's structured `address` object."""
+    addr = item.get("address")
+    if isinstance(addr, dict) and addr:
+        street = " ".join(
+            p
+            for p in (
+                addr.get("house_number"),
+                addr.get("road") or addr.get("pedestrian") or addr.get("footway"),
+            )
+            if p
+        ).strip()
+        district = (
+            addr.get("city_district")
+            or addr.get("suburb")
+            or addr.get("neighbourhood")
+            or addr.get("quarter")
+        )
+        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality")
+        postcode = addr.get("postcode")
+        city_line = f"{postcode} {city}".strip() if (postcode and city) else (city or postcode)
+        country = addr.get("country")
+
+        segments = [seg for seg in (street, district, city_line, country) if seg]
+        deduped: list[str] = []
+        seen: set[str] = set()
+        for seg in segments:
+            if seg.lower() not in seen:
+                deduped.append(seg)
+                seen.add(seg.lower())
+        if deduped:
+            return ", ".join(deduped)
+
+    return clean_verbose_address(item.get("display_name"), venue_name=venue_name)
+
 
 def _normalize_key(value: str) -> str:
     return " ".join(value.strip().lower().split())
@@ -65,7 +131,7 @@ def _search_nominatim_places(query: str, city: str, limit: int = 5) -> list[dict
         results.append(
             {
                 "name": name,
-                "address": item.get("display_name"),
+                "address": _format_nominatim_address(item, name),
                 "type": item.get("type") or item.get("category"),
                 "rating": None,
                 "latitude": lat,

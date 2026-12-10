@@ -158,6 +158,8 @@
     "showingLiveForecast": "Aktualna prognoza dla: {{city}}",
     "interactiveMapTitle": "Interaktywna mapa trasy",
     "liveCanvas": "Mapa na żywo",
+    "viewRouteMap": "Pokaż mapę trasy",
+    "free": "Bezpłatne",
     "expandAll": "Rozwiń wszystko",
     "collapseAll": "Zwiń wszystko",
     "focusOnMap": "Pokaż na mapie",

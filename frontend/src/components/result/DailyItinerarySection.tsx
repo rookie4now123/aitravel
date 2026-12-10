@@ -10,12 +10,18 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { Itinerary, WeatherForecastResponse } from '../../types'
+import type {
+  Itinerary,
+  SpotItem,
+  TravelLeg,
+  WeatherForecastResponse,
+} from '../../types'
 import {
   getAccordionTransitionTiming,
   prefersReducedMotion,
 } from '../../utils/motion'
 import {
+  MODE_BADGE,
   computeDayBudgets,
   findDayWeather,
   formatShortDate,
@@ -29,22 +35,139 @@ type Props = {
   selectedMapDay: number | 'all'
   focusableDays: Set<number>
   highlightedDay?: { dayIndex: number; tick: number } | null
+  intercityLegs?: TravelLeg[]
   onFocusDayOnMap: (dayIndex: number) => void
+  onOpenFullMap?: () => void
 }
 
-function SpotImage({ src, alt }: { src: string; alt: string }) {
-  const [hidden, setHidden] = useState(false)
-  if (hidden) {
-    return null
+function cleanDisplayAddress(
+  rawAddress?: string | null,
+  venueName?: string | null,
+): string {
+  if (!rawAddress) {
+    return ''
   }
+  const parts = rawAddress
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const venueLower = (venueName || '').trim().toLowerCase()
+  const filtered: string[] = []
+  const seen = new Set<string>()
+
+  for (const part of parts) {
+    const lower = part.toLowerCase()
+    if (
+      lower === 'metropolitan france' ||
+      lower === 'france métropolitaine' ||
+      lower.startsWith('quartier ') ||
+      /\barrondissement\b/i.test(part)
+    ) {
+      continue
+    }
+    if (seen.has(lower)) {
+      continue
+    }
+    if (
+      filtered.length === 0 &&
+      venueLower &&
+      (lower === venueLower ||
+        lower.includes(venueLower) ||
+        venueLower.includes(lower))
+    ) {
+      seen.add(lower)
+      continue
+    }
+    filtered.push(part)
+    seen.add(lower)
+  }
+
+  return (filtered.length > 0 ? filtered.slice(0, 4) : parts.slice(0, 4)).join(
+    ', ',
+  )
+}
+
+function SpotCard({
+  spot,
+  city,
+  destination,
+  freeLabel,
+}: {
+  spot: SpotItem
+  city?: string | null
+  destination: string
+  freeLabel: string
+}) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const hasPhoto = Boolean(spot.image_url && !imageFailed)
+  const cleanedAddress = cleanDisplayAddress(spot.address, spot.name)
+
   return (
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      onError={() => setHidden(true)}
-      className="w-full max-h-48 object-cover rounded-xl border border-[var(--miro-hairline-soft)]"
-    />
+    <div
+      data-itinerary-block="true"
+      className={`rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-3.5 ${
+        hasPhoto
+          ? 'grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4 items-center'
+          : 'space-y-2'
+      }`}
+    >
+      {hasPhoto && spot.image_url && (
+        <div className="h-44 md:h-40 w-full overflow-hidden rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface-featured)]">
+          <img
+            src={spot.image_url}
+            alt={spot.name}
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        </div>
+      )}
+
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {spot.start_time && spot.end_time && (
+              <span className="rounded-md border border-[var(--miro-blue)]/25 bg-[var(--miro-surface-featured)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-blue)] tabular-nums">
+                {spot.start_time} – {spot.end_time}
+              </span>
+            )}
+            <strong className="font-medium text-[var(--miro-ink-deep)]">
+              📍 {spot.name}
+            </strong>
+            {(spot.estimated_cost ?? 0) > 0 ? (
+              <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums">
+                ${spot.estimated_cost?.toFixed(0)}
+              </span>
+            ) : (
+              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {freeLabel}
+              </span>
+            )}
+          </div>
+          <a
+            href={googleMapsLink(
+              `${spot.name} ${cleanedAddress || city || destination}`,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-medium text-[var(--miro-blue)] hover:underline"
+          >
+            Google Maps ↗
+          </a>
+        </div>
+
+        {cleanedAddress && (
+          <div className="text-xs text-[var(--miro-slate)]">
+            📍 {cleanedAddress}
+          </div>
+        )}
+        {spot.description && (
+          <p className="text-xs text-[var(--miro-ink)]/85 leading-relaxed">
+            {spot.description}
+          </p>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -94,7 +217,9 @@ export default function DailyItinerarySection({
   selectedMapDay,
   focusableDays,
   highlightedDay,
+  intercityLegs = [],
   onFocusDayOnMap,
+  onOpenFullMap,
 }: Props) {
   const { t } = useTranslation()
   const [expandedDays, setExpandedDays] = useState<Set<number>>(
@@ -356,9 +481,26 @@ export default function DailyItinerarySection({
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
           <span>📅 Daily Itinerary</span>
-          <Button type="button" size="sm" variant="outline" onClick={toggleAll}>
-            {allExpanded ? t('result.collapseAll') : t('result.expandAll')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenFullMap && (
+              <Button
+                type="button"
+                size="sm"
+                variant="blue"
+                onClick={onOpenFullMap}
+              >
+                🗺️ {t('result.viewRouteMap', 'View Route Map')}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={toggleAll}
+            >
+              {allExpanded ? t('result.collapseAll') : t('result.expandAll')}
+            </Button>
+          </div>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 pt-5">
@@ -479,53 +621,65 @@ export default function DailyItinerarySection({
                   data-day-body={day.day_index}
                   className="px-4 pb-4 pt-3 border-t border-[var(--miro-hairline-soft)] space-y-3 text-sm"
                 >
+                  {/* Intercity Transfer Boarding Strip (if departing this day) */}
+                  {intercityLegs
+                    .filter((leg) => leg.departure_day === day.day_index)
+                    .map((leg, legIdx) => {
+                      const modeMeta =
+                        (leg.mode
+                          ? MODE_BADGE[leg.mode.toLowerCase()]
+                          : undefined) ?? MODE_BADGE.flight
+                      return (
+                        <div
+                          key={`${day.day_index}-leg-${legIdx}`}
+                          data-itinerary-block="true"
+                          className="rounded-xl border border-[var(--miro-blue)]/25 bg-[var(--miro-surface-featured)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${modeMeta.style}`}
+                            >
+                              {modeMeta.emoji} {modeMeta.label}
+                            </span>
+                            <span className="font-semibold text-[var(--miro-ink-deep)]">
+                              {leg.from_city} → {leg.to_city}
+                            </span>
+                            {leg.estimated_distance_km != null && (
+                              <span className="text-[var(--miro-slate)] tabular-nums">
+                                · ~{leg.estimated_distance_km.toFixed(0)} km
+                              </span>
+                            )}
+                            {leg.estimated_duration_hours != null && (
+                              <span className="text-[var(--miro-slate)] tabular-nums">
+                                · ~{leg.estimated_duration_hours.toFixed(1)}h
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {leg.estimated_cost > 0 && (
+                              <span className="rounded-full bg-[var(--miro-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-ink)] tabular-nums">
+                                ${leg.estimated_cost.toFixed(0)}
+                              </span>
+                            )}
+                            {leg.notes && (
+                              <span className="text-[11px] text-[var(--miro-slate)]">
+                                {leg.notes}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+
                   {/* Spots */}
                   {day.spots.map((spot, idx) => (
-                    <div
+                    <SpotCard
                       key={`${day.day_index}-spot-${idx}`}
-                      data-itinerary-block="true"
-                      className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-3.5 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong className="font-medium text-[var(--miro-ink-deep)]">
-                            📍 {spot.name}
-                            {spot.start_time && spot.end_time
-                              ? ` (${spot.start_time} – ${spot.end_time})`
-                              : ''}
-                          </strong>
-                          {(spot.estimated_cost ?? 0) > 0 && (
-                            <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
-                              ${spot.estimated_cost?.toFixed(0)}
-                            </span>
-                          )}
-                        </div>
-                        <a
-                          href={googleMapsLink(
-                            `${spot.name} ${spot.address || day.city || itinerary.destination}`,
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-medium text-[var(--miro-blue)] hover:underline"
-                        >
-                          Google Maps ↗
-                        </a>
-                      </div>
-
-                      {spot.image_url && (
-                        <SpotImage src={spot.image_url} alt={spot.name} />
-                      )}
-                      {spot.address && (
-                        <div className="text-xs text-[var(--miro-slate)]">
-                          Address: {spot.address}
-                        </div>
-                      )}
-                      {spot.description && (
-                        <p className="text-xs text-[var(--miro-ink)]/85 leading-relaxed">
-                          {spot.description}
-                        </p>
-                      )}
-                    </div>
+                      spot={spot}
+                      city={day.city}
+                      destination={itinerary.destination}
+                      freeLabel={t('result.free', 'Free')}
+                    />
                   ))}
 
                   {/* Meals */}
@@ -534,7 +688,13 @@ export default function DailyItinerarySection({
                       <div className="text-[11px] font-semibold uppercase tracking-[0.5px] text-[var(--miro-steel)]">
                         🍽️ Meals
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div
+                        className={
+                          day.meals.length === 1
+                            ? 'grid grid-cols-1 gap-2.5'
+                            : 'grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-2.5'
+                        }
+                      >
                         {day.meals.map((m, idx) => {
                           const mealBadges = extractMealBadges(m.name, m.notes)
                           return (
@@ -599,7 +759,10 @@ export default function DailyItinerarySection({
                         </div>
                         {day.hotel.address && (
                           <div className="text-[11px] text-[var(--miro-slate)]">
-                            {day.hotel.address}
+                            {cleanDisplayAddress(
+                              day.hotel.address,
+                              day.hotel.name,
+                            )}
                           </div>
                         )}
                       </div>

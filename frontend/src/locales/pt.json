@@ -158,6 +158,8 @@
     "showingLiveForecast": "Mostrando previsão ao vivo para {{city}}",
     "interactiveMapTitle": "Mapa interativo da rota",
     "liveCanvas": "Mapa ao vivo",
+    "viewRouteMap": "Ver mapa da rota",
+    "free": "Grátis",
     "expandAll": "Expandir tudo",
     "collapseAll": "Recolher tudo",
     "focusOnMap": "Focar no mapa",

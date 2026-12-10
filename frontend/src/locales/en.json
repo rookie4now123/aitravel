@@ -158,6 +158,8 @@
     "showingLiveForecast": "Showing live forecast for {{city}}",
     "interactiveMapTitle": "Interactive Route Map",
     "liveCanvas": "Live Canvas",
+    "viewRouteMap": "View Route Map",
+    "free": "Free",
     "expandAll": "Expand All",
     "collapseAll": "Collapse All",
     "focusOnMap": "Focus on Map",

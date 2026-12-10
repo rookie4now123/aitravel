@@ -431,6 +431,31 @@ export default function TripRouteMap({
   }, [isDark, ready])
 
   useEffect(() => {
+    if (!ready || !mapContainer.current || !mapInstance.current) {
+      return
+    }
+    const map = mapInstance.current
+    const timer = window.setTimeout(() => {
+      map.invalidateSize()
+    }, 60)
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        window.clearTimeout(timer)
+      }
+    }
+
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize()
+    })
+    observer.observe(mapContainer.current)
+    return () => {
+      window.clearTimeout(timer)
+      observer.disconnect()
+    }
+  }, [ready])
+
+  useEffect(() => {
     return () => {
       if (mapInstance.current) {
         mapInstance.current.remove()
@@ -462,17 +487,19 @@ export default function TripRouteMap({
     const legsToDraw =
       activeDay === 'all'
         ? validLegs
-        : filteredPoints.length === 0
-          ? validLegs.filter((leg) => leg.departure_day === activeDay)
-          : []
+        : validLegs.filter((leg) => leg.departure_day === activeDay)
+
+    if (
+      legsToDraw.length > 0 &&
+      activeDay !== 'all' &&
+      filteredPoints.length === 0
+    ) {
+      setFallbackNotice(
+        `Showing inter-city travel leg for Day ${activeDay} (no spot-level pins).`,
+      )
+    }
 
     if (legsToDraw.length > 0) {
-      if (activeDay !== 'all') {
-        setFallbackNotice(
-          `Showing inter-city travel leg for Day ${activeDay} (no spot-level pins).`,
-        )
-      }
-
       const seenPairs = new Map<string, number>()
 
       legsToDraw.forEach((leg) => {
@@ -646,9 +673,9 @@ export default function TripRouteMap({
       pointsByDay.forEach((coords) => {
         if (coords.length >= 2) {
           L.polyline(coords, {
-            color: isDark ? '#7c92ff' : '#4262ff',
+            color: isDark ? '#10c984' : '#00b473',
             weight: 3,
-            opacity: 0.85,
+            opacity: 0.9,
           }).addTo(group)
         }
       })
@@ -844,6 +871,14 @@ export default function TripRouteMap({
         <div className="flex flex-wrap items-center gap-3">
           <span>🔵 Day Spot</span>
           <span>🏨 Hotel</span>
+          <span className="inline-flex items-center gap-1">
+            <span
+              className={`inline-block w-4 border-t-[3px] ${
+                isDark ? 'border-[#10c984]' : 'border-[#00b473]'
+              }`}
+            />
+            Local Day Route
+          </span>
           {validLegs.length > 0 && (
             <>
               <span className="inline-flex items-center gap-1">

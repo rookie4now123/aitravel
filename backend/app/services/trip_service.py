@@ -455,6 +455,22 @@ def _expand_fallback_day_cities(request: TripRequest, day_count: int) -> list[st
     return day_cities[:day_count]
 
 
+DEFAULT_SPOT_TIME_SLOTS = [
+    ("09:30", "11:30"),
+    ("13:30", "15:30"),
+    ("16:00", "18:00"),
+    ("19:00", "20:30"),
+    ("20:45", "22:00"),
+]
+
+
+def _normalize_time_str(value: str | None, fallback: str) -> str:
+    if not value:
+        return fallback
+    cleaned = value.strip()
+    return cleaned if len(cleaned) == 5 and cleaned[2] == ":" else fallback
+
+
 def _assemble_itinerary_from_draft(
     request: TripRequest,
     rag_contexts: list[str],
@@ -497,62 +513,142 @@ def _assemble_itinerary_from_draft(
 
         day_city = (getattr(llm_day, "city", None) or "").strip() or fallback_day_cities[index]
 
-        spot_name = (
-            llm_day.spot_name
-            if llm_day is not None
-            else (
-                f"{day_city} recommended attractions {day_number}"
-                if len(stop_cities) > 1
-                else fallback_spot_names[index]
-            )
-        )
         theme = (
             llm_day.theme
             if llm_day is not None
-            else f"{day_city} Day {day_number} - relaxed tour"
-        )
-        spot_description = (
-            llm_day.spot_description
-            if llm_day is not None
-            else "Arranged based on local guides and travel preferences; suitable for a relaxed half-day visit."
-        )
-        meal_name = (
-            llm_day.meal_name
-            if llm_day is not None
-            else f"{day_city} local cuisine suggestion {day_number}"
-        )
-        meal_note = (
-            llm_day.meal_notes
-            if llm_day is not None
-            else "A dining suggestion based on user preferences and local guides."
+            else f"{day_city} Day {day_number} - curated full-day exploration"
         )
         daily_note = (
             llm_day.daily_note
             if llm_day is not None
-            else "Today is planned as a relaxed day; adjust durations based on energy and weather."
+            else "Enjoy a balanced morning-to-evening flow; adjust timing based on energy and weather."
         )
 
-        fallback_ticket = round(
-            _estimate_ticket_cost_per_person(spot_name, spot_description) * travelers,
-            2,
-        )
-        llm_ticket = (
-            round(llm_day.ticket_cost_per_person * travelers, 2)
-            if llm_day is not None and getattr(llm_day, "ticket_cost_per_person", None) is not None
-            else None
-        )
-        llm_meal = (
-            round(llm_day.meal_cost_per_person * travelers, 2)
-            if llm_day is not None and getattr(llm_day, "meal_cost_per_person", None) is not None
-            else None
-        )
+        # Build multi-spot list (supports new AgentDayDraft.spots, legacy PlannerDayDraft.spot_name, and 2-spot fallback)
+        day_spots: list[SpotItem] = []
+        llm_spots = getattr(llm_day, "spots", None) if llm_day is not None else None
+        if llm_spots:
+            for s_idx, s in enumerate(llm_spots):
+                default_start, default_end = DEFAULT_SPOT_TIME_SLOTS[
+                    min(s_idx, len(DEFAULT_SPOT_TIME_SLOTS) - 1)
+                ]
+                ticket_pp = (
+                    float(s.ticket_cost_per_person)
+                    if getattr(s, "ticket_cost_per_person", None) is not None
+                    else _estimate_ticket_cost_per_person(s.name, s.description)
+                )
+                day_spots.append(
+                    SpotItem(
+                        name=s.name.strip(),
+                        start_time=_normalize_time_str(getattr(s, "start_time", None), default_start),
+                        end_time=_normalize_time_str(getattr(s, "end_time", None), default_end),
+                        description=(s.description or "").strip(),
+                        estimated_cost=round(ticket_pp * travelers, 2),
+                        location=day_city,
+                    )
+                )
+        elif llm_day is not None and hasattr(llm_day, "spot_name"):
+            # Backward compatibility with legacy trip_planner_agent.py workflow
+            ticket_pp = (
+                float(llm_day.ticket_cost_per_person)
+                if getattr(llm_day, "ticket_cost_per_person", None) is not None
+                else _estimate_ticket_cost_per_person(llm_day.spot_name, llm_day.spot_description)
+            )
+            day_spots.append(
+                SpotItem(
+                    name=llm_day.spot_name,
+                    start_time="10:00",
+                    end_time="12:30",
+                    description=llm_day.spot_description,
+                    estimated_cost=round(ticket_pp * travelers, 2),
+                    location=day_city,
+                )
+            )
+        else:
+            fb_name = (
+                f"{day_city} recommended attractions {day_number}"
+                if len(stop_cities) > 1
+                else fallback_spot_names[index]
+            )
+            day_spots = [
+                SpotItem(
+                    name=fb_name,
+                    start_time="10:00",
+                    end_time="12:30",
+                    description="Morning historic exploration tailored to local guides and weather.",
+                    estimated_cost=round(_estimate_ticket_cost_per_person(fb_name) * travelers, 2),
+                    location=day_city,
+                ),
+                SpotItem(
+                    name=f"{day_city} Evening Promenade & Sunset Viewpoint",
+                    start_time="15:30",
+                    end_time="17:30",
+                    description="Relaxed afternoon stroll and golden-hour views before dinner.",
+                    estimated_cost=0.0,
+                    location=day_city,
+                ),
+            ]
+
+        # Build multi-meal list (supports new AgentDayDraft.meals, legacy PlannerDayDraft.meal_name, and 2-meal fallback)
+        llm_meals = getattr(llm_day, "meals", None) if llm_day is not None else None
+        resolved_meals: list[MealItem] = []
+        missing_meal_cost_indices: list[int] = []
+        has_any_llm_meal_cost = False
+        if llm_meals:
+            for m_idx, m in enumerate(llm_meals):
+                raw_cost_pp = getattr(m, "cost_per_person", None)
+                if raw_cost_pp is not None:
+                    has_any_llm_meal_cost = True
+                    m_cost = round(float(raw_cost_pp) * travelers, 2)
+                else:
+                    m_cost = 0.0
+                    missing_meal_cost_indices.append(m_idx)
+                resolved_meals.append(
+                    MealItem(
+                        name=m.name.strip(),
+                        meal_type=(getattr(m, "meal_type", None) or "lunch").strip().lower(),
+                        estimated_cost=max(m_cost, 0.0),
+                        notes=m.notes.strip() if getattr(m, "notes", None) else None,
+                    )
+                )
+        elif llm_day is not None and hasattr(llm_day, "meal_name"):
+            m_pp = getattr(llm_day, "meal_cost_per_person", None)
+            if m_pp is not None:
+                has_any_llm_meal_cost = True
+            else:
+                missing_meal_cost_indices.append(0)
+            resolved_meals.append(
+                MealItem(
+                    name=llm_day.meal_name,
+                    meal_type="lunch",
+                    estimated_cost=round(float(m_pp) * travelers, 2) if m_pp is not None else 0.0,
+                    notes=llm_day.meal_notes,
+                )
+            )
+        else:
+            missing_meal_cost_indices = [0, 1]
+            resolved_meals = [
+                MealItem(
+                    name=f"{day_city} Local Bistro (Lunch)",
+                    meal_type="lunch",
+                    estimated_cost=0.0,
+                    notes="Regional specialties for midday refueling.",
+                ),
+                MealItem(
+                    name=f"{day_city} Traditional Kitchen (Dinner)",
+                    meal_type="dinner",
+                    estimated_cost=0.0,
+                    notes="Relaxed evening dinner matching your preferences.",
+                ),
+            ]
+
         llm_hotel = (
-            round(llm_day.hotel_cost_per_night * rooms, 2)
+            round(float(llm_day.hotel_cost_per_night) * rooms, 2)
             if llm_day is not None and getattr(llm_day, "hotel_cost_per_night", None) is not None
             else None
         )
         llm_transport = (
-            round(llm_day.transport_cost_per_person * travelers, 2)
+            round(float(llm_day.transport_cost_per_person) * travelers, 2)
             if llm_day is not None and getattr(llm_day, "transport_cost_per_person", None) is not None
             else None
         )
@@ -566,13 +662,12 @@ def _assemble_itinerary_from_draft(
                 "date": current_date,
                 "city": day_city,
                 "theme": theme,
-                "spot_name": spot_name,
-                "spot_description": spot_description,
-                "meal_name": meal_name,
-                "meal_note": meal_note,
+                "spots": day_spots,
+                "meals": resolved_meals,
+                "has_any_llm_meal_cost": has_any_llm_meal_cost,
+                "missing_meal_cost_indices": missing_meal_cost_indices,
                 "daily_note": daily_note,
-                "ticket_cost": llm_ticket if llm_ticket is not None else fallback_ticket,
-                "llm_meal_cost": llm_meal,
+                "ticket_cost": round(sum(s.estimated_cost for s in day_spots), 2),
                 "llm_hotel_cost": llm_hotel,
                 "llm_transport_cost": llm_transport,
                 "hotel_name": hotel_name_val.strip() if hotel_name_val and hotel_name_val.strip() else None,
@@ -624,65 +719,70 @@ def _assemble_itinerary_from_draft(
     used_llm_pricing = False
     for index, raw_day in enumerate(raw_days):
         day_city = str(raw_day["city"])
-        spot_name = str(raw_day["spot_name"])
-        hotel_name = str(raw_day["hotel_name"] or f"{day_city} {hotel_level} accommodation {index + 1}")
-        transport_mode = str(raw_day["transport_mode"])
+        day_spots: list[SpotItem] = list(raw_day["spots"])  # type: ignore[arg-type]
+        day_meals: list[MealItem] = list(raw_day["meals"])  # type: ignore[arg-type]
+        missing_indices: list[int] = list(raw_day["missing_meal_cost_indices"])  # type: ignore[arg-type]
+        if missing_indices and day_meals:
+            if not raw_day["has_any_llm_meal_cost"]:
+                split_costs = _prorate_amounts(fallback_daily_meals[index], [1.0] * len(missing_indices))
+                for pos, meal_idx in enumerate(missing_indices):
+                    day_meals[meal_idx].estimated_cost = split_costs[pos]
+            else:
+                per_missing = round(fallback_daily_meals[index] / max(len(day_meals), 1), 2)
+                for meal_idx in missing_indices:
+                    day_meals[meal_idx].estimated_cost = per_missing
 
-        meal_cost = (
-            float(raw_day["llm_meal_cost"])
-            if raw_day["llm_meal_cost"] is not None
-            else fallback_daily_meals[index]
+        is_return_departure_day = (
+            index == day_count - 1
+            and day_count > 1
+            and bool(request.origin and request.origin.strip())
+            and request.return_to_origin
+            and raw_day["hotel_name"] is None
+            and (raw_day["llm_hotel_cost"] is None or float(raw_day["llm_hotel_cost"]) <= 0)
         )
-        hotel_cost = (
-            float(raw_day["llm_hotel_cost"])
-            if raw_day["llm_hotel_cost"] is not None
-            else fallback_daily_hotels[index]
-        )
+        hotel_item: HotelItem | None = None
+        hotel_name_for_transport = f"{day_city} downtown"
+        if not is_return_departure_day:
+            hotel_name = str(raw_day["hotel_name"] or f"{day_city} {hotel_level} accommodation {index + 1}")
+            hotel_cost = (
+                float(raw_day["llm_hotel_cost"])
+                if raw_day["llm_hotel_cost"] is not None
+                else fallback_daily_hotels[index]
+            )
+            hotel_item = HotelItem(
+                name=hotel_name,
+                level=hotel_level,
+                estimated_cost=hotel_cost,
+                location=f"{day_city} downtown",
+            )
+            hotel_name_for_transport = hotel_name
+
+        transport_mode = str(raw_day["transport_mode"])
         transport_cost = (
             float(raw_day["llm_transport_cost"])
             if raw_day["llm_transport_cost"] is not None
             else fallback_daily_transports[index]
         )
-        if any(
+        if raw_day["has_any_llm_meal_cost"] or any(
             raw_day[key] is not None
-            for key in ("llm_meal_cost", "llm_hotel_cost", "llm_transport_cost")
+            for key in ("llm_hotel_cost", "llm_transport_cost")
         ):
             used_llm_pricing = True
 
+        first_spot_name = day_spots[0].name if day_spots else day_city
         day_plan = DayPlan(
             day_index=int(raw_day["day_index"]),
             date=raw_day["date"],
             city=day_city,
             theme=str(raw_day["theme"]),
-            spots=[
-                SpotItem(
-                    name=spot_name,
-                    start_time="10:00",
-                    end_time="12:00",
-                    description=str(raw_day["spot_description"]),
-                    estimated_cost=float(raw_day["ticket_cost"]),
-                    location=day_city,
-                )
-            ],
-            meals=[
-                MealItem(
-                    name=str(raw_day["meal_name"]),
-                    meal_type="lunch",
-                    estimated_cost=meal_cost,
-                    notes=str(raw_day["meal_note"]),
-                )
-            ],
-            hotel=HotelItem(
-                name=hotel_name,
-                level=hotel_level,
-                estimated_cost=hotel_cost,
-                location=f"{day_city} downtown",
-            ),
+            spots=day_spots,
+            meals=day_meals,
+            hotel=hotel_item,
             transport=[
                 TransportItem(
                     mode=transport_mode,
-                    from_place=hotel_name,
-                    to_place=spot_name,
+                    from_place=hotel_name_for_transport,
+                    to_place=first_spot_name,
                     estimated_cost=transport_cost,
                     duration=_default_duration_for_mode(transport_mode),
                 )

@@ -23,7 +23,12 @@ from app.agents.chat_intake_agent import (
     _extract_fallback_dates,
     _fallback_parse_chat_turn,
 )
-from app.agents.travel_agent import AgentDayDraft, AgentPlannerDraft
+from app.agents.travel_agent import (
+    AgentDayDraft,
+    AgentMealDraft,
+    AgentPlannerDraft,
+    AgentSpotDraft,
+)
 from app.schemas.chat import AgentChatRequest, TripSlots
 from app.schemas.trip import DestinationStop, TripDetailResponse, TripRequest
 
@@ -56,12 +61,23 @@ def test_agent_generate_with_tools_critic_revision_and_metrics(
                 day_index=1,
                 city="Krakow",
                 theme="Old Town",
-                spot_name="Main Market Square",
-                spot_description="Walk the square.",
-                ticket_cost_per_person=0.0,
-                meal_name="Milk Bar",
-                meal_notes="Simple lunch.",
-                meal_cost_per_person=20.0,
+                spots=[
+                    AgentSpotDraft(
+                        name="Main Market Square",
+                        start_time="10:00",
+                        end_time="12:30",
+                        description="Walk the square.",
+                        ticket_cost_per_person=0.0,
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Milk Bar",
+                        meal_type="lunch",
+                        notes="Simple lunch.",
+                        cost_per_person=20.0,
+                    )
+                ],
                 hotel_name="Hotel Polski",
                 hotel_cost_per_night=120.0,
                 transport_mode="walking",
@@ -72,12 +88,23 @@ def test_agent_generate_with_tools_critic_revision_and_metrics(
                 day_index=2,
                 city="Krakow",
                 theme="Outdoor Park",
-                spot_name="Planty Park",
-                spot_description="Walk outdoors.",
-                ticket_cost_per_person=0.0,
-                meal_name="Cafe Camelot",
-                meal_notes="Lunch.",
-                meal_cost_per_person=25.0,
+                spots=[
+                    AgentSpotDraft(
+                        name="Planty Park",
+                        start_time="09:30",
+                        end_time="12:00",
+                        description="Walk outdoors.",
+                        ticket_cost_per_person=0.0,
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Cafe Camelot",
+                        meal_type="lunch",
+                        notes="Lunch.",
+                        cost_per_person=25.0,
+                    )
+                ],
                 hotel_name="Hotel Polski",
                 hotel_cost_per_night=120.0,
                 transport_mode="walking",
@@ -88,8 +115,8 @@ def test_agent_generate_with_tools_critic_revision_and_metrics(
     )
     draft_v2 = draft_v1.model_copy(deep=True)
     draft_v2.days[1].theme = "Indoor Museums"
-    draft_v2.days[1].spot_name = "Rynek Underground Museum"
-    draft_v2.days[1].ticket_cost_per_person = 12.0
+    draft_v2.days[1].spots[0].name = "Rynek Underground Museum"
+    draft_v2.days[1].spots[0].ticket_cost_per_person = 12.0
     draft_v2.days[1].transport_mode = "tram"
     draft_v2.days[1].transport_cost_per_person = 2.0
 

@@ -14,7 +14,6 @@ from app.agents.tools.local_guide_tool import search_local_guide
 from app.agents.tools.places_tool import search_places
 from app.agents.tools.weather_tool import fetch_weather_forecast
 from app.agents.tools.wikivoyage_tool import fetch_wikivoyage_guide
-from app.agents.trip_planner_agent import PlannerDayDraft
 from app.core.config import (
     GOOGLE_CLOUD_LOCATION,
     GOOGLE_CLOUD_PROJECT,
@@ -74,12 +73,93 @@ class AgentIntercityLegDraft(BaseModel):
     )
 
 
-class AgentDayDraft(PlannerDayDraft):
-    """Extended daily draft adding the active city for multi-city trips."""
+class AgentSpotDraft(BaseModel):
+    """Single chronological activity/spot in a morning-to-night daily plan."""
 
+    name: str = Field(..., description="Verified name of the attraction, neighborhood walk, museum, or viewpoint")
+    start_time: str = Field(
+        ...,
+        description="Realistic 24-hour start time HH:MM (e.g., '09:30', '14:00', '16:15', '19:30')",
+    )
+    end_time: str = Field(
+        ...,
+        description="Realistic 24-hour end time HH:MM chronologically after start_time",
+    )
+    description: str = Field(
+        ...,
+        description="Concrete plan of what the traveler will do and see during this time block",
+    )
+    ticket_cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic entry ticket cost in USD per person (0 for free bridges, squares, parks, neighborhoods)",
+    )
+
+
+class AgentMealDraft(BaseModel):
+    """Single dining/cafe recommendation for the day."""
+
+    name: str = Field(..., description="Real restaurant, bistro, market, or cafe name")
+    meal_type: str = Field(
+        ...,
+        description="One of: 'breakfast', 'lunch', 'dinner', or 'cafe'",
+    )
+    notes: str = Field(..., description="Recommended local dishes, atmosphere, and timing fit")
+    cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic meal cost in USD per person",
+    )
+
+
+class AgentDayDraft(BaseModel):
+    """Complete morning-to-night structured plan for one day."""
+
+    day_index: int = Field(..., ge=1)
     city: str | None = Field(
         default=None,
         description="City where this day takes place (required for multi-city itineraries)",
+    )
+    theme: str = Field(..., description="Short evocative theme for the day")
+    spots: list[AgentSpotDraft] = Field(
+        ...,
+        min_length=1,
+        max_length=5,
+        description=(
+            "Chronological morning-to-night spots/activities. AI dynamically decides the right count per day: "
+            "typically 2-4 spots on full exploration days (morning, afternoon, sunset/evening) and 1-2 lighter "
+            "spots on flight/train arrival or departure days."
+        ),
+    )
+    meals: list[AgentMealDraft] = Field(
+        ...,
+        min_length=1,
+        max_length=3,
+        description=(
+            "Realistic daily meals (typically 2 meals: lunch + dinner on full days, or 1-2 meals on arrival/departure days)."
+        ),
+    )
+    hotel_name: str | None = Field(
+        default=None,
+        description="Recommended real hotel name matching hotel_level (null on final departure day if flying home)",
+    )
+    hotel_cost_per_night: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic nightly room rate in USD (per room)",
+    )
+    transport_mode: str | None = Field(
+        default=None,
+        description="Primary local transport mode for the day: 'walking', 'metro', 'tram', 'bus', or 'taxi'",
+    )
+    transport_cost_per_person: float | None = Field(
+        default=None,
+        ge=0,
+        description="Realistic total daily local transport cost in USD per person (0 for walking)",
+    )
+    daily_note: str = Field(
+        ...,
+        description="Brief morning-to-night pacing, weather, and logistics note for the day",
     )
 
 
@@ -351,12 +431,18 @@ def _describe_route_plan(request: TripRequest) -> tuple[str, list[tuple[str, str
 
 
 def _compute_draft_group_cost(draft: AgentPlannerDraft, travelers: int) -> dict[str, float]:
-    """Deterministically compute exact group costs including inter-city legs for the Critic."""
+    """Deterministically compute exact group costs across all spots, meals, hotels, and legs."""
     safe_travelers = max(travelers, 1)
     rooms = max(math.ceil(safe_travelers / 2), 1)
 
-    tickets = round(sum((d.ticket_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
-    meals = round(sum((d.meal_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
+    tickets = round(
+        sum((spot.ticket_cost_per_person or 0.0) * safe_travelers for d in draft.days for spot in d.spots),
+        2,
+    )
+    meals = round(
+        sum((meal.cost_per_person or 0.0) * safe_travelers for d in draft.days for meal in d.meals),
+        2,
+    )
     hotels = round(sum((d.hotel_cost_per_night or 0.0) * rooms for d in draft.days), 2)
     local_transport = round(sum((d.transport_cost_per_person or 0.0) * safe_travelers for d in draft.days), 2)
     intercity_transport = round(sum((leg.cost_per_person or 0.0) * safe_travelers for leg in draft.intercity_legs), 2)
@@ -406,7 +492,11 @@ def _critique_planner_draft(
         "- Budget violation: computed group total exceeds target budget by more than 15% when budget > 0 "
         "(unless target budget is genuinely impossible for international airfare + nights/travelers, in which case note it clearly).\n"
         "- Notes/constraint violation: ignoring explicit special_notes, dietary_preferences, or user memories.\n"
-        "- Grounding violation: vague placeholder names like 'Local Restaurant 1' or fake venues."
+        "- Grounding violation: vague placeholder names like 'Local Restaurant 1' or fake venues.\n"
+        "- Schedule completeness & timing violation:\n"
+        "  * A full non-transit day that only schedules 1 brief 2-hour spot leaving the rest of the day empty.\n"
+        "  * Chronologically impossible or overlapping times (e.g., scheduling a 'sunset view' at 10:00 AM, or 4 major museums in one day).\n"
+        "  * Missing lunch/dinner on a full day, or overcrowding a long-haul flight arrival day."
     )
 
     critic_human = f"""
@@ -547,10 +637,18 @@ def run_travel_planner_agent(
         "3. For each destination city, check `search_local_guide(city, topic)` first; if `found: false` or more depth is needed, "
         "call `fetch_wikivoyage_guide(city, focus)`.\n"
         "4. Call `search_places(query, city)` to verify real venues/restaurants in each destination city.\n"
-        "5. Day Allocation & Pacing:\n"
-        "   - If the user specified exact days per city, follow them strictly.\n"
-        "   - If not specified, split total days proportionally based on city size and transit time.\n"
-        "   - On long-haul arrival or inter-city transfer days, schedule lighter activities (account for jet lag & airport/station transfer).\n"
+        "5. Complete Morning-to-Night Daily Scheduling (AI-Judged Pacing):\n"
+        "   - Do NOT output just 1 landmark at 10:00-12:00! Design a realistic, complete morning-to-night flow for every day.\n"
+        "   - If the user specified exact days per city, follow them strictly; otherwise split total days proportionally based on city size and transit time.\n"
+        "   - Dynamically judge the right number of spots per day based on context:\n"
+        "     * Full exploration days: typically 2-4 chronological spots covering morning, afternoon, and sunset/evening\n"
+        "       (e.g., relaxed pace or huge museum = 2-3 unhurried spots; moderate/compact pace = 3-4 well-grouped spots).\n"
+        "     * Arrival, departure, or long inter-city transfer days: 1-2 lighter spots timed realistically around flight/train times.\n"
+        "   - Include 2 realistic meals per full day (typically `lunch` + `dinner`, and optional `breakfast` or `cafe`),\n"
+        "     or 1-2 meals on partial arrival/departure days.\n"
+        "   - Assign realistic, non-overlapping, chronological `start_time` and `end_time` (24h `HH:MM`) to every spot:\n"
+        "     * Never schedule a sunset viewpoint at 10:00 AM! Match real seasonal sunset times (e.g., ~16:00-17:30 in winter Europe).\n"
+        "     * Respect user notes (e.g., 'don't wake up early' -> start at 10:00 or 10:30, not 08:30).\n"
         "   - Match indoor vs. outdoor attractions and local transport to each city's real weather forecast.\n"
         "6. Provide realistic city-specific USD unit prices (0 for free parks/beaches/squares) and concise multi-climate `packing_tips`.\n"
         +language_rule
@@ -704,14 +802,16 @@ First use your tools to check inter-city routes, weather for each destination, c
             f"Now finalize the complete {day_count}-day itinerary as structured `AgentPlannerDraft` output.\n"
             f"Rules:\n"
             f"1. `days` must have day_index sequentially numbered from 1 to {day_count}, with `city` set on EVERY day.\n"
-            f"2. Populate `intercity_legs` for every door-to-door leg ({expected_legs}) using the realistic distances, "
+            f"2. Each day must contain a complete morning-to-night `spots` list (chronological non-overlapping `start_time`/`end_time`, "
+            f"AI-judged 2-4 spots on full days and 1-2 spots on flight/transfer days) and a `meals` list (typically lunch + dinner).\n"
+            f"3. Populate `intercity_legs` for every door-to-door leg ({expected_legs}) with exact `departure_day` "
+            f"(e.g., Day 1 for outbound, transfer day for city-to-city, Day {day_count} for return) using the realistic distances, "
             f"durations, feasible modes, and USD per-person costs from `plan_intercity_route`.\n"
-            f"3. Align daily attractions and local `transport_mode` with each city's weather forecast and transit/jet-lag days.\n"
-            f"4. Ground attractions, restaurants, dishes, and hotels in the guides and `search_places` results.\n"
-            f"5. Provide realistic USD unit prices (ticket_cost_per_person, meal_cost_per_person, hotel_cost_per_night, "
-            f"transport_cost_per_person) and 3-5 concise `packing_tips` tailored to all cities' climates & timezones."
-            f"6. Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
-
+            f"4. Align daily attractions and local `transport_mode` with each city's weather forecast and transit/jet-lag days.\n"
+            f"5. Ground attractions, restaurants, dishes, and hotels in the guides and `search_places` results.\n"
+            f"6. Provide realistic USD unit prices (per-spot `ticket_cost_per_person`, per-meal `cost_per_person`, "
+            f"`hotel_cost_per_night`, `transport_cost_per_person`) and 3-5 concise `packing_tips` tailored to all cities' climates & timezones.\n"
+            f"7. Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
         )
     )
     final_messages = [*messages, finalization_instruction]

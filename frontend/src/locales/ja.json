@@ -158,6 +158,8 @@
     "showingLiveForecast": "{{city}}の最新予報",
     "interactiveMapTitle": "インタラクティブ・ルートマップ",
     "liveCanvas": "ライブキャンバス",
+    "viewRouteMap": "ルート地図を表示",
+    "free": "無料",
     "expandAll": "すべて展開",
     "collapseAll": "すべて折りたたむ",
     "focusOnMap": "地図で表示",
