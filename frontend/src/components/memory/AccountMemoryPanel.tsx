@@ -61,6 +61,9 @@ export default function AccountMemoryPanel({
   const [confirmClear, setConfirmClear] = useState(false)
   const mountedRef = useRef(true)
   const loadRequestIdRef = useRef(0)
+  const loadedUserIdRef = useRef<string | null>(null)
+  const activeUserIdRef = useRef<string | null>(activeUserId)
+  activeUserIdRef.current = activeUserId
   const onMemberMemoryCountChangeRef = useRef(onMemberMemoryCountChange)
   onMemberMemoryCountChangeRef.current = onMemberMemoryCountChange
 
@@ -77,7 +80,10 @@ export default function AccountMemoryPanel({
     setConfirmClear(false)
     if (!activeUserId) {
       loadRequestIdRef.current += 1
+      loadedUserIdRef.current = null
       setMemberMemories([])
+    } else if (loadedUserIdRef.current !== activeUserId) {
+      loadedUserIdRef.current = null
     }
   }, [activeUserId])
 
@@ -92,6 +98,7 @@ export default function AccountMemoryPanel({
         if (!mountedRef.current || loadRequestIdRef.current !== requestId) {
           return
         }
+        loadedUserIdRef.current = userId
         setMemberMemories(resp.items)
         onMemberMemoryCountChangeRef.current(resp.total)
       } catch (error) {
@@ -101,7 +108,11 @@ export default function AccountMemoryPanel({
         console.error(error)
         toast.error(t('memory.loadError'))
       } finally {
-        if (mountedRef.current && loadRequestIdRef.current === requestId && !silent) {
+        if (
+          mountedRef.current &&
+          loadRequestIdRef.current === requestId &&
+          !silent
+        ) {
           setMemLoading(false)
         }
       }
@@ -116,7 +127,7 @@ export default function AccountMemoryPanel({
   }, [active, activeUserId, loadMemberMemories])
 
   useEffect(() => {
-    if (activeUserId) {
+    if (activeUserId && loadedUserIdRef.current === activeUserId) {
       onMemberMemoryCountChangeRef.current(memberMemories.length)
     }
   }, [activeUserId, memberMemories.length])
@@ -172,12 +183,10 @@ export default function AccountMemoryPanel({
     const targetUserId = activeUserId
     try {
       await deleteUserMemory(targetUserId, memoryId)
-      if (!mountedRef.current) {
+      if (!mountedRef.current || activeUserIdRef.current !== targetUserId) {
         return
       }
-      setMemberMemories((prev) =>
-        prev.filter((m) => m.memory_id !== memoryId),
-      )
+      setMemberMemories((prev) => prev.filter((m) => m.memory_id !== memoryId))
     } catch (error) {
       console.error(error)
       toast.error(t('memory.deleteError'))
@@ -267,9 +276,7 @@ export default function AccountMemoryPanel({
                     return
                   }
                   onSwitchAccount(cleaned)
-                  toast.success(
-                    t('memory.switchedMember', { userId: cleaned }),
-                  )
+                  toast.success(t('memory.switchedMember', { userId: cleaned }))
                 }
               }}
               placeholder={t('memory.accountPlaceholder')}

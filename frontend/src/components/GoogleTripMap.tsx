@@ -249,7 +249,9 @@ export default function GoogleTripMap({ points }: Props) {
       } catch (error) {
         console.error(error)
         if (!isCancelled()) {
-          setLoadError('Load map failed, check Google Maps API Key and network.')
+          setLoadError(
+            'Load map failed, check Google Maps API Key and network.',
+          )
         }
       }
     }

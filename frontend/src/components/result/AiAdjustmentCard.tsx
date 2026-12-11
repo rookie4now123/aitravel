@@ -58,7 +58,9 @@ export default function AiAdjustmentCard({
     if (editScope === 'ask_question') {
       return
     }
-    const exists = itinerary.days.some((d) => `day_${d.day_index}` === editScope)
+    const exists = itinerary.days.some(
+      (d) => `day_${d.day_index}` === editScope,
+    )
     if (!exists) {
       setEditScope(`day_${itinerary.days[0]?.day_index ?? 1}`)
     }
@@ -122,9 +124,7 @@ export default function AiAdjustmentCard({
       }
     } catch (error) {
       console.error(error)
-      toast.error(
-        extractApiErrorMessage(error, t('result.adjustmentFailed')),
-      )
+      toast.error(extractApiErrorMessage(error, t('result.adjustmentFailed')))
     } finally {
       setEditing(false)
     }

@@ -34,6 +34,8 @@ export function RouteMapDrawer({
   const { t } = useTranslation()
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
   const previousFocusRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   const visiblePinCount = useMemo(() => {
     const filtered = points.filter(
@@ -59,7 +61,7 @@ export function RouteMapDrawer({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose()
+        onCloseRef.current()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -69,7 +71,7 @@ export function RouteMapDrawer({
       previousFocusRef.current?.focus()
       previousFocusRef.current = null
     }
-  }, [isOpen, onClose])
+  }, [isOpen])
 
   if (!isOpen) {
     return null

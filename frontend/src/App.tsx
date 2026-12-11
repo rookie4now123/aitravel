@@ -445,8 +445,10 @@ function App({
     setGuestMemories(saved)
   }
 
+  const hasExternalRouter = Boolean(onRouteChange)
+
   useEffect(() => {
-    if (!onRouteChange) {
+    if (!hasExternalRouter) {
       return
     }
     if (
@@ -464,10 +466,10 @@ function App({
       },
       { resetScroll: false },
     )
-  }, [initialTripId, initialView, onRouteChange])
+  }, [hasExternalRouter, initialTripId, initialView])
 
   useEffect(() => {
-    if (onRouteChange) {
+    if (hasExternalRouter) {
       return
     }
     const initial = readRouteState()
@@ -494,7 +496,7 @@ function App({
 
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [onRouteChange])
+  }, [hasExternalRouter])
 
   useEffect(() => {
     if (currentView !== 'result' || !routeTripId) {
@@ -587,7 +589,13 @@ function App({
               metrics={lastMetrics}
               completedItinerary={completedGeneration?.itinerary ?? null}
               errorMessage={generationError}
-              onCancel={() => cancelGenerationRef.current?.()}
+              onCancel={() => {
+                if (cancelGenerationRef.current) {
+                  cancelGenerationRef.current()
+                } else {
+                  handleBackToChatFromGenerating()
+                }
+              }}
               onBackToChat={handleBackToChatFromGenerating}
               onCompleteJump={(itinerary) => {
                 setIsGeneratingPage(false)

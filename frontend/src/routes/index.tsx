@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 
 import TripPlannerApp, { parsePageView } from '#/App'
@@ -30,21 +31,25 @@ function TripPlannerRoute() {
   const { view, trip_id } = Route.useSearch()
   const navigate = Route.useNavigate()
 
+  const handleRouteChange = useCallback(
+    (nextView: PageView, nextTripId?: string | null, replace = false) => {
+      void navigate({
+        search: {
+          view: nextView === 'home' ? undefined : nextView,
+          trip_id: nextView === 'result' && nextTripId ? nextTripId : undefined,
+        },
+        replace,
+      })
+    },
+    [navigate],
+  )
+
   return (
     <>
       <TripPlannerApp
         initialView={view ?? 'home'}
         initialTripId={trip_id ?? null}
-        onRouteChange={(nextView, nextTripId, replace = false) => {
-          void navigate({
-            search: {
-              view: nextView === 'home' ? undefined : nextView,
-              trip_id:
-                nextView === 'result' && nextTripId ? nextTripId : undefined,
-            },
-            replace,
-          })
-        }}
+        onRouteChange={handleRouteChange}
       />
       <Toaster />
     </>
