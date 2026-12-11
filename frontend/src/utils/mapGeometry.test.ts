@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildCurvedArcPoints,
+  buildLocalPathPoints,
+  buildTripPlaybackSteps,
+  computeHeadingDegrees,
+  samplePathAt,
+} from './mapGeometry'
+import type { MinimalMapPoint } from './mapGeometry'
+import type { TravelLeg } from '../types'
+
+describe('mapGeometry utilities', () => {
+  it('builds northward curved arcs and collapses tiny distances cleanly', () => {
+    const arc = buildCurvedArcPoints([52.23, 21.01], [41.39, 2.17], 1, 20)
+    expect(arc).toHaveLength(21)
+    expect(arc[0]).toEqual([52.23, 21.01])
+    expect(arc[arc.length - 1]).toEqual([41.39, 2.17])
+    expect(arc[10][0]).toBeGreaterThan((52.23 + 41.39) / 2)
+
+    const tiny = buildCurvedArcPoints([41.39, 2.17], [41.3901, 2.1701])
+    expect(tiny).toEqual([
+      [41.39, 2.17],
+      [41.3901, 2.1701],
+    ])
+
+    const local = buildLocalPathPoints([41.39, 2.17], [41.40, 2.18], 10)
+    expect(local).toHaveLength(11)
+  })
+
+  it('computes Web Mercator compass headings and samples progressive trails', () => {
+    expect(computeHeadingDegrees([40, 0], [41, 0])).toBeCloseTo(0, 1)
+    expect(computeHeadingDegrees([0, 0], [0, 1])).toBeCloseTo(90, 1)
+    expect(computeHeadingDegrees([0, 1], [0, 0])).toBeCloseTo(-90, 1)
+    expect(computeHeadingDegrees([41, 0], [40, 0])).toBeCloseTo(180, 1)
+
+    const path: [number, number][] = [
+      [0, 0],
+      [0, 10],
+      [10, 10],
+    ]
+    const start = samplePathAt(path, -0.5)
+    expect(start.position).toEqual([0, 0])
+    expect(start.trail).toHaveLength(2)
+
+    const mid = samplePathAt(path, 0.5)
+    expect(mid.position).toEqual([0, 10])
+    expect(mid.headingDeg).toBeCloseTo(0, 1)
+
+    const end = samplePathAt(path, 1.5)
+    expect(end.position).toEqual([10, 10])
+    expect(end.trail[end.trail.length - 1]).toEqual([10, 10])
+  })
+
+  it('orders inter-city legs, Hotel -> Spot local hops, excludes meals, and places return leg last', () => {
+    const legs: TravelLeg[] = [
+      {
+        from_city: 'Warsaw',
+        to_city: 'Barcelona',
+        mode: 'flight',
+        departure_day: 1,
+        estimated_duration_hours: 3.1,
+        estimated_distance_km: 1860,
+        estimated_cost: 320,
+        from_latitude: 52.2297,
+        from_longitude: 21.0122,
+        to_latitude: 41.3874,
+        to_longitude: 2.1686,
+      },
+      {
+        from_city: 'Barcelona',
+        to_city: 'Warsaw',
+        mode: 'flight',
+        departure_day: 2,
+        estimated_duration_hours: 3.1,
+        estimated_distance_km: 1860,
+        estimated_cost: 320,
+        from_latitude: 41.3874,
+        from_longitude: 2.1686,
+        to_latitude: 52.2297,
+        to_longitude: 21.0122,
+      },
+    ]
+
+    const points: MinimalMapPoint[] = [
+      {
+        key: 'hotel-1',
+        dayIndex: 1,
+        city: 'Barcelona',
+        date: '2026-12-10',
+        theme: 'Arrival',
+        name: 'Hotel Arts',
+        latitude: 41.3868,
+        longitude: 2.1965,
+        kind: 'hotel',
+      },
+      {
+        key: 'meal-1',
+        dayIndex: 1,
+        city: 'Barcelona',
+        date: '2026-12-10',
+        theme: 'dinner',
+        name: 'El Nacional',
+        latitude: 41.3905,
+        longitude: 2.1681,
+        kind: 'meal',
+      },
+      {
+        key: 'spot-1',
+        dayIndex: 1,
+        city: 'Barcelona',
+        date: '2026-12-10',
+        theme: 'Arrival',
+        name: 'Barceloneta Beach',
+        latitude: 41.3784,
+        longitude: 2.1925,
+        kind: 'spot',
+      },
+      {
+        key: 'spot-2',
+        dayIndex: 2,
+        city: 'Barcelona',
+        date: '2026-12-11',
+        theme: 'Gaudí',
+        name: 'Sagrada Família',
+        latitude: 41.4036,
+        longitude: 2.1744,
+        kind: 'spot',
+      },
+    ]
+
+    const steps = buildTripPlaybackSteps(points, legs)
+    expect(steps.map((s) => s.kind)).toEqual([
+      'intercity',
+      'local',
+      'spot_only',
+      'intercity',
+    ])
+    expect(steps[0].label).toBe('Warsaw → Barcelona')
+    expect(steps[1].label).toBe('Hotel Arts → Barceloneta Beach')
+    expect(steps[2].label).toBe('Sagrada Família')
+    expect(steps[3].label).toBe('Barcelona → Warsaw')
+  })
+})

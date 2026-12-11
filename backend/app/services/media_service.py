@@ -2,14 +2,18 @@ from __future__ import annotations
 
 from collections import OrderedDict
 import logging
+import re
 import threading
 from typing import Any
+import unicodedata
+from urllib.parse import unquote, urlparse
 
 import httpx
 
 from app.core.config import REDIS_MAP_TTL_SECONDS
 from app.schemas.trip import Itinerary
 from app.services.cache_service import get_cached_json, set_cached_json
+from app.services.intercity_service import geocode_city_global, haversine_km
 
 
 logger = logging.getLogger(__name__)
@@ -29,15 +33,79 @@ EXCLUDED_IMAGE_TOKENS = (
     "map_of_",
     "emblem_of_",
     "seal_of_",
-    "logo",
-    "pictogram",
+    "blason",
+    "escudo",
+)
+
+_BANNED_FILENAME_WORDS = frozenset(
+    {
+        "sign",
+        "signs",
+        "warning",
+        "danger",
+        "selfie",
+        "prohibit",
+        "prohibited",
+        "logo",
+        "logos",
+        "icon",
+        "icons",
+        "flag",
+        "flags",
+        "map",
+        "maps",
+        "locator",
+        "diagram",
+        "diagrams",
+        "chart",
+        "charts",
+        "symbol",
+        "symbols",
+        "emblem",
+        "emblems",
+        "seal",
+        "seals",
+        "stamp",
+        "stamps",
+        "pictogram",
+        "pictograms",
+    }
 )
 
 _PLACEHOLDER_SPOT_TOKENS = (
     "flexible schedule",
     "free activity",
     "free time",
+    "recommended attractions",
+    "evening promenade",
+    "local bistro",
+    "local cuisine",
+    "traditional kitchen",
+    "local street food",
 )
+
+_TITLE_STOP_WORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "del",
+        "las",
+        "los",
+        "les",
+        "des",
+        "von",
+        "van",
+        "san",
+        "saint",
+    }
+)
+
+_MAX_CITY_DISTANCE_KM = 60.0
+_MIN_THUMB_WIDTH = 360
+_MIN_THUMB_HEIGHT = 200
+_MIN_THUMB_ASPECT_RATIO = 0.65
 
 
 def _is_placeholder_spot(name: str | None) -> bool:
@@ -61,11 +129,101 @@ def _norm(value: str) -> str:
     return " ".join(value.strip().lower().split())
 
 
+def _fold_for_match(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return _norm(stripped)
+
+
 def _is_valid_photo_url(url: str | None) -> bool:
     if not url or not url.startswith(("https://", "http://")):
         return False
     lower = url.lower()
-    return not any(token in lower for token in EXCLUDED_IMAGE_TOKENS)
+    if any(token in lower for token in EXCLUDED_IMAGE_TOKENS):
+        return False
+    filename = unquote(urlparse(url).path.rsplit("/", 1)[-1]).lower()
+    words = [w for w in re.split(r"[^a-z0-9]+", filename) if w]
+    return not any(word in _BANNED_FILENAME_WORDS for word in words)
+
+
+def _is_clean_photo_thumbnail(thumb: Any) -> bool:
+    if not isinstance(thumb, dict):
+        return False
+    url = str(thumb.get("source") or "")
+    if not _is_valid_photo_url(url):
+        return False
+    width = int(thumb.get("width") or 0)
+    height = int(thumb.get("height") or 0)
+    if width < _MIN_THUMB_WIDTH or height < _MIN_THUMB_HEIGHT:
+        return False
+    if (width / max(height, 1)) < _MIN_THUMB_ASPECT_RATIO:
+        return False
+    return True
+
+
+def _title_matches_query(page_title: str, spot_name: str, city: str) -> bool:
+    title_f = _fold_for_match(page_title)
+    spot_f = _fold_for_match(spot_name)
+    city_f = _fold_for_match(city)
+    if not title_f or not spot_f:
+        return False
+
+    spot_tokens = [w for w in re.findall(r"[a-z0-9]{3,}", spot_f) if w not in _TITLE_STOP_WORDS]
+    if spot_tokens:
+        matched_tokens = sum(1 for tok in spot_tokens if tok in title_f)
+        return matched_tokens >= 1 and (
+            matched_tokens >= 2 or (bool(city_f) and city_f in title_f) or len(spot_tokens) == 1
+        )
+
+    unicode_tokens = [
+        w for w in re.findall(r"\w{2,}", spot_name.lower()) if w not in _TITLE_STOP_WORDS
+    ]
+    if not unicode_tokens:
+        return False
+    title_l = page_title.lower()
+    matched_unicode = sum(1 for tok in unicode_tokens if tok in title_l)
+    return matched_unicode >= 1 and (
+        matched_unicode >= 2 or (bool(city) and city.lower() in title_l) or len(unicode_tokens) == 1
+    )
+
+
+def _page_matches_spot(
+    page: dict[str, Any],
+    spot_name: str,
+    city: str,
+    city_lat: float | None,
+    city_lon: float | None,
+    *,
+    allow_city_page: bool = False,
+) -> str | None:
+    thumb = page.get("thumbnail")
+    if not _is_clean_photo_thumbnail(thumb):
+        return None
+
+    title = str(page.get("title") or "")
+    if (
+        not allow_city_page
+        and city
+        and _fold_for_match(title) == _fold_for_match(city)
+        and _fold_for_match(spot_name) != _fold_for_match(city)
+    ):
+        return None
+
+    coords = page.get("coordinates")
+    if isinstance(coords, list) and coords and city_lat is not None and city_lon is not None:
+        p_lat = coords[0].get("lat")
+        p_lon = coords[0].get("lon")
+        if p_lat is not None and p_lon is not None:
+            dist = haversine_km(float(p_lat), float(p_lon), float(city_lat), float(city_lon))
+            if dist > _MAX_CITY_DISTANCE_KM:
+                return None
+            return str(thumb["source"])
+
+    if allow_city_page and _fold_for_match(title) == _fold_for_match(city):
+        return str(thumb["source"])
+    if _title_matches_query(title, spot_name, city):
+        return str(thumb["source"])
+    return None
 
 
 def _mem_get(store: OrderedDict, key: str):
@@ -84,14 +242,15 @@ def _mem_set(store: OrderedDict, key: str, value: Any) -> None:
             store.popitem(last=False)
 
 
-def _query_wikipedia_thumbnail(client: httpx.Client, title: str, width: int) -> str | None:
+def _fetch_wiki_title_pages(client: httpx.Client, title: str, width: int) -> list[dict[str, Any]]:
     resp = client.get(
         WIKIPEDIA_API_URL,
         params={
             "action": "query",
-            "prop": "pageimages",
+            "prop": "pageimages|coordinates",
             "piprop": "thumbnail",
             "pithumbsize": width,
+            "pilicense": "any",
             "redirects": 1,
             "format": "json",
             "formatversion": 2,
@@ -100,53 +259,74 @@ def _query_wikipedia_thumbnail(client: httpx.Client, title: str, width: int) -> 
     )
     resp.raise_for_status()
     pages = resp.json().get("query", {}).get("pages", [])
-    if not pages:
-        return None
-    thumb = (pages[0].get("thumbnail") or {}).get("source")
-    return str(thumb) if _is_valid_photo_url(thumb) else None
+    return [p for p in pages if isinstance(p, dict)]
 
 
-def _search_wikipedia_thumbnail(client: httpx.Client, query: str, width: int) -> str | None:
+def _search_wiki_pages(client: httpx.Client, query: str, width: int, limit: int = 5) -> list[dict[str, Any]]:
     resp = client.get(
         WIKIPEDIA_API_URL,
         params={
             "action": "query",
             "generator": "search",
             "gsrsearch": query,
-            "gsrlimit": 3,
-            "prop": "pageimages",
+            "gsrlimit": limit,
+            "prop": "pageimages|coordinates",
             "piprop": "thumbnail",
             "pithumbsize": width,
+            "pilicense": "any",
             "format": "json",
             "formatversion": 2,
         },
     )
     resp.raise_for_status()
-    pages = resp.json().get("query", {}).get("pages", [])
-    if not pages:
-        return None
-    pages.sort(key=lambda p: int(p.get("index", 99)))
-    for page in pages:
-        thumb = (page.get("thumbnail") or {}).get("source")
-        if _is_valid_photo_url(thumb):
-            return str(thumb)
+    pages = [p for p in resp.json().get("query", {}).get("pages", []) if isinstance(p, dict)]
+    pages.sort(key=lambda p: int(p.get("index", 999)))
+    return pages
+
+
+def _select_verified_wiki_photo(
+    client: httpx.Client,
+    *,
+    exact_title: str,
+    search_query: str,
+    spot_name: str,
+    city: str,
+    width: int,
+    city_lat: float | None,
+    city_lon: float | None,
+    allow_city_page: bool,
+) -> str | None:
+    for page in _fetch_wiki_title_pages(client, exact_title, width):
+        url = _page_matches_spot(
+            page,
+            spot_name,
+            city,
+            city_lat,
+            city_lon,
+            allow_city_page=allow_city_page,
+        )
+        if url:
+            return url
+
+    for page in _search_wiki_pages(client, search_query, width):
+        url = _page_matches_spot(
+            page,
+            spot_name,
+            city,
+            city_lat,
+            city_lon,
+            allow_city_page=allow_city_page,
+        )
+        if url:
+            return url
     return None
 
 
-def fetch_wikipedia_image_url(
-    query: str,
-    width: int = 1000,
-    client: httpx.Client | None = None,
+def _lookup_cached_wiki_photo(
+    cache_key: str,
+    client: httpx.Client | None,
+    resolver,
 ) -> tuple[str | None, bool]:
-    """
-    Fetch a real Wikimedia/Wikipedia photo URL for a city or landmark.
-    Returns (url_or_none, was_cache_hit).
-    """
-    clean = query.strip()
-    if not clean:
-        return None, True
-
-    cache_key = f"media:wiki:{_norm(clean)}:{width}"
     mem_val = _mem_get(_photo_mem_cache, cache_key)
     if mem_val is not None:
         return (mem_val or None), True
@@ -157,24 +337,99 @@ def fetch_wikipedia_image_url(
         _mem_set(_photo_mem_cache, cache_key, url or "")
         return (url or None), True
 
-    url: str | None = None
     try:
         if client is not None:
-            url = _query_wikipedia_thumbnail(client, clean, width) or _search_wikipedia_thumbnail(
-                client, clean, width
-            )
+            url = resolver(client)
         else:
-            with httpx.Client(timeout=4.5, headers={"User-Agent": USER_AGENT}) as local_client:
-                url = _query_wikipedia_thumbnail(local_client, clean, width) or _search_wikipedia_thumbnail(
-                    local_client, clean, width
-                )
+            headers = {"User-Agent": USER_AGENT, "Accept-Language": "en"}
+            with httpx.Client(timeout=6.0, headers=headers) as local_client:
+                url = resolver(local_client)
     except Exception as exc:
-        logger.debug("Wikipedia photo lookup failed for '%s': %s", clean, exc)
+        logger.debug("Wikipedia photo lookup failed for cache key '%s': %s", cache_key, exc)
         return None, False
 
     _mem_set(_photo_mem_cache, cache_key, url or "")
     set_cached_json(cache_key, {"url": url}, expire_seconds=REDIS_MAP_TTL_SECONDS)
     return url, False
+
+
+def fetch_wikipedia_image_url(
+    query: str,
+    width: int = 1000,
+    client: httpx.Client | None = None,
+) -> tuple[str | None, bool]:
+    """
+    Fetch a verified Wikimedia/Wikipedia photo URL for a city or landmark query.
+    Returns (url_or_none, was_cache_hit).
+    """
+    clean = query.strip()
+    if not clean or _is_placeholder_spot(clean):
+        return None, True
+
+    cache_key = f"media:wiki:v2:query:{_norm(clean)}:{width}"
+    return _lookup_cached_wiki_photo(
+        cache_key,
+        client,
+        lambda active_client: _select_verified_wiki_photo(
+            active_client,
+            exact_title=clean,
+            search_query=clean,
+            spot_name=clean,
+            city=clean,
+            width=width,
+            city_lat=None,
+            city_lon=None,
+            allow_city_page=True,
+        ),
+    )
+
+
+def fetch_verified_spot_photo(
+    spot_name: str,
+    city: str,
+    width: int = 800,
+    client: httpx.Client | None = None,
+    city_geo: dict[str, Any] | None = None,
+) -> tuple[str | None, bool]:
+    """
+    Fetch a GPS- and title-verified landmark photo from Wikipedia PageImages.
+    Returns (None, True) for placeholders and (None, False) when no clean nearby match exists.
+    """
+    clean_spot = spot_name.strip()
+    clean_city = city.strip()
+    if _is_placeholder_spot(clean_spot) or not clean_city:
+        return None, True
+
+    cache_key = f"media:wiki:v2:spot:{_norm(clean_city)}:{_norm(clean_spot)}:{width}"
+    mem_val = _mem_get(_photo_mem_cache, cache_key)
+    if mem_val is not None:
+        return (mem_val or None), True
+
+    cached = get_cached_json(cache_key)
+    if isinstance(cached, dict) and "url" in cached:
+        url = cached["url"]
+        _mem_set(_photo_mem_cache, cache_key, url or "")
+        return (url or None), True
+
+    resolved_geo = city_geo if city_geo is not None else geocode_city_global(clean_city)
+    city_lat = resolved_geo.get("latitude") if isinstance(resolved_geo, dict) else None
+    city_lon = resolved_geo.get("longitude") if isinstance(resolved_geo, dict) else None
+
+    return _lookup_cached_wiki_photo(
+        cache_key,
+        client,
+        lambda active_client: _select_verified_wiki_photo(
+            active_client,
+            exact_title=clean_spot,
+            search_query=f"{clean_spot} {clean_city}",
+            spot_name=clean_spot,
+            city=clean_city,
+            width=width,
+            city_lat=float(city_lat) if city_lat is not None else None,
+            city_lon=float(city_lon) if city_lon is not None else None,
+            allow_city_page=False,
+        ),
+    )
 
 
 def _nominatim_geocode_place(
@@ -242,6 +497,15 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
     uncached_nominatim = 0
     uncached_wiki_spots = 0
     hotel_geo_session_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    city_geo_session_cache: dict[str, dict[str, Any] | None] = {}
+
+    def get_city_geo(city_name: str) -> dict[str, Any] | None:
+        norm_city = _norm(city_name)
+        if not norm_city:
+            return None
+        if norm_city not in city_geo_session_cache:
+            city_geo_session_cache[norm_city] = geocode_city_global(city_name)
+        return city_geo_session_cache[norm_city]
 
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "en"}
     with httpx.Client(timeout=4.5, headers=headers) as client:
@@ -254,16 +518,19 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
         # 2. Spot photos & free Nominatim pins (spots + deduplicated hotels)
         for day in itinerary.days:
             day_city = (day.city or primary_city or "").strip()
+            day_city_geo = get_city_geo(day_city) if day_city else None
 
             for spot in day.spots:
                 if _is_placeholder_spot(spot.name):
                     continue
 
                 if not spot.image_url and uncached_wiki_spots < _MAX_UNCACHED_WIKI_SPOTS_PER_TRIP:
-                    spot_url, hit = fetch_wikipedia_image_url(
-                        f"{spot.name} {day_city}".strip(),
+                    spot_url, hit = fetch_verified_spot_photo(
+                        spot.name,
+                        day_city,
                         width=800,
                         client=client,
+                        city_geo=day_city_geo,
                     )
                     if not hit:
                         uncached_wiki_spots += 1

@@ -38,14 +38,26 @@ describe('Frontend i18n configuration & language switcher', () => {
     }
   })
 
-  it('updates active language from LanguageSwitcher select control', async () => {
-    render(<LanguageSwitcher />)
-    const select = screen.getByLabelText('Language')
-    fireEvent.change(select, { target: { value: 'ja' } })
+  it('updates active language from LanguageSwitcher pill dropdown including icon clicks', async () => {
+    const { container } = render(<LanguageSwitcher compact />)
+    const trigger = screen.getByRole('button', { name: 'Language' })
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+
+    // Clicking the leading globe icon inside the pill trigger opens the aligned listbox
+    const iconEl = container.querySelector('svg')
+    expect(iconEl).not.toBeNull()
+    fireEvent.click(iconEl as SVGElement)
+
+    const listbox = screen.getByRole('listbox', { name: 'Language' })
+    expect(listbox.className).toContain('right-0')
+    expect(listbox.className).toContain('top-[calc(100%+6px)]')
+
+    fireEvent.click(screen.getByRole('option', { name: /JA · 日本語/ }))
     await vi.waitFor(() => {
       expect(getCurrentLanguage()).toBe('ja')
     })
     expect(document.documentElement.lang).toBe('ja')
+    expect(screen.queryByRole('listbox', { name: 'Language' })).toBeNull()
   })
 
   it('forwards active language in API payloads, weather queries, and export URLs', async () => {

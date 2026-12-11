@@ -435,6 +435,8 @@ def test_agent_day_draft_schema_omits_min_max_items_and_fallback_sends_schema() 
     schema = AgentDayDraft.model_json_schema()
     spots_schema = schema["properties"]["spots"]
     meals_schema = schema["properties"]["meals"]
+    assert "spots" in schema["required"]
+    assert "meals" in schema["required"]
     assert "minItems" not in spots_schema
     assert "maxItems" not in spots_schema
     assert "minItems" not in meals_schema
@@ -499,6 +501,93 @@ def test_agent_day_draft_schema_omits_min_max_items_and_fallback_sends_schema() 
     assert len(seen_messages) == 1
     assert "AgentPlannerDraft" in seen_messages[0][-1].content
     assert "properties" in seen_messages[0][-1].content
+
+
+def test_repair_empty_days_populates_missing_spots_and_meals() -> None:
+    import json
+
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.agents.travel_agent import (
+        AgentDayDraft,
+        AgentMealDraft,
+        AgentPlannerDraft,
+        AgentSpotDraft,
+        _repair_empty_days_if_needed,
+    )
+
+    incomplete = AgentPlannerDraft(
+        summary="2-day Barcelona trip",
+        days=[
+            AgentDayDraft(
+                day_index=1,
+                city="Barcelona",
+                theme="Arrival & Eixample",
+                spots=[],
+                meals=[],
+                daily_note="Light arrival.",
+            ),
+            AgentDayDraft(
+                day_index=2,
+                city="Barcelona",
+                theme="Gaudí Highlights",
+                spots=[
+                    AgentSpotDraft(
+                        name="Sagrada Família",
+                        start_time="09:30",
+                        end_time="11:30",
+                        description="Morning basilica visit.",
+                    )
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Cervecería Catalana",
+                        meal_type="lunch",
+                        notes="Tapas lunch.",
+                    )
+                ],
+                daily_note="Explore Eixample.",
+            ),
+        ],
+    )
+
+    class FakeRepairLLM:
+        def with_structured_output(self, schema_cls, include_raw=True):
+            raise RuntimeError("Force JSON fallback")
+
+        def invoke(self, messages):
+            repaired_payload = incomplete.model_dump(mode="json")
+            repaired_payload["days"][0]["spots"] = [
+                {
+                    "name": "Passeig de Gràcia",
+                    "start_time": "17:00",
+                    "end_time": "19:00",
+                    "description": "Evening modernist architecture stroll.",
+                    "ticket_cost_per_person": 0.0,
+                }
+            ]
+            repaired_payload["days"][0]["meals"] = [
+                {
+                    "name": "El Nacional",
+                    "meal_type": "dinner",
+                    "notes": "Catalan tapas dinner.",
+                    "cost_per_person": 32.0,
+                }
+            ]
+            return AIMessage(content=json.dumps(repaired_payload))
+
+    repaired = _repair_empty_days_if_needed(
+        FakeRepairLLM(),
+        incomplete,
+        [HumanMessage(content="Plan 2 days in Barcelona.")],
+        day_count=2,
+        target_lang_name="English",
+        target_lang="en",
+    )
+    assert len(repaired.days[0].spots) == 1
+    assert repaired.days[0].spots[0].name == "Passeig de Gràcia"
+    assert len(repaired.days[0].meals) == 1
+    assert repaired.days[0].meals[0].name == "El Nacional"
 
 
 def test_free_map_enrichment_populates_restaurant_meal_coordinates(

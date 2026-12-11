@@ -1,0 +1,9 @@
+Coding Standards
+- Architecture and Control Flow: Follow the principles of high cohesion and low coupling. Prioritize linear control flow and avoid deeply nested structures.
+- Interfaces and Parameters: Explicitly expose internal state and parameters. Set default values only at user-facing external interfaces.
+- Code Quality and Static Constraints: Keep code self-explanatory. Do not write documentation or explanatory comments. Retain only a small number of comments that clarify design rationale (Why). Use static analysis tools (Lint) instead of relying on manual conventions.
+- Testing Strategy: Do not use mocks in unit tests. Adopt an integration-testing approach consistently, allowing auxiliary services to be started when necessary. Execute comprehensive, documentation-driven end-to-end (E2E) tests.
+Communication and Writing Standards
+- Style and Rhetoric: Use a plain, objective, technical-documentation style. State facts and conclusions directly. Avoid colloquial expressions, personification, metaphors, exaggeration, decorative headings, and vague generalizations.
+- References and Sentence Structure: Explicitly identify the subject of each statement. Avoid ambiguous references that require readers to infer the intended subject. Use neutral terminology for table headers and categories, such as "Issue", "Observation", "Impact", and "Result". Avoid the sentence structure "It is X, not Y".
+- Boundaries and Uncertainty: Avoid defensive language. Do not use qualifications, contrasts, or disclaimers as substitutes for direct answers. Do not anticipate and reject conclusions the user has not raised. Avoid habitual negative disclaimers such as "cannot prove", "cannot establish", "does not necessarily mean", "is insufficient to determine", and "cannot guarantee". State any necessary unknowns, prerequisites, and risks directly, once, without omitting them or repeating the same caveats after every assessment, source, or recommendation.

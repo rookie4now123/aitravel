@@ -218,3 +218,56 @@ describe('AppHeader mobile drawer corner unfold', () => {
     expect(drawer?.getAttribute('data-drawer-state')).toBe('closed')
   })
 })
+
+describe('AppHeader compact theme & language pill dropdowns', () => {
+  it('replaces the wide desktop 3-button theme bar with a compact dropdown, supports theme selection + Escape/outside close, and separates nav from right actions', () => {
+    const onChangeThemeMode = vi.fn()
+    render(
+      <AppHeader
+        currentView="memory"
+        hasTrip={true}
+        tripLabel="Warsaw → Miami → Los Angeles"
+        activeUserId={null}
+        activeMemCount={0}
+        themeMode="light"
+        onChangeThemeMode={onChangeThemeMode}
+        onShowHome={vi.fn()}
+        onShowResult={vi.fn()}
+        onShowHistory={vi.fn()}
+        onShowMemory={vi.fn()}
+      />,
+    )
+
+    // Desktop nav uses scrollable min-w-0 flex-1 while right controls are shrink-0
+    const desktopNav = screen.getByRole('navigation', {
+      name: 'Primary navigation',
+    })
+    expect(desktopNav.className).toContain('min-w-0')
+    expect(desktopNav.className).toContain('overflow-x-auto')
+
+    // Desktop Appearance pill trigger replaces the 3-button segmented bar
+    expect(screen.queryByRole('group', { name: 'Theme mode' })).toBeNull()
+    const themeTrigger = screen.getByRole('button', { name: 'Appearance' })
+    expect(themeTrigger.textContent).toContain('Light')
+
+    fireEvent.click(themeTrigger)
+    const themeListbox = screen.getByRole('listbox', { name: 'Appearance' })
+    expect(themeListbox.className).toContain('right-0')
+    fireEvent.click(screen.getByRole('option', { name: /Dark/i }))
+    expect(onChangeThemeMode).toHaveBeenCalledWith('dark')
+    expect(screen.queryByRole('listbox', { name: 'Appearance' })).toBeNull()
+
+    // Re-open and verify Escape closes dropdown
+    fireEvent.click(themeTrigger)
+    expect(screen.getByRole('listbox', { name: 'Appearance' })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('listbox', { name: 'Appearance' })).toBeNull()
+
+    // Language dropdown opens & closes on outside pointerdown
+    const langTrigger = screen.getByRole('button', { name: 'Language' })
+    fireEvent.click(langTrigger)
+    expect(screen.getByRole('listbox', { name: 'Language' })).toBeTruthy()
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByRole('listbox', { name: 'Language' })).toBeNull()
+  })
+})

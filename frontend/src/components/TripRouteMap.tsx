@@ -5,7 +5,16 @@ import {
   useSegmentedPillItem,
 } from '@/components/ui/SegmentedPillGroup'
 import type { TravelLeg } from '../types'
+import {
+  buildCurvedArcPoints,
+  buildLocalPathPoints,
+  buildTripPlaybackSteps,
+} from '../utils/mapGeometry'
+import type { LatLngTuple } from '../utils/mapGeometry'
 import { prefersReducedMotion } from '../utils/motion'
+import TripPlaybackController from './map/TripPlaybackController'
+
+const EMPTY_LEGS: TravelLeg[] = []
 
 const CARTO_LIGHT_URL =
   'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5mcr_1_5ff64b2db22f6393fe278d37'
@@ -167,49 +176,6 @@ function ensureLeafletAssets(): Promise<void> {
   return leafletLoadPromise
 }
 
-function buildCurvedArcPoints(
-  from: [number, number],
-  to: [number, number],
-  archMultiplier = 1,
-  segments = 28,
-): Array<[number, number]> {
-  const [lat1, lng1] = from
-  const [lat2, lng2] = to
-  const dLat = lat2 - lat1
-  const dLng = lng2 - lng1
-  const dist = Math.hypot(dLat, dLng)
-  if (dist < 0.05) {
-    return [from, to]
-  }
-
-  const midLat = (lat1 + lat2) / 2
-  const midLng = (lng1 + lng2) / 2
-
-  // Perpendicular unit vector
-  let perpLat = -dLng / dist
-  let perpLng = dLat / dist
-
-  // Prefer northward arch for east-west long-haul routes
-  if (perpLat < 0) {
-    perpLat = -perpLat
-    perpLng = -perpLng
-  }
-
-  const archHeight = Math.min(dist * 0.2, 16) * archMultiplier
-  const ctrlLat = Math.max(-82, Math.min(82, midLat + perpLat * archHeight))
-  const ctrlLng = midLng + perpLng * archHeight
-
-  const arc: Array<[number, number]> = []
-  for (let i = 0; i <= segments; i += 1) {
-    const t = i / segments
-    const inv = 1 - t
-    const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2
-    const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2
-    arc.push([lat, lng])
-  }
-  return arc
-}
-
 function buildPopupElement(
   titleText: string,
   metaText: string,
@@ -271,7 +237,7 @@ function detectDarkMode(): boolean {
 
 export default function TripRouteMap({
   points,
-  intercityLegs = [],
+  intercityLegs = EMPTY_LEGS,
   origin,
   dayCities,
   selectedDay: controlledDay,
@@ -286,6 +252,8 @@ export default function TripRouteMap({
   const hasFittedInitialView = useRef(false)
   const [internalDay, setInternalDay] = useState<number | 'all'>('all')
   const [recenterTick, setRecenterTick] = useState(0)
+  const [stopPlaybackSignal, setStopPlaybackSignal] = useState(0)
+  const [isReplaying, setIsReplaying] = useState(false)
   const [fallbackNotice, setFallbackNotice] = useState('')
   const [loadError, setLoadError] = useState('')
   const [ready, setReady] = useState(false)
@@ -295,6 +263,13 @@ export default function TripRouteMap({
   const setDay = (val: number | 'all') => {
     setInternalDay(val)
     onSelectDay?.(val)
+  }
+
+  const handleManualSelectDay = (val: number | 'all') => {
+    if (isReplaying) {
+      setStopPlaybackSignal((s) => s + 1)
+    }
+    setDay(val)
   }
 
   // Live theme observer so Light/Dark mode swaps CartoDB Voyager <-> Dark Matter instantly
@@ -335,6 +310,11 @@ export default function TripRouteMap({
           typeof leg.to_longitude === 'number',
       ),
     [intercityLegs],
+  )
+
+  const playbackSteps = useMemo(
+    () => buildTripPlaybackSteps(validPoints, validLegs),
+    [validPoints, validLegs],
   )
 
   const dayTabs = useMemo(() => {
@@ -569,7 +549,11 @@ export default function TripRouteMap({
                   : '#1c1c1e'
                 : '#fcb900'
         const dashArray =
-          mode === 'flight' ? '7, 6' : mode === 'vessel' ? '3, 6' : undefined
+          mode === 'flight' ? '7, 6' : mode === 'vessel' ? '6, 7' : undefined
+        const arcClassName =
+          mode === 'flight' || mode === 'vessel'
+            ? 'miro-map-flow-arc'
+            : undefined
 
         const pairKey = [
           leg.from_city.trim().toLowerCase(),
@@ -595,6 +579,7 @@ export default function TripRouteMap({
           weight: mode === 'flight' ? 2.8 : 3.2,
           opacity: 0.9,
           dashArray,
+          className: arcClassName,
         })
         polyline.bindTooltip(
           `${leg.from_city} → ${leg.to_city} (${mode.toUpperCase()}${
@@ -672,20 +657,42 @@ export default function TripRouteMap({
       }
     }
 
-    const pointsByDay = new Map<number, Array<[number, number]>>()
+    const hotelByDay = new Map<number, LatLngTuple>()
+    for (const pt of filteredPoints) {
+      if (pt.kind === 'hotel' && !hotelByDay.has(pt.dayIndex)) {
+        hotelByDay.set(pt.dayIndex, [
+          pt.latitude as number,
+          pt.longitude as number,
+        ])
+      }
+    }
+
+    const spotsByDay = new Map<number, LatLngTuple[]>()
     const displayPins = prepareDisplayPins(filteredPoints)
     let daySpotSeq = 0
 
     displayPins.forEach((point) => {
-      const coord: [number, number] = [point.displayLat, point.displayLng]
+      const coord: LatLngTuple = [point.displayLat, point.displayLng]
       boundsCoords.push(coord)
 
       const kind = point.kind ?? 'spot'
       if (kind === 'spot') {
         daySpotSeq += 1
-        const arr = pointsByDay.get(point.dayIndex) ?? []
+        const arr = spotsByDay.get(point.dayIndex) ?? []
         arr.push(coord)
-        pointsByDay.set(point.dayIndex, arr)
+        spotsByDay.set(point.dayIndex, arr)
+      }
+
+      if (activeDay !== 'all' && !isReplaying && kind === 'spot') {
+        L.marker(coord, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'custom-focus-radar',
+            html: `<div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;"><span class="miro-pin-radar" style="border-color:${isDark ? '#7c92ff' : '#4262ff'};"></span></div>`,
+            iconSize: [36, 36],
+            iconAnchor: [18, 18],
+          }),
+        }).addTo(group)
       }
 
       const iconHtml =
@@ -716,12 +723,17 @@ export default function TripRouteMap({
     })
 
     if (activeDay !== 'all' || validLegs.length === 0) {
-      pointsByDay.forEach((coords) => {
-        if (coords.length >= 2) {
-          L.polyline(coords, {
-            color: isDark ? '#10c984' : '#00b473',
+      spotsByDay.forEach((spotCoords, dayIdx) => {
+        const hotelCoord = hotelByDay.get(dayIdx)
+        const chain = hotelCoord ? [hotelCoord, ...spotCoords] : spotCoords
+        for (let i = 0; i < chain.length - 1; i += 1) {
+          const hopPoints = buildLocalPathPoints(chain[i], chain[i + 1])
+          L.polyline(hopPoints, {
+            color: '#0fbcb0',
             weight: 3,
             opacity: 0.9,
+            dashArray: '5, 8',
+            className: 'miro-map-local-flow',
           }).addTo(group)
         }
       })
@@ -793,55 +805,58 @@ export default function TripRouteMap({
       }
     }
 
-    try {
-      const reduced = prefersReducedMotion()
-      const animate =
-        !reduced &&
-        hasFittedInitialView.current &&
-        Boolean(mapInstance.current._loaded)
-      const singleZoom = cityZoomTarget ? 11 : 13
-      if (boundsCoords.length === 1) {
-        if (animate) {
-          mapInstance.current.flyTo(boundsCoords[0], singleZoom, {
-            duration: 0.6,
-          })
-        } else {
-          mapInstance.current.setView(boundsCoords[0], singleZoom, {
-            animate: !reduced,
-          })
-        }
-      } else if (boundsCoords.length > 1) {
-        const bounds = L.latLngBounds(boundsCoords)
-        if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+    if (!isReplaying) {
+      try {
+        const reduced = prefersReducedMotion()
+        const animate =
+          !reduced &&
+          hasFittedInitialView.current &&
+          Boolean(mapInstance.current._loaded)
+        const singleZoom = cityZoomTarget ? 11 : 13
+        if (boundsCoords.length === 1) {
           if (animate) {
-            mapInstance.current.flyTo(bounds.getCenter(), singleZoom, {
+            mapInstance.current.flyTo(boundsCoords[0], singleZoom, {
               duration: 0.6,
             })
           } else {
-            mapInstance.current.setView(bounds.getCenter(), singleZoom, {
+            mapInstance.current.setView(boundsCoords[0], singleZoom, {
               animate: !reduced,
             })
           }
-        } else if (animate) {
-          mapInstance.current.flyToBounds(bounds, {
-            padding: [44, 44],
-            duration: 0.6,
-          })
-        } else {
-          mapInstance.current.fitBounds(bounds, {
-            padding: [44, 44],
-            animate: !reduced,
-          })
+        } else if (boundsCoords.length > 1) {
+          const bounds = L.latLngBounds(boundsCoords)
+          if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+            if (animate) {
+              mapInstance.current.flyTo(bounds.getCenter(), singleZoom, {
+                duration: 0.6,
+              })
+            } else {
+              mapInstance.current.setView(bounds.getCenter(), singleZoom, {
+                animate: !reduced,
+              })
+            }
+          } else if (animate) {
+            mapInstance.current.flyToBounds(bounds, {
+              padding: [44, 44],
+              duration: 0.6,
+            })
+          } else {
+            mapInstance.current.fitBounds(bounds, {
+              padding: [44, 44],
+              animate: !reduced,
+            })
+          }
         }
+        hasFittedInitialView.current = true
+      } catch {
+        // Keep existing viewport if bounds fit fails
       }
-      hasFittedInitialView.current = true
-    } catch {
-      // Keep existing viewport if bounds fit fails
     }
   }, [
     activeDay,
     dayCities,
     isDark,
+    isReplaying,
     origin,
     ready,
     recenterTick,
@@ -876,14 +891,14 @@ export default function TripRouteMap({
           <MapDayPill
             value="all"
             label={`Full Route${validLegs.length > 0 ? ` (${validLegs.length} legs)` : ''}`}
-            onClick={() => setDay('all')}
+            onClick={() => handleManualSelectDay('all')}
           />
           {dayTabs.map(([dayIdx, label]) => (
             <MapDayPill
               key={dayIdx}
               value={String(dayIdx)}
               label={label}
-              onClick={() => setDay(dayIdx)}
+              onClick={() => handleManualSelectDay(dayIdx)}
             />
           ))}
         </SegmentedPillGroup>
@@ -891,11 +906,27 @@ export default function TripRouteMap({
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => setRecenterTick((t) => t + 1)}
+          onClick={() => {
+            if (isReplaying) {
+              setStopPlaybackSignal((s) => s + 1)
+            }
+            setRecenterTick((t) => t + 1)
+          }}
         >
           Recenter
         </Button>
       </div>
+
+      {ready && mapInstance.current && playbackSteps.length > 0 && (
+        <TripPlaybackController
+          map={mapInstance.current}
+          steps={playbackSteps}
+          isDark={isDark}
+          externalStopSignal={stopPlaybackSignal}
+          onActiveDayChange={setDay}
+          onPlayingChange={setIsReplaying}
+        />
+      )}
 
       {loadError ? (
         <div className="rounded-xl border border-[var(--miro-yellow-deep)]/40 bg-[var(--miro-surface-yellow)] p-4 text-xs text-[var(--miro-yellow-dark)]">
@@ -927,11 +958,7 @@ export default function TripRouteMap({
           <span>🏨 Hotel</span>
           <span>🟠 🍽 Restaurant</span>
           <span className="inline-flex items-center gap-1">
-            <span
-              className={`inline-block w-4 border-t-[3px] ${
-                isDark ? 'border-[#10c984]' : 'border-[#00b473]'
-              }`}
-            />
+            <span className="inline-block w-4 border-t-2 border-dashed border-[#0fbcb0]" />
             Local Day Route
           </span>
           {validLegs.length > 0 && (

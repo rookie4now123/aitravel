@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import i18n from '../i18n'
 import type { SseStepItem } from '../components/plan/SseProgressPanel'
+import PlaneRouteProgressBar from '../components/plan/PlaneRouteProgressBar'
 import type { AgentRunMetrics, Itinerary } from '../types'
 import { prefersReducedMotion } from '../utils/motion'
 
@@ -358,25 +359,12 @@ export default function GeneratingView({
 
           {/* Main Progress Bar */}
           <div className="space-y-3">
-            <div
-              role="progressbar"
-              aria-label={t('generating.progressAria')}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progress.percent}
-              className="h-3 w-full overflow-hidden rounded-full border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)]"
-            >
-              <div
-                className={`h-full rounded-full transition-all duration-500 ease-out ${
-                  errorMessage
-                    ? 'bg-[var(--miro-coral)]'
-                    : isCompletedReady
-                      ? 'bg-[var(--miro-success)]'
-                      : 'bg-gradient-to-r from-[#4262ff] via-[#0fbcb0] to-[#00b473]'
-                }`}
-                style={{ width: `${progress.percent}%` }}
-              />
-            </div>
+            <PlaneRouteProgressBar
+              percent={progress.percent}
+              ariaLabel={t('generating.progressAria')}
+              isCompleted={isCompletedReady}
+              isError={Boolean(errorMessage)}
+            />
 
             {/* 4-Stage Milestone Pills */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

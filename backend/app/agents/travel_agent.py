@@ -122,17 +122,17 @@ class AgentDayDraft(BaseModel):
     )
     theme: str = Field(..., description="Short evocative theme for the day")
     spots: list[AgentSpotDraft] = Field(
-        default_factory=list,
+        ...,
         description=(
-            "Chronological morning-to-night spots/activities. AI dynamically decides the right count per day: "
+            "REQUIRED non-empty chronological morning-to-night spots/activities. AI dynamically decides the right count per day: "
             "typically 2-4 spots on full exploration days (morning, afternoon, sunset/evening) and 1-2 lighter "
             "spots on flight/train arrival or departure days."
         ),
     )
     meals: list[AgentMealDraft] = Field(
-        default_factory=list,
+        ...,
         description=(
-            "Realistic daily meals (typically 2 meals: lunch + dinner on full days, or 1-2 meals on arrival/departure days)."
+            "REQUIRED non-empty realistic daily meals (typically 2 meals: lunch + dinner on full days, or 1-2 meals on arrival/departure days)."
         ),
     )
     hotel_name: str | None = Field(
@@ -554,6 +554,45 @@ Evaluate strictly against all 4 rubric criteria and provide concrete day/leg rev
     )
 
 
+def _repair_empty_days_if_needed(
+    llm,
+    draft: AgentPlannerDraft,
+    final_messages: list[BaseMessage],
+    day_count: int,
+    target_lang_name: str,
+    target_lang: str,
+    tracker: AgentRunTracker | None = None,
+) -> AgentPlannerDraft:
+    """Repair any draft days whose spots or meals lists came back empty."""
+    empty_days = [d.day_index for d in draft.days if not d.spots or not d.meals]
+    if not empty_days:
+        return draft
+
+    logger.info("Draft had empty spots/meals on days %s; requesting completion.", empty_days)
+    repair_prompt = HumanMessage(
+        content=(
+            f"Your previous JSON draft left `spots` or `meals` empty on day(s) {empty_days}.\n\n"
+            f"Previous Draft:\n{json.dumps(draft.model_dump(mode='json'), ensure_ascii=False, indent=2)}\n\n"
+            f"Populate real, verified morning-to-night `spots` (with HH:MM `start_time`/`end_time`) "
+            f"and `meals` for EVERY single day from 1 to {day_count}, preserving the existing populated days and `intercity_legs`. "
+            f"Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
+        )
+    )
+    repaired = _invoke_structured(
+        llm,
+        AgentPlannerDraft,
+        [*final_messages, repair_prompt],
+        step_name="repair_empty_days",
+        tracker=tracker,
+    )
+    if repaired is None or len(repaired.days) != day_count:
+        return draft
+    repaired_empty_days = [d.day_index for d in repaired.days if not d.spots or not d.meals]
+    if len(repaired_empty_days) < len(empty_days):
+        return repaired
+    return draft
+
+
 def run_travel_planner_agent(
     request: TripRequest,
     day_count: int,
@@ -838,6 +877,16 @@ First use your tools to check inter-city routes, weather for each destination, c
         agent_notes.append("[Agent] Output day count mismatch; fell back to deterministic planner.")
         return None, agent_notes
 
+    draft = _repair_empty_days_if_needed(
+        llm,
+        draft,
+        final_messages,
+        day_count,
+        target_lang_name,
+        target_lang,
+        tracker=tracker,
+    )
+
     # Step 3: Siloed Critic / Verifier & 1-Pass Feedback Revision (Book Ch. 6 & 9)
     for revision_round in range(MAX_REVISION_ROUNDS):
         _emit(
@@ -932,7 +981,15 @@ First use your tools to check inter-city routes, weather for each destination, c
             tracker=tracker,
         )
         if revised_draft is not None and len(revised_draft.days) == day_count:
-            draft = revised_draft
+            draft = _repair_empty_days_if_needed(
+                llm,
+                revised_draft,
+                final_messages,
+                day_count,
+                target_lang_name,
+                target_lang,
+                tracker=tracker,
+            )
             print(f"[travel_agent] Revision round {revision_round + 1} applied successfully.")
             agent_notes.append(f"[Agent Revision] Applied critic feedback (round {revision_round + 1}).")
         else:

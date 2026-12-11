@@ -164,11 +164,16 @@ describe('GeneratingView progress bar & single-line step-by-step replacement', (
         el.getAttribute('data-sse-step-id'),
       )
 
-    // Initially ONLY step 1 is shown (single-line slot)
+    // Initially ONLY step 1 is shown (single-line slot) and gliding plane indicator matches 14%
     expect(getVisibleStepIds()).toEqual(['s1'])
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe(
       '14',
     )
+    expect(
+      container
+        .querySelector('[data-plane-progress-indicator]')
+        ?.getAttribute('style'),
+    ).toContain('left: 14%')
 
     // Advance one tick -> s1 disappears and ONLY s2 is shown
     act(() => {

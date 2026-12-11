@@ -1,583 +1,1196 @@
-I found some bugs, after clicking the viewroutemap button, the map will came out, but why it is only on the right half side? and in our previous version, we can find hotel , viewspots and restarants on the map, now there is only one blue point.
+1. "▶ Play My Trip" — Cinematic Map Replay (Best Showstopper!)
 
-I spotted 3 separate bugs directly from your screenshot—two in the frontend map component and one hidden backend bug behind the dimmed background!
-What Caused Each Bug
+Add a ▶ Play Trip button right in your Interactive Route Map header that plays your entire trip like an animated travel film:
 
-    Why there was only ONE blue dot in the center of Paris (Hidden Backend Bug!):
+    City-to-City Flight / Train / Car Hop:
 
-        Look closely behind the dimmed overlay on the left: it says "Paris Day 1 - curated full-day exploration", "Paris recommended attractions 1", and "Paris Local Bistro (Lunch)".
+        Map zooms out to frame Warsaw → Paris (or Warsaw → Miami → LA → Warsaw).
 
-        That means travel_agent.py failed structured parsing and fell back to the offline template! Because "Paris recommended attractions 1" isn't a real place, geocoding put everything on the exact same Paris city-center dot (48.8566, 2.3522).
+        A rotated ✈️ plane (or 🚆 train / 🚗 car / ⛴️ ferry) glides smoothly along the curved Bézier arc, drawing the glowing route line live behind it!
 
-        Why it failed: Vertex AI's strict JSON Schema compiler often rejects min_length/max_length (minItems/maxItems) on nested lists (AgentDayDraft.spots / meals), and when _invoke_structured fell back to raw llm.invoke(), it didn't include the JSON schema in the fallback prompt!
+        A sleek floating map HUD pill announces: Leg 1 · ✈️ Warsaw → Miami · 11.5h.
 
-    Why Hotel & Restaurant pins disappeared:
+    Smooth Camera Swoop Into the City:
 
-        In RouteMapDrawer.tsx, we only looped over d.spots and skipped d.hotel and d.meals!
+        When the plane lands, Leaflet smoothly flyTo()s down to street level in that city.
 
-    Why the map was only on the right half (with text bleeding through):
+    Hotel
 
-        The drawer was pinned to the right (width: 620px), and your CSS overlay made the panel background semi-transparent so the page header bled through behind "Interactive Route Map".
+            
+    →
+    →
 
-Fix 1 (Backend): Fix AgentDayDraft Vertex AI Schema & Raw JSON Fallback (app/agents/travel_agent.py)
+          
 
-    Remove min_length / max_length from AgentDayDraft.spots and AgentDayDraft.meals so Vertex AI's schema compiler accepts it cleanly:
-    class AgentDayDraft(BaseModel):
-    """Complete morning-to-night structured plan for one day."""
+    View Spots Daily Animation:
 
-    day_index: int = Field(..., ge=1)
-    city: str | None = Field(default=None, description="City where this day takes place")
-    theme: str = Field(..., description="Short evocative theme for the day")
-    spots: list[AgentSpotDraft] = Field(
-        default_factory=list,
-        description=(
-            "Chronological morning-to-night spots/activities: 2-4 spots on full exploration days, "
-            "1-2 lighter spots on flight/train arrival or departure days."
-        ),
-    )
-    meals: list[AgentMealDraft] = Field(
-        default_factory=list,
-        description="Daily dining recommendations (typically 2 meals: lunch and dinner).",
-    )
-    hotel_name: str | None = Field(
-        default=None,
-        description="Recommended real hotel name matching hotel_level (null on final return-flight day)",
-    )
-    hotel_cost_per_night: float | None = Field(default=None, ge=0, description="Nightly room rate in USD")
-    transport_mode: str | None = Field(default=None, description="Primary local transport mode")
-    transport_cost_per_person: float | None = Field(default=None, ge=0, description="Daily local transport cost per person in USD")
-    daily_note: str = Field(..., description="Brief morning-to-night pacing, weather, and logistics note")
+        A smooth traveler marker (🚶 / 🚇 / 🚕) moves from 🏨 Hotel
 
-  Make _invoke_structured resilient in app/agents/travel_agent.py so if with_structured_output ever fails on Vertex AI, the fallback explicitly asks for JSON matching schema_cls.model_json_schema() and logs the exact error:
-    def _invoke_structured(
-    llm,
-    schema_cls: type[BaseModel],
-    messages: list[BaseMessage],
-    step_name: str = "structured_call",
-    tracker: AgentRunTracker | None = None,
-):
-    """Invoke LLM with structured output, capturing tokens and falling back cleanly to schema-guided JSON."""
-    t0 = time.monotonic()
-    try:
-        structured_llm = llm.with_structured_output(schema_cls, include_raw=True)
-        bundle = structured_llm.invoke(messages)
-        duration_ms = int(round((time.monotonic() - t0) * 1000))
+                
+        →
+        →
 
-        if isinstance(bundle, dict) and "parsed" in bundle:
-            if tracker is not None:
-                tracker.record_llm_call(step_name, duration_ms, bundle.get("raw"))
-            parsed = bundle.get("parsed")
-            if parsed is not None:
-                return (
-                    parsed
-                    if isinstance(parsed, schema_cls)
-                    else schema_cls.model_validate(parsed)
-                )
-            if bundle.get("parsing_error"):
-                logger.warning("[travel_agent] %s parsing_error: %s", step_name, bundle["parsing_error"])
-            raw_msg = bundle.get("raw")
-            if raw_msg is not None:
-                json_text = _extract_json_object(_extract_raw_text(raw_msg))
-                if json_text is not None:
-                    return schema_cls.model_validate(json.loads(json_text))
-        elif bundle is not None:
-            if tracker is not None:
-                tracker.record_llm_call(step_name, duration_ms, None)
-            return (
-                bundle
-                if isinstance(bundle, schema_cls)
-                else schema_cls.model_validate(bundle)
-            )
-    except Exception as exc:
-        logger.warning(
-            "[travel_agent] Structured %s failed (%s: %s); trying schema-guided JSON fallback.",
-            schema_cls.__name__,
-            type(exc).__name__,
-            exc,
-        )
+              
 
-    # Schema-guided raw JSON fallback (always instructs exact JSON structure!)
-    t1 = time.monotonic()
-    try:
-        schema_hint = HumanMessage(
-            content=(
-                "Return ONLY a single valid JSON object (no markdown fences, no commentary) "
-                f"strictly matching this JSON schema:\n{json.dumps(schema_cls.model_json_schema(), ensure_ascii=False)}"
-            )
-        )
-        response = llm.invoke([*messages, schema_hint])
-        duration_ms = int(round((time.monotonic() - t1) * 1000))
-        if tracker is not None:
-            tracker.record_llm_call(f"{step_name}_fallback", duration_ms, response)
-        json_text = _extract_json_object(_extract_raw_text(response))
-        if json_text is not None:
-            return schema_cls.model_validate(json.loads(json_text))
-        logger.warning("[travel_agent] Fallback JSON extraction returned None for %s.", step_name)
-    except Exception as fallback_exc:
-        logger.warning(
-            "[travel_agent] %s JSON fallback failed: %s: %s",
-            schema_cls.__name__,
-            type(fallback_exc).__name__,
-            fallback_exc,
-        )
-    return None
-  
-Fix 2 (Backend): Support Coordinates on Restaurants (MealItem)
+        📍 Day 1 Spot
 
-    In app/schemas/trip.py, add optional geo fields to MealItem (100% backward-compatible):
-    class MealItem(BaseModel):
-    """Single meal arrangement."""
+                
+        →
+        →
 
-    name: str = Field(..., description="Restaurant or meal suggestion name")
-    meal_type: str = Field(..., description="Breakfast, lunch, dinner, etc.")
-    estimated_cost: float = Field(default=0.0, ge=0, description="Estimated cost")
-    notes: str | None = Field(default=None, description="Additional notes")
-    address: str | None = Field(default=None, description="Restaurant address")
-    latitude: float | None = Field(default=None, description="Restaurant latitude")
-    longitude: float | None = Field(default=None, description="Restaurant longitude")
+              
 
-In app/services/map_service.py, enrich day.meals alongside day.spots and day.hotel inside enrich_itinerary_with_map_data (using day.city or city or itinerary.destination so multi-city trips geocode inside the right city!):
-  def _enrich_meal(
-      meal: MealItem,
-      city: str | None = None,
-      client: httpx.Client | None = None,
-  ) -> bool:
-      place = _pick_best_place(meal.name, city=city, client=client)
-      if place is None:
-          return False
-      meal.address = place.get("address") or meal.address
-      meal.latitude = place.get("latitude")
-      meal.longitude = place.get("longitude")
-      return True
-  (And in your enrich_itinerary_with_map_data loop, use day_city = day.city or city or itinerary.destination for spots, hotels, meals, and transport!)
+        📍 Day 2 Spot along a soft animated path!
 
-Fix 3 (Frontend): Centered Full-Size Solid Modal Map + Spot 🔵, Hotel 🏨 & Restaurant 🍽 Pins
+        When it arrives at each spot, the pin gently pulses/pops and displays a floating caption ("Day 1 · 10:30 · Louvre Museum · Wierzynek"), while keeping your day card synced.
 
-Replaces the half-screen right drawer with a large, solid-white centered modal (92vw × 88vh) so nothing bleeds through, restores all 3 pin types with distinct color-coded Leaflet icons, calls map.invalidateSize() so tiles always fill the box cleanly, spreads apart any identical coordinates slightly so pins never hide behind each other, and keeps the per-day flight arc filter!
+    Controls: Play / Pause, 1x / 2x Speed, Next Step, and Stop (and automatically snaps cleanly if prefers-reduced-motion is on).
 
-Replace RouteMapDrawer.tsx with src/components/RouteMapModal.tsx:
-  import React, { useEffect, useMemo } from "react";
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
-import L from "leaflet";
-import type { DayPlan, TravelLeg } from "./DailyItinerarySection";
+2. Always-On Directional "Flowing" Route Lines & Hotel
 
-interface Props {
-  isOpen: boolean;
-  onClose: () => void;
-  days: DayPlan[];
-  intercityLegs: TravelLeg[];
-  selectedDay: number | null; // null = Full Route
-  onSelectDay: (dayIndex: number | null) => void;
+        
+→
+→
+
+      
+
+Spot Paths (Subtle Everyday Polish)
+
+Even without clicking Play:
+
+    Directional Flight Arcs: Animate the dashed flight line (stroke-dashoffset CSS animation) so the dashes gently flow in the direction of travel (Warsaw → Miami → LA → Warsaw). At a glance, users immediately see which way the trip goes!
+
+    Hotel
+
+            
+    →
+    →
+
+          
+
+    View Spots Street Path: Right now TripRouteMap.tsx skips hotels when drawing daily lines (point.kind !== 'hotel'). Connecting 🏨 Hotel → 📍 Spot with a soft teal animated dotted line (and optionally fetching real street-hugging walking/driving paths from the free OSRM routing API router.project-osrm.org at $0 cost!) makes each day's local journey crystal clear.
+
+    Pulsing Radar Ring: When a user clicks Focus Map on Day 3, add a soft expanding blue radar ring around Day 3's pin so the eye lands on it instantly.
+
+3. Boarding-Pass Hover/Click Preview + Plane Progress Bar in GeneratingView
+
+    Click a Boarding Pass Card (IntercityLegsSection): Clicking "✈️ Warsaw → Miami" scrolls to the map, frames that exact arc, and flies the little plane across it once!
+
+    Live SSE Plane Progress Bar (GeneratingView.tsx): Instead of a plain straight bar while waiting 6–10 seconds for the AI Agent, put a tiny ✈️ gliding right on the tip of the progress bar (Origin ───✈️···· Destination) synced to progress.percent (0% → 100%)!
+
+4. "Trip Story" Slideshow Mode (Optional Fun Extra)
+
+A fullscreen "Preview as Story" button (like Instagram Stories / Spotify Wrapped for your itinerary):
+
+    Slide 1: Animated full-route map (Warsaw ✈️ Miami ✈️ LA)
+
+    Slide 2: Multi-climate weather & packing preview
+
+    Slide 3–N: Day-by-Day hero/spot photo + restaurant + cost
+
+    Final Slide: Rolling total budget summary
+
+Which One Should We Build First?
+
+My top recommendation is combining Idea 1 (▶ Play My Trip cinematic map replay: plane flying curved arcs
+
+        
+→
+→
+
+      
+
+zoom into city
+
+        
+→
+→
+
+      
+
+Hotel to Spot animation) + Idea 2 (directional flowing dashes + Hotel
+
+        
+→
+→
+
+      
+
+Spot lines + pulsing active pin) right inside TripRouteMap.tsx—plus the gliding ✈️ on GeneratingView's progress bar!
+
+### Solution
+Great call keeping TripRouteMap.tsx lean. Here is a clean, modular architecture split into 3 reusable modules with zero extra npm packages:
+
+    frontend/src/utils/mapGeometry.ts — pure geometry & chronological playback timeline builder (Bézier flight arcs, Hotel → Spot local curves, true Mercator heading angles for plane rotation).
+
+    frontend/src/components/map/TripPlaybackController.tsx — reusable ▶ Play Trip cinematic replay component (rotated SVG airplane flying curved arcs
+
+            
+    →
+    →
+
+          
+
+    smooth flyTo zoom into city
+
+            
+    →
+    →
+
+          
+
+    animated Hotel → Spot hops
+
+            
+    →
+    →
+
+          
+
+    arrival radar pulse + floating HUD + 1x/2x speed / pause / next / stop controls).
+
+    frontend/src/components/plan/PlaneRouteProgressBar.tsx — reusable gliding-plane progress bar for GeneratingView.tsx (or any loading view).
+
+1. New Reusable Utility: frontend/src/utils/mapGeometry.ts
+import type { TravelLeg } from '../types'
+
+export type LatLngTuple = [number, number]
+
+export type MinimalMapPoint = {
+  key: string
+  dayIndex: number
+  city?: string | null
+  date: string
+  theme: string
+  name: string
+  latitude: number | null | undefined
+  longitude: number | null | undefined
+  kind?: 'spot' | 'hotel'
 }
 
-type PinKind = "spot" | "hotel" | "meal";
+export type TripPlaybackStep =
+  | {
+      id: string
+      kind: 'intercity'
+      dayIndex: number
+      mode: string
+      fromCity: string
+      toCity: string
+      path: LatLngTuple[]
+      label: string
+      sublabel: string
+    }
+  | {
+      id: string
+      kind: 'local'
+      dayIndex: number
+      city: string
+      fromName: string
+      toName: string
+      path: LatLngTuple[]
+      label: string
+      sublabel: string
+    }
+  | {
+      id: string
+      kind: 'spot_only'
+      dayIndex: number
+      city: string
+      coord: LatLngTuple
+      label: string
+      sublabel: string
+    }
 
-interface MapPin {
-  key: string;
-  kind: PinKind;
-  pos: [number, number];
-  title: string;
-  subtitle?: string;
-  dayIndex: number;
-  badgeText: string;
-}
-
-function makeBadgeIcon(kind: PinKind, text: string): L.DivIcon {
-  const styles: Record<PinKind, { bg: string; border: string }> = {
-    spot: { bg: "#2563eb", border: "#ffffff" },   // Blue circle: Spots
-    hotel: { bg: "#0f172a", border: "#ffffff" },  // Dark pill: Hotel
-    meal: { bg: "#ea580c", border: "#ffffff" },   // Orange circle: Restaurant/Meal
-  };
-  const { bg, border } = styles[kind];
-  return L.divIcon({
-    className: "custom-map-pin",
-    html: `<div style="
-      background:${bg};
-      color:#fff;
-      border:2px solid ${border};
-      border-radius:999px;
-      padding:3px 8px;
-      font-size:11px;
-      font-weight:800;
-      white-space:nowrap;
-      box-shadow:0 3px 10px rgba(15,23,42,0.32);
-      transform:translate(-50%,-50%);
-      display:inline-flex;
-      align-items:center;
-      justify-content:center;
-    ">${text}</div>`,
-    iconSize: [0, 0],
-    iconAnchor: [0, 0],
-  });
-}
-
-function buildCurvedArc(
-  from: [number, number],
-  to: [number, number],
-  steps = 28
-): [number, number][] {
-  const [lat1, lng1] = from;
-  const [lat2, lng2] = to;
-  const midLat = (lat1 + lat2) / 2;
-  const midLng = (lng1 + lng2) / 2;
-  const dist = Math.hypot(lat2 - lat1, lng2 - lng1);
-  const offset = Math.min(dist * 0.18, 12);
-  const ctrlLat = midLat + offset;
-  const ctrlLng = midLng;
-
-  const points: [number, number][] = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const lat = (1 - t) ** 2 * lat1 + 2 * (1 - t) * t * ctrlLat + t ** 2 * lat2;
-    const lng = (1 - t) ** 2 * lng1 + 2 * (1 - t) * t * ctrlLng + t ** 2 * lng2;
-    points.push([lat, lng]);
+/**
+ * Generate a smooth quadratic Bézier arc between two lat/lng coordinates.
+ * Arches northward/perpendicularly for natural great-circle flight visuals.
+ */
+export function buildCurvedArcPoints(
+  from: LatLngTuple,
+  to: LatLngTuple,
+  archMultiplier = 1,
+  segments = 28,
+): LatLngTuple[] {
+  const [lat1, lng1] = from
+  const [lat2, lng2] = to
+  const dLat = lat2 - lat1
+  const dLng = lng2 - lng1
+  const dist = Math.hypot(dLat, dLng)
+  if (dist < 0.0005) {
+    return [from, to]
   }
-  return points;
+
+  const midLat = (lat1 + lat2) / 2
+  const midLng = (lng1 + lng2) / 2
+
+  let perpLat = -dLng / dist
+  let perpLng = dLat / dist
+
+  if (perpLat < 0) {
+    perpLat = -perpLat
+    perpLng = -perpLng
+  }
+
+  const archHeight = Math.min(dist * 0.2, 16) * archMultiplier
+  const ctrlLat = Math.max(-82, Math.min(82, midLat + perpLat * archHeight))
+  const ctrlLng = midLng + perpLng * archHeight
+
+  const arc: LatLngTuple[] = []
+  for (let i = 0; i <= segments; i += 1) {
+    const t = i / segments
+    const inv = 1 - t
+    const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2
+    const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2
+    arc.push([lat, lng])
+  }
+  return arc
 }
 
-/** Gently separate pins that share identical coordinates so none are hidden underneath. */
-function spreadDuplicatePins(pins: MapPin[]): MapPin[] {
-  const coordCount = new Map<string, number>();
-  return pins.map((pin) => {
-    const key = `${pin.pos[0].toFixed(4)},${pin.pos[1].toFixed(4)}`;
-    const count = coordCount.get(key) || 0;
-    coordCount.set(key, count + 1);
-    if (count === 0) return pin;
-    const angle = count * 1.4;
-    const radius = 0.00045 * Math.ceil(count / 2);
-    return {
-      ...pin,
-      pos: [pin.pos[0] + Math.sin(angle) * radius, pin.pos[1] + Math.cos(angle) * radius],
-    };
-  });
+/**
+ * Gentle curved path for short street-level Hotel -> Spot hops.
+ */
+export function buildLocalPathPoints(
+  from: LatLngTuple,
+  to: LatLngTuple,
+  segments = 18,
+): LatLngTuple[] {
+  return buildCurvedArcPoints(from, to, 0.35, segments)
 }
 
-const MapViewportController: React.FC<{ points: [number, number][]; isOpen: boolean }> = ({
-  points,
-  isOpen,
-}) => {
-  const map = useMap();
+/**
+ * Compute clockwise compass bearing (0° = North/Up, 90° = East/Right) on Web Mercator,
+ * so a North-pointing SVG plane rotates accurately along the tangent of any arc.
+ */
+export function computeHeadingDegrees(
+  from: LatLngTuple,
+  to: LatLngTuple,
+): number {
+  const [lat1, lng1] = from
+  const [lat2, lng2] = to
+  const midLatRad = (((lat1 + lat2) / 2) * Math.PI) / 180
+  const dx = (lng2 - lng1) * Math.cos(midLatRad)
+  const dy = lat2 - lat1
+  if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) {
+    return 0
+  }
+  return (Math.atan2(dx, dy) * 180) / Math.PI
+}
+
+/**
+ * Sample a point, tangent heading, and progressive trail slice along `path` at t ∈ [0, 1].
+ */
+export function samplePathAt(
+  path: LatLngTuple[],
+  t: number,
+): {
+  position: LatLngTuple
+  headingDeg: number
+  trail: LatLngTuple[]
+} {
+  if (path.length === 0) {
+    return { position: [0, 0], headingDeg: 0, trail: [] }
+  }
+  if (path.length === 1) {
+    return { position: path[0], headingDeg: 0, trail: [path[0]] }
+  }
+
+  const clamped = Math.max(0, Math.min(1, t))
+  const totalSegs = path.length - 1
+  const scaled = clamped * totalSegs
+  const segIdx = Math.min(Math.floor(scaled), totalSegs - 1)
+  const localT = scaled - segIdx
+
+  const a = path[segIdx]
+  const b = path[segIdx + 1]
+  const pos: LatLngTuple = [
+    a[0] + (b[0] - a[0]) * localT,
+    a[1] + (b[1] - a[1]) * localT,
+  ]
+
+  const headingDeg = computeHeadingDegrees(a, b)
+  const trail = [...path.slice(0, segIdx + 1), pos]
+  return { position: pos, headingDeg, trail }
+}
+
+/**
+ * Build a chronological door-to-door playback sequence interleaving inter-city flights/trains/cars
+ * with daily Hotel -> View Spot local hops.
+ */
+export function buildTripPlaybackSteps(
+  points: MinimalMapPoint[],
+  intercityLegs: TravelLeg[],
+): TripPlaybackStep[] {
+  const validLegs = intercityLegs.filter(
+    (leg) =>
+      typeof leg.from_latitude === 'number' &&
+      typeof leg.from_longitude === 'number' &&
+      typeof leg.to_latitude === 'number' &&
+      typeof leg.to_longitude === 'number',
+  )
+
+  const validPoints = points.filter(
+    (p) =>
+      typeof p.latitude === 'number' &&
+      typeof p.longitude === 'number' &&
+      !Number.isNaN(p.latitude) &&
+      !Number.isNaN(p.longitude),
+  )
+
+  const daySet = new Set<number>()
+  for (const p of validPoints) daySet.add(p.dayIndex)
+  for (const l of validLegs) {
+    if (l.departure_day != null) daySet.add(l.departure_day)
+  }
+  const sortedDays = Array.from(daySet).sort((a, b) => a - b)
+
+  const seenPairs = new Map<string, number>()
+  const steps: TripPlaybackStep[] = []
+  const usedLegIndexes = new Set<number>()
+
+  function pushLegStep(leg: TravelLeg, idx: number) {
+    usedLegIndexes.add(idx)
+    const from: LatLngTuple = [
+      leg.from_latitude as number,
+      leg.from_longitude as number,
+    ]
+    const to: LatLngTuple = [
+      leg.to_latitude as number,
+      leg.to_longitude as number,
+    ]
+    const mode = (leg.mode || 'flight').toLowerCase()
+    const pairKey = [
+      leg.from_city.trim().toLowerCase(),
+      leg.to_city.trim().toLowerCase(),
+    ]
+      .sort()
+      .join('|')
+    const pairIdx = seenPairs.get(pairKey) ?? 0
+    seenPairs.set(pairKey, pairIdx + 1)
+
+    const path =
+      mode === 'flight' || mode === 'vessel'
+        ? buildCurvedArcPoints(from, to, pairIdx === 0 ? 1 : -0.75)
+        : buildLocalPathPoints(from, to, 22)
+
+    const durationPart = leg.estimated_duration_hours
+      ? `~${leg.estimated_duration_hours.toFixed(1)}h`
+      : ''
+    const distPart = leg.estimated_distance_km
+      ? `${Math.round(leg.estimated_distance_km).toLocaleString()} km`
+      : ''
+    const sublabel = [mode.toUpperCase(), durationPart, distPart]
+      .filter(Boolean)
+      .join(' · ')
+
+    steps.push({
+      id: `leg-${idx}-${leg.from_city}-${leg.to_city}`,
+      kind: 'intercity',
+      dayIndex: leg.departure_day ?? 1,
+      mode,
+      fromCity: leg.from_city,
+      toCity: leg.to_city,
+      path,
+      label: `${leg.from_city} → ${leg.to_city}`,
+      sublabel: `Day ${leg.departure_day ?? 1} · ${sublabel}`,
+    })
+  }
+
+  for (const dayIdx of sortedDays) {
+    const isLastDay = dayIdx === sortedDays[sortedDays.length - 1]
+    const dayLegs = validLegs
+      .map((leg, idx) => ({ leg, idx }))
+      .filter(({ leg }) => leg.departure_day === dayIdx)
+
+    // Outbound / transfer legs run BEFORE that day's local spots; return-home leg on the final day runs AFTER
+    const preLegs = isLastDay && sortedDays.length > 1 ? [] : dayLegs
+    const postLegs = isLastDay && sortedDays.length > 1 ? dayLegs : []
+
+    preLegs.forEach(({ leg, idx }) => pushLegStep(leg, idx))
+
+    const dayPoints = validPoints.filter((p) => p.dayIndex === dayIdx)
+    const hotel = dayPoints.find((p) => p.kind === 'hotel')
+    const spots = dayPoints.filter((p) => p.kind !== 'hotel')
+
+    if (spots.length > 0) {
+      let prevCoord: LatLngTuple | null = hotel
+        ? [hotel.latitude as number, hotel.longitude as number]
+        : null
+      let prevName = hotel ? hotel.name : ''
+
+      spots.forEach((spot, sIdx) => {
+        const spotCoord: LatLngTuple = [
+          spot.latitude as number,
+          spot.longitude as number,
+        ]
+        const cityLabel = spot.city || ''
+        if (prevCoord) {
+          steps.push({
+            id: `day-${dayIdx}-hop-${sIdx}`,
+            kind: 'local',
+            dayIndex: dayIdx,
+            city: cityLabel,
+            fromName: prevName,
+            toName: spot.name,
+            path: buildLocalPathPoints(prevCoord, spotCoord),
+            label: `${prevName} → ${spot.name}`,
+            sublabel: `Day ${dayIdx}${cityLabel ? ` · ${cityLabel}` : ''} · ${spot.theme}`,
+          })
+        } else {
+          steps.push({
+            id: `day-${dayIdx}-spot-${sIdx}`,
+            kind: 'spot_only',
+            dayIndex: dayIdx,
+            city: cityLabel,
+            coord: spotCoord,
+            label: spot.name,
+            sublabel: `Day ${dayIdx}${cityLabel ? ` · ${cityLabel}` : ''} · ${spot.theme}`,
+          })
+        }
+        prevCoord = spotCoord
+        prevName = spot.name
+      })
+    }
+
+    postLegs.forEach(({ leg, idx }) => pushLegStep(leg, idx))
+  }
+
+  // Append any legs that lacked a departure_day
+  validLegs.forEach((leg, idx) => {
+    if (!usedLegIndexes.has(idx)) {
+      pushLegStep(leg, idx)
+    }
+  })
+
+  return steps
+}
+
+2. New Reusable Component: frontend/src/components/map/TripPlaybackController.tsx
+
+Drop this reusable component into any Leaflet map to get full Play / Pause / 1x–2x Speed / Next / Stop playback with a rotated SVG plane, animated route drawing, Hotel
+
+Spot traveler hops, arrival radar pulses, and a floating HUD!
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Pause, Play, SkipForward, Square } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  samplePathAt,
+  type LatLngTuple,
+  type TripPlaybackStep,
+} from '../../utils/mapGeometry'
+import { prefersReducedMotion } from '../../utils/motion'
+
+type Props = {
+  map: any
+  steps: TripPlaybackStep[]
+  isDark: boolean
+  externalStopSignal?: number
+  onActiveDayChange?: (dayIndex: number | 'all') => void
+  onPlayingChange?: (playing: boolean) => void
+}
+
+function createVehicleMarkerHtml(
+  mode: string,
+  headingDeg: number,
+  color: string,
+  isDark: boolean,
+): string {
+  const bg = isDark ? '#1c1c21' : '#ffffff'
+
+  if (mode === 'flight') {
+    // North-pointing crisp SVG plane rotated accurately along curve tangent
+    return `
+      <div style="width:34px;height:34px;border-radius:999px;background:${bg};border:2px solid ${color};display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(5,0,56,0.28);">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="${color}" style="transform:rotate(${headingDeg.toFixed(1)}deg);display:block;">
+          <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+        </svg>
+      </div>
+    `
+  }
+
+  const emoji =
+    mode === 'train'
+      ? '🚆'
+      : mode === 'car'
+        ? '🚗'
+        : mode === 'vessel'
+          ? '⛴️'
+          : '🚶'
+
+  return `
+    <div style="width:32px;height:32px;border-radius:999px;background:${bg};border:2px solid ${color};display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 4px 12px rgba(5,0,56,0.25);">
+      ${emoji}
+    </div>
+  `
+}
+
+function createArrivalRadarHtml(color: string): string {
+  return `
+    <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+      <span class="miro-pin-radar" style="border-color:${color};"></span>
+      <span style="width:10px;height:10px;border-radius:999px;background:${color};border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.25);"></span>
+    </div>
+  `
+}
+
+export default function TripPlaybackController({
+  map,
+  steps,
+  isDark,
+  externalStopSignal = 0,
+  onActiveDayChange,
+  onPlayingChange,
+}: Props) {
+  const [status, setStatus] = useState<'idle' | 'playing' | 'paused'>('idle')
+  const [stepIndex, setStepIndex] = useState(0)
+  const [speed, setSpeed] = useState<1 | 2>(1)
+
+  const playbackLayerRef = useRef<any>(null)
+  const rafRef = useRef<number | null>(null)
+  const timerRef = useRef<number | null>(null)
+  const progressRef = useRef(0)
+  const statusRef = useRef<'idle' | 'playing' | 'paused'>('idle')
+  const speedRef = useRef<1 | 2>(1)
+  const stepIndexRef = useRef(0)
+
+  statusRef.current = status
+  speedRef.current = speed
+  stepIndexRef.current = stepIndex
+
+  const clearTimers = useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+  }, [])
+
+  const clearPlaybackLayer = useCallback(() => {
+    clearTimers()
+    if (playbackLayerRef.current) {
+      playbackLayerRef.current.clearLayers()
+    }
+  }, [clearTimers])
+
+  const stopPlayback = useCallback(
+    (resetMapToAll = false) => {
+      clearPlaybackLayer()
+      progressRef.current = 0
+      setStatus('idle')
+      setStepIndex(0)
+      onPlayingChange?.(false)
+      if (resetMapToAll) {
+        onActiveDayChange?.('all')
+      }
+    },
+    [clearPlaybackLayer, onActiveDayChange, onPlayingChange],
+  )
+
+  // Mount & cleanup dedicated Leaflet layerGroup for playback overlays
   useEffect(() => {
-    if (!isOpen) return;
-    // Ensure Leaflet recalculates modal dimensions cleanly
-    const timer = setTimeout(() => {
-      map.invalidateSize();
-      if (!points.length) return;
-      if (points.length === 1) {
-        map.flyTo(points[0], 13, { duration: 0.5 });
+    if (!map || !window.L) {
+      return
+    }
+    const layer = window.L.layerGroup().addTo(map)
+    playbackLayerRef.current = layer
+    return () => {
+      clearTimers()
+      try {
+        map.removeLayer(layer)
+      } catch {
+        // map already removed
+      }
+      playbackLayerRef.current = null
+    }
+  }, [map, clearTimers])
+
+  // Stop cleanly if steps change or user manually switches day tabs
+  useEffect(() => {
+    if (externalStopSignal > 0 && statusRef.current !== 'idle') {
+      stopPlayback(false)
+    }
+  }, [externalStopSignal, stopPlayback])
+
+  useEffect(() => {
+    if (statusRef.current !== 'idle') {
+      stopPlayback(false)
+    }
+  }, [steps, stopPlayback])
+
+  const runStep = useCallback(
+    (idx: number, resumeFromT = 0) => {
+      if (!map || !window.L || !playbackLayerRef.current) {
+        return
+      }
+      if (idx >= steps.length) {
+        stopPlayback(true)
+        return
+      }
+
+      clearPlaybackLayer()
+      setStepIndex(idx)
+      stepIndexRef.current = idx
+
+      const L = window.L
+      const layer = playbackLayerRef.current
+      const step = steps[idx]
+      const reduced = prefersReducedMotion()
+
+      // Sync map view & camera for this step
+      if (step.kind === 'intercity') {
+        onActiveDayChange?.('all')
+        const bounds = L.latLngBounds(step.path)
+        if (reduced) {
+          map.fitBounds(bounds, { padding: [56, 56], animate: false })
+        } else {
+          map.flyToBounds(bounds, { padding: [56, 56], duration: 0.7 })
+        }
+      } else if (step.kind === 'local') {
+        onActiveDayChange?.(step.dayIndex)
+        const bounds = L.latLngBounds(step.path)
+        if (reduced) {
+          map.fitBounds(bounds, { padding: [70, 70], maxZoom: 15, animate: false })
+        } else {
+          map.flyToBounds(bounds, {
+            padding: [70, 70],
+            maxZoom: 15,
+            duration: 0.7,
+          })
+        }
       } else {
-        const bounds = L.latLngBounds(points);
-        map.flyToBounds(bounds, { padding: [55, 55], maxZoom: 14, duration: 0.6 });
-      }
-    }, 80);
-    return () => clearTimeout(timer);
-  }, [map, points, isOpen]);
-  return null;
-};
-
-export const RouteMapModal: React.FC<Props> = ({
-  isOpen,
-  onClose,
-  days,
-  intercityLegs,
-  selectedDay,
-  onSelectDay,
-}) => {
-  // Per-day inter-city leg filter: Full Route shows all legs; Day N shows ONLY legs on departure_day === N
-  const visibleLegs = useMemo(() => {
-    const valid = intercityLegs.filter(
-      (l) =>
-        l.from_latitude != null &&
-        l.from_longitude != null &&
-        l.to_latitude != null &&
-        l.to_longitude != null
-    );
-    if (selectedDay === null) return valid;
-    return valid.filter((l) => l.departure_day === selectedDay);
-  }, [intercityLegs, selectedDay]);
-
-  const visibleDays = useMemo(
-    () => (selectedDay === null ? days : days.filter((d) => d.day_index === selectedDay)),
-    [days, selectedDay]
-  );
-
-  // Collect ALL 3 pin types: Spots (blue), Hotels (dark), and Restaurants/Meals (orange)
-  const allPins = useMemo(() => {
-    const raw: MapPin[] = [];
-    const seenHotels = new Set<string>();
-
-    for (const d of visibleDays) {
-      d.spots.forEach((s, idx) => {
-        if (s.latitude != null && s.longitude != null) {
-          raw.push({
-            key: `spot-d${d.day_index}-${idx}-${s.name}`,
-            kind: "spot",
-            pos: [s.latitude, s.longitude],
-            title: s.name,
-            subtitle:
-              s.start_time && s.end_time
-                ? `Day ${d.day_index} · ${s.start_time}–${s.end_time}`
-                : `Day ${d.day_index}`,
-            dayIndex: d.day_index,
-            badgeText: selectedDay === null ? `D${d.day_index}` : `${idx + 1}`,
-          });
-        }
-      });
-
-      d.meals.forEach((m: any, idx) => {
-        if (m.latitude != null && m.longitude != null) {
-          raw.push({
-            key: `meal-d${d.day_index}-${idx}-${m.name}`,
-            kind: "meal",
-            pos: [m.latitude, m.longitude],
-            title: m.name,
-            subtitle: `Day ${d.day_index} · ${m.meal_type || "Meal"}`,
-            dayIndex: d.day_index,
-            badgeText: "🍽",
-          });
-        }
-      });
-
-      if (d.hotel && d.hotel.latitude != null && d.hotel.longitude != null) {
-        const hotelKey = `${d.hotel.name.toLowerCase()}-${d.hotel.latitude.toFixed(4)}`;
-        if (!seenHotels.has(hotelKey)) {
-          seenHotels.add(hotelKey);
-          raw.push({
-            key: `hotel-${hotelKey}`,
-            kind: "hotel",
-            pos: [d.hotel.latitude, d.hotel.longitude],
-            title: d.hotel.name,
-            subtitle: d.hotel.level ? `Hotel (${d.hotel.level})` : "Hotel",
-            dayIndex: d.day_index,
-            badgeText: "🏨",
-          });
+        onActiveDayChange?.(step.dayIndex)
+        if (reduced) {
+          map.setView(step.coord, 14, { animate: false })
+        } else {
+          map.flyTo(step.coord, 14, { duration: 0.65 })
         }
       }
+
+      // Spot-only step: show radar pulse & advance
+      if (step.kind === 'spot_only') {
+        const color = isDark ? '#7c92ff' : '#4262ff'
+        L.marker(step.coord, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'custom-playback-radar',
+            html: createArrivalRadarHtml(color),
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+          }),
+        }).addTo(layer)
+
+        progressRef.current = 1
+        timerRef.current = window.setTimeout(() => {
+          if (statusRef.current === 'playing') {
+            runStep(idx + 1, 0)
+          }
+        }, (reduced ? 1200 : 1600) / speedRef.current)
+        return
+      }
+
+      const mode = step.kind === 'intercity' ? step.mode : 'walk'
+      const color =
+        mode === 'flight'
+          ? isDark
+            ? '#7c92ff'
+            : '#4262ff'
+          : mode === 'vessel' || mode === 'walk'
+            ? '#0fbcb0'
+            : mode === 'train'
+              ? isDark
+                ? '#f2f3f7'
+                : '#1c1c1e'
+              : '#fcb900'
+
+      const targetCoord: LatLngTuple = step.path[step.path.length - 1]
+
+      // Reduced motion: show full path + arrival marker immediately, then step cleanly
+      if (reduced) {
+        L.polyline(step.path, {
+          color,
+          weight: 4,
+          opacity: 0.95,
+          dashArray: mode === 'flight' ? '7, 6' : undefined,
+        }).addTo(layer)
+
+        L.marker(targetCoord, {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'custom-playback-radar',
+            html: createArrivalRadarHtml('#00b473'),
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+          }),
+        }).addTo(layer)
+
+        progressRef.current = 1
+        timerRef.current = window.setTimeout(() => {
+          if (statusRef.current === 'playing') {
+            runStep(idx + 1, 0)
+          }
+        }, 1400 / speedRef.current)
+        return
+      }
+
+      // Animated progressive trail + rotated moving vehicle marker
+      const initial = samplePathAt(step.path, resumeFromT)
+      const trailLine = L.polyline(initial.trail, {
+        color,
+        weight: step.kind === 'intercity' ? 4 : 3.5,
+        opacity: 0.95,
+      }).addTo(layer)
+
+      const vehicleMarker = L.marker(initial.position, {
+        interactive: false,
+        zIndexOffset: 1000,
+        icon: L.divIcon({
+          className: 'custom-playback-vehicle',
+          html: createVehicleMarkerHtml(mode, initial.headingDeg, color, isDark),
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+        }),
+      }).addTo(layer)
+
+      const baseDurationMs = step.kind === 'intercity' ? 2400 : 1850
+      const startDelayMs = resumeFromT > 0 ? 0 : 480
+
+      const beginAnimation = () => {
+        if (statusRef.current !== 'playing') {
+          return
+        }
+        let lastFrameTime = performance.now()
+        let currentT = resumeFromT
+
+        const tick = (now: number) => {
+          if (statusRef.current !== 'playing') {
+            return
+          }
+          const dt = now - lastFrameTime
+          lastFrameTime = now
+
+          const stepDuration = baseDurationMs / speedRef.current
+          currentT = Math.min(1, currentT + dt / stepDuration)
+          progressRef.current = currentT
+
+          // Smooth ease-in-out curve for cinematic acceleration/landing
+          const easedT =
+            currentT < 0.5
+              ? 2 * currentT * currentT
+              : 1 - Math.pow(-2 * currentT + 2, 2) / 2
+
+          const sampled = samplePathAt(step.path, easedT)
+          trailLine.setLatLngs(sampled.trail)
+          vehicleMarker.setLatLng(sampled.position)
+          vehicleMarker.setIcon(
+            L.divIcon({
+              className: 'custom-playback-vehicle',
+              html: createVehicleMarkerHtml(
+                mode,
+                sampled.headingDeg,
+                color,
+                isDark,
+              ),
+              iconSize: [34, 34],
+              iconAnchor: [17, 17],
+            }),
+          )
+
+          if (currentT < 1) {
+            rafRef.current = window.requestAnimationFrame(tick)
+          } else {
+            // Arrival pulse at destination spot/city
+            L.marker(targetCoord, {
+              interactive: false,
+              icon: L.divIcon({
+                className: 'custom-playback-radar',
+                html: createArrivalRadarHtml('#00b473'),
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+              }),
+            }).addTo(layer)
+
+            timerRef.current = window.setTimeout(() => {
+              if (statusRef.current === 'playing') {
+                progressRef.current = 0
+                runStep(idx + 1, 0)
+              }
+            }, 950 / speedRef.current)
+          }
+        }
+
+        rafRef.current = window.requestAnimationFrame(tick)
+      }
+
+      if (startDelayMs > 0) {
+        timerRef.current = window.setTimeout(beginAnimation, startDelayMs)
+      } else {
+        beginAnimation()
+      }
+    },
+    [clearPlaybackLayer, isDark, map, onActiveDayChange, steps, stopPlayback],
+  )
+
+  function handlePlayOrPause() {
+    if (steps.length === 0) {
+      return
     }
-
-    return spreadDuplicatePins(raw);
-  }, [visibleDays, selectedDay]);
-
-  // Solid green intra-day route ONLY between spots on the selected day
-  const intraDayPath = useMemo<[number, number][]>(() => {
-    if (selectedDay === null) return [];
-    const daySpots = allPins.filter((p) => p.kind === "spot");
-    return daySpots.length >= 2 ? daySpots.map((p) => p.pos) : [];
-  }, [allPins, selectedDay]);
-
-  const allBoundsPoints = useMemo<[number, number][]>(() => {
-    const pts: [number, number][] = allPins.map((p) => p.pos);
-    for (const leg of visibleLegs) {
-      pts.push([leg.from_latitude!, leg.from_longitude!]);
-      pts.push([leg.to_latitude!, leg.to_longitude!]);
+    if (status === 'playing') {
+      clearTimers()
+      setStatus('paused')
+      return
     }
-    return pts;
-  }, [allPins, visibleLegs]);
+    if (status === 'paused') {
+      setStatus('playing')
+      statusRef.current = 'playing'
+      runStep(stepIndexRef.current, progressRef.current)
+      return
+    }
+    setStatus('playing')
+    statusRef.current = 'playing'
+    onPlayingChange?.(true)
+    progressRef.current = 0
+    runStep(0, 0)
+  }
 
-  if (!isOpen) return null;
+  function handleNextStep() {
+    if (steps.length === 0) {
+      return
+    }
+    const nextIdx = stepIndexRef.current + 1
+    if (nextIdx >= steps.length) {
+      stopPlayback(true)
+      return
+    }
+    setStatus('playing')
+    statusRef.current = 'playing'
+    onPlayingChange?.(true)
+    progressRef.current = 0
+    runStep(nextIdx, 0)
+  }
 
-  const legStyle = (mode: string) => {
-    if (mode === "flight") return { color: "#2563eb", dashArray: "8 8", weight: 2.5 };
-    if (mode === "train") return { color: "#0f172a", weight: 3 };
-    if (mode === "car") return { color: "#d97706", weight: 3 };
-    return { color: "#0284c7", dashArray: "4 6", weight: 2.5 };
-  };
+  if (steps.length === 0) {
+    return null
+  }
+
+  const activeStep = steps[stepIndex]
+  const modeIcon =
+    activeStep?.kind === 'intercity'
+      ? activeStep.mode === 'flight'
+        ? '✈️'
+        : activeStep.mode === 'train'
+          ? '🚆'
+          : activeStep.mode === 'car'
+            ? '🚗'
+            : '⛴️'
+      : activeStep?.kind === 'local'
+        ? '🚶'
+        : '📍'
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 2000,
-        background: "rgba(15, 23, 42, 0.55)",
-        backdropFilter: "blur(3px)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-      }}
-      onClick={onClose}
-    >
-      {/* Centered, solid-white full-size Modal (zero bleed-through!) */}
-      <div
-        style={{
-          width: "min(1140px, 94vw)",
-          height: "min(780px, 88vh)",
-          background: "#ffffff",
-          borderRadius: 20,
-          padding: 20,
-          display: "flex",
-          flexDirection: "column",
-          boxShadow: "0 24px 60px rgba(15, 23, 42, 0.30)",
-          position: "relative",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Solid Modal Header */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <h3 style={{ margin: 0, fontSize: 19, fontWeight: 800, color: "#0f172a" }}>
-              🗺️ Interactive Route Map
-            </h3>
-            <span
-              style={{
-                fontSize: 12,
-                color: "#475569",
-                background: "#f1f5f9",
-                padding: "3px 10px",
-                borderRadius: 999,
-              }}
-            >
-              {allPins.length} pins visible
-            </span>
-          </div>
-          <button
+    <div className="space-y-2.5">
+      {/* Compact Controls Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
             type="button"
-            onClick={onClose}
-            style={{
-              border: "1px solid #cbd5e1",
-              background: "#f8fafc",
-              color: "#0f172a",
-              borderRadius: 10,
-              padding: "7px 14px",
-              fontWeight: 700,
-              fontSize: 13,
-              cursor: "pointer",
-            }}
+            size="sm"
+            variant={status === 'playing' ? 'blue' : 'yellow'}
+            onClick={handlePlayOrPause}
+            className="h-8 px-3.5 text-xs font-semibold"
           >
-            ✕ Close
-          </button>
-        </div>
-
-        {/* Day / Route Filter Bar */}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-          <button
-            type="button"
-            onClick={() => onSelectDay(null)}
-            style={{
-              padding: "6px 14px",
-              borderRadius: 999,
-              border: "none",
-              cursor: "pointer",
-              fontSize: 12,
-              fontWeight: 700,
-              background: selectedDay === null ? "#2563eb" : "#f1f5f9",
-              color: selectedDay === null ? "#fff" : "#334155",
-            }}
-          >
-            Full Route ({intercityLegs.length} legs)
-          </button>
-          {days.map((d) => {
-            const hasLeg = intercityLegs.some((l) => l.departure_day === d.day_index);
-            const active = selectedDay === d.day_index;
-            return (
-              <button
-                key={d.day_index}
-                type="button"
-                onClick={() => onSelectDay(d.day_index)}
-                style={{
-                  padding: "6px 14px",
-                  borderRadius: 999,
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  background: active ? "#0f172a" : "#f1f5f9",
-                  color: active ? "#fff" : "#334155",
-                }}
-              >
-                {hasLeg ? "✈️ " : ""}Day {d.day_index}
-                {d.city ? ` · ${d.city}` : ""}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Full-Width Map Canvas */}
-        <div style={{ flex: 1, borderRadius: 14, overflow: "hidden", border: "1px solid #e2e8f0" }}>
-          <MapContainer
-            center={allBoundsPoints[0] || [48.8566, 2.3522]}
-            zoom={selectedDay === null ? 4 : 12}
-            style={{ width: "100%", height: "100%" }}
-          >
-            <TileLayer
-              attribution="&copy; OpenStreetMap contributors &copy; CARTO"
-              url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-            />
-            <MapViewportController points={allBoundsPoints} isOpen={isOpen} />
-
-            {/* Inter-city legs (strictly filtered to selectedDay) */}
-            {visibleLegs.map((leg, i) => {
-              const from: [number, number] = [leg.from_latitude!, leg.from_longitude!];
-              const to: [number, number] = [leg.to_latitude!, leg.to_longitude!];
-              const positions = leg.mode === "flight" ? buildCurvedArc(from, to) : [from, to];
-              return (
-                <Polyline
-                  key={`leg-${i}-${leg.from_city}-${leg.to_city}`}
-                  positions={positions}
-                  pathOptions={legStyle(leg.mode)}
-                >
-                  <Popup>
-                    <strong>
-                      {leg.from_city} → {leg.to_city}
-                    </strong>
-                    <br />
-                    Day {leg.departure_day} · {leg.mode}
-                    {leg.estimated_duration_hours ? ` (~${leg.estimated_duration_hours}h)` : ""}
-                  </Popup>
-                </Polyline>
-              );
-            })}
-
-            {/* Solid local path between spots on the selected day */}
-            {intraDayPath.length >= 2 && (
-              <Polyline
-                positions={intraDayPath}
-                pathOptions={{ color: "#10b981", weight: 3, opacity: 0.9 }}
-              />
+            {status === 'playing' ? (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                Pause
+              </>
+            ) : status === 'paused' ? (
+              <>
+                <Play className="h-3.5 w-3.5" />
+                Resume
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5" />
+                Play Trip
+              </>
             )}
+          </Button>
 
-            {/* All 3 Pin Types: Spots, Hotels, Restaurants */}
-            {allPins.map((pin) => (
-              <Marker
-                key={pin.key}
-                position={pin.pos}
-                icon={makeBadgeIcon(pin.kind, pin.badgeText)}
+          {status !== 'idle' && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleNextStep}
+                className="h-8 px-2.5 text-xs"
+                title="Next step"
               >
-                <Popup>
-                  <strong>{pin.title}</strong>
-                  {pin.subtitle && <div style={{ fontSize: 12, color: "#475569" }}>{pin.subtitle}</div>}
-                </Popup>
-              </Marker>
-            ))}
-          </MapContainer>
+                <SkipForward className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => stopPlayback(true)}
+                className="h-8 px-2.5 text-xs"
+                title="Stop replay"
+              >
+                <Square className="h-3.5 w-3.5" />
+              </Button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
+            className="h-8 rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] px-2.5 text-[11px] font-mono font-semibold text-[var(--miro-ink)] hover:bg-[var(--miro-hairline-soft)] transition cursor-pointer"
+            title="Toggle replay speed"
+          >
+            {speed}x
+          </button>
         </div>
 
-        {/* Legend */}
-        <div
-          style={{
-            display: "flex",
-            gap: 16,
-            flexWrap: "wrap",
-            fontSize: 12,
-            color: "#475569",
-            marginTop: 10,
-          }}
-        >
-          <span>🔵 Spots</span>
-          <span>🏨 Hotels</span>
-          <span>🟠 🍽 Restaurants</span>
-          <span>┄ Flight Arc (flight days only)</span>
-          <span>🟢 Local Day Route</span>
-        </div>
+        <span className="text-[11px] text-[var(--miro-slate)]">
+          {status === 'idle'
+            ? `${steps.length} animated journey steps`
+            : `Step ${stepIndex + 1} / ${steps.length}`}
+        </span>
       </div>
+
+      {/* Live Replay HUD Banner */}
+      {status !== 'idle' && activeStep && (
+        <div className="rounded-xl border border-[var(--miro-blue)]/30 bg-[var(--miro-surface-featured)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-base shrink-0">{modeIcon}</span>
+            <div className="min-w-0">
+              <div className="font-semibold text-[var(--miro-ink-deep)] truncate">
+                {activeStep.label}
+              </div>
+              <div className="text-[11px] text-[var(--miro-slate)] truncate">
+                {activeStep.sublabel}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {steps.map((s, i) => (
+              <span
+                key={s.id}
+                className={`h-1.5 rounded-full transition-all ${
+                  i === stepIndex
+                    ? 'w-4 bg-[var(--miro-blue)]'
+                    : i < stepIndex
+                      ? 'w-1.5 bg-[var(--miro-success)]'
+                      : 'w-1.5 bg-[var(--miro-hairline-strong)]'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
-  );
-};
+  )
+}
+
+3. New Reusable Component: frontend/src/components/plan/PlaneRouteProgressBar.tsx
+
+A clean, reusable animated flight progress bar for GeneratingView.tsx (the ✈️ glides smoothly along the route track from 0% → 100%).
+import { Plane } from 'lucide-react'
+
+type Props = {
+  percent: number
+  isCompleted?: boolean
+  isError?: boolean
+}
+
+export default function PlaneRouteProgressBar({
+  percent,
+  isCompleted = false,
+  isError = false,
+}: Props) {
+  const clamped = Math.max(0, Math.min(100, percent))
+
+  return (
+    <div className="relative py-2">
+      {/* Main Track */}
+      <div
+        role="progressbar"
+        aria-label="Itinerary generation progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={clamped}
+        className="h-3 w-full overflow-hidden rounded-full border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)]"
+      >
+        <div
+          className={`h-full rounded-full transition-all duration-500 ease-out ${
+            isError
+              ? 'bg-[var(--miro-coral)]'
+              : isCompleted
+                ? 'bg-[var(--miro-success)]'
+                : 'bg-gradient-to-r from-[#4262ff] via-[#0fbcb0] to-[#00b473]'
+          }`}
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
+
+      {/* Gliding Airplane Indicator */}
+      {!isError && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-500 ease-out"
+          style={{ left: `${Math.max(3, Math.min(97, clamped))}%` }}
+        >
+          <span
+            className={`flex h-7 w-7 items-center justify-center rounded-full border-2 bg-[var(--miro-canvas)] shadow-sm ${
+              isCompleted
+                ? 'border-[var(--miro-success)] text-[var(--miro-success)]'
+                : 'border-[var(--miro-blue)] text-[var(--miro-blue)]'
+            }`}
+          >
+            <Plane className="h-3.5 w-3.5 rotate-45" />
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+4. Clean Integration in TripRouteMap.tsx, GeneratingView.tsx, and styles.css
+A. In frontend/src/components/TripRouteMap.tsx:
+
+    Import the reusable modules (and remove the local buildCurvedArcPoints function from TripRouteMap.tsx!):
+    import {
+  buildCurvedArcPoints,
+  buildLocalPathPoints,
+  buildTripPlaybackSteps,
+  type LatLngTuple,
+} from '../utils/mapGeometry'
+import TripPlaybackController from './map/TripPlaybackController'
+
+Add playback state & memoized steps:
+Tsx
+
+const [stopPlaybackSignal, setStopPlaybackSignal] = useState(0)
+const [isReplaying, setIsReplaying] = useState(false)
+
+const playbackSteps = useMemo(
+  () => buildTripPlaybackSteps(validPoints, validLegs),
+  [validPoints, validLegs],
+)
+
+// Stop playback gracefully if user manually clicks a day pill
+const handleManualSelectDay = (val: number | 'all') => {
+  if (isReplaying) {
+    setStopPlaybackSignal((s) => s + 1)
+  }
+  setDay(val)
+}
+
+(Use handleManualSelectDay on <MapDayPill onClick={...} />.)
+
+
+    Upgrade the static overlays for Idea 2 (flowing dashes + Hotel → Spot local lines + pulsing active pin):
+
+        On flight/vessel polylines, add className: 'miro-map-flow-arc' so dashes gently flow in the travel direction!
+
+        When drawing daily local lines (activeDay !== 'all' || validLegs.length === 0), include the day's hotel as the starting point before spots (Hotel → Spot 1 → Spot 2) and draw with buildLocalPathPoints + className: 'miro-map-local-flow' in teal (#0fbcb0)!
+
+        When activeDay !== 'all' && !isReplaying, add a subtle pulsing radar ring around that day's spot pin(s):
+        Tsx
+
+        if (activeDay !== 'all' && !isReplaying && point.kind !== 'hotel') {
+          L.marker(coord, {
+            interactive: false,
+            icon: L.divIcon({
+              className: 'custom-focus-radar',
+              html: `<div style="position:relative;width:36px;height:36px;display:flex;align-items:center;justify-content:center;"><span class="miro-pin-radar" style="border-color:${isDark ? '#7c92ff' : '#4262ff'};"></span></div>`,
+              iconSize: [36, 36],
+              iconAnchor: [18, 18],
+            }),
+          }).addTo(group)
+        }
+
+        Also skip fitBounds / flyTo in the static overlay useEffect while isReplaying is true so the static layer never fights TripPlaybackController's camera!
+
+    Mount <TripPlaybackController /> right above the map canvas:
+    Tsx
+
+    {ready && mapInstance.current && playbackSteps.length > 0 && (
+      <TripPlaybackController
+        map={mapInstance.current}
+        steps={playbackSteps}
+        isDark={isDark}
+        externalStopSignal={stopPlaybackSignal}
+        onActiveDayChange={setDay}
+        onPlayingChange={setIsReplaying}
+      />
+    )}
+
+B. In frontend/src/views/GeneratingView.tsx:
+
+Import PlaneRouteProgressBar and swap out the plain progress bar <div role="progressbar">...</div> with:
+Tsx
+
+import PlaneRouteProgressBar from '../components/plan/PlaneRouteProgressBar'
+
+Tsx
+
+<PlaneRouteProgressBar
+  percent={progress.percent}
+  isCompleted={isCompletedReady}
+  isError={Boolean(errorMessage)}
+/>
+
+C. In frontend/src/styles.css:
+
+Add these lightweight CSS animations (automatically disabled under your existing @media (prefers-reduced-motion: reduce) rule):
+CSS
+
+/* Directional flowing dashes along inter-city flight arcs & Hotel -> Spot paths */
+@keyframes miro-dash-flow {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.miro-map-flow-arc {
+  animation: miro-dash-flow 1.4s linear infinite;
+}
+
+.miro-map-local-flow {
+  animation: miro-dash-flow 1.8s linear infinite;
+}
+
+/* Expanding arrival / focused-pin radar ring */
+@keyframes miro-pin-radar-pulse {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.miro-pin-radar {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border-width: 2.5px;
+  border-style: solid;
+  animation: miro-pin-radar-pulse 1.3s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miro-map-flow-arc,
+  .miro-map-local-flow,
+  .miro-pin-radar {
+    animation: none !important;
+  }
+}

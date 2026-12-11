@@ -5,11 +5,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Menu, Monitor, Moon, Sun, X } from 'lucide-react'
+import { Menu, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
 import LanguageSwitcher from './LanguageSwitcher'
+import ThemeDropdown from './ThemeDropdown'
 import {
   SegmentedPillGroup,
   useSegmentedPillItem,
@@ -56,7 +57,7 @@ function NavPillButton({
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
       onClick={onClick}
-      className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3 xl:px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer max-w-[165px] xl:max-w-[220px] ${
+      className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3 xl:px-3.5 py-1.5 text-sm font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 max-w-[240px] ${
         isActive
           ? 'text-[var(--miro-on-primary)]'
           : 'text-[var(--miro-slate)] hover:text-[var(--miro-ink)]'
@@ -393,9 +394,9 @@ export default function AppHeader({
         ref={headerRef}
         className="relative border-b border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)]/95 backdrop-blur-md"
       >
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           {/* Left: Canary-Yellow Wordmark + Desktop Nav */}
-          <div className="flex items-center gap-3 xl:gap-6 min-w-0">
+          <div className="flex items-center gap-3 xl:gap-5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onShowHome}
@@ -422,19 +423,19 @@ export default function AppHeader({
                 <span className="text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
                   {t('common.brandName')}
                 </span>
-                <span className="hidden sm:inline-block lg:hidden xl:inline-block rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
+                <span className="hidden sm:inline-block lg:hidden 2xl:inline-block rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
                   {t('common.visualBoard')}
                 </span>
               </div>
             </button>
 
             <nav
-              className="hidden lg:block min-w-0"
+              className="hidden lg:flex items-center min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               aria-label="Primary navigation"
             >
               <SegmentedPillGroup
                 value={currentView}
-                className="gap-1"
+                className="gap-1 shrink-0"
                 pillClassName="bg-[var(--miro-primary)]"
               >
                 {navItems
@@ -452,40 +453,14 @@ export default function AppHeader({
             </nav>
           </div>
 
-          {/* Right: Theme Mode Toggle + Identity Pill + Primary CTA */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <SegmentedPillGroup
-              value={themeMode}
-              role="group"
-              aria-label="Theme mode"
-              className="hidden sm:inline-flex rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-1 text-xs"
-              pillClassName="bg-[var(--miro-canvas)] shadow-xs"
-            >
-              <ThemePillButton
-                mode="light"
-                title={t('nav.themeLight')}
-                icon={<Sun className="h-3.5 w-3.5" />}
-                label={t('nav.themeLight')}
-                hideLabelClass="hidden md:inline lg:hidden xl:inline"
-                onClick={() => onChangeThemeMode('light')}
+          {/* Right: Compact Theme & Language Dropdowns + Identity Pill + Primary CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <ThemeDropdown
+                themeMode={themeMode}
+                onChange={onChangeThemeMode}
               />
-              <ThemePillButton
-                mode="dark"
-                title={t('nav.themeDark')}
-                icon={<Moon className="h-3.5 w-3.5" />}
-                label={t('nav.themeDark')}
-                hideLabelClass="hidden md:inline lg:hidden xl:inline"
-                onClick={() => onChangeThemeMode('dark')}
-              />
-              <ThemePillButton
-                mode="auto"
-                title={t('nav.themeAuto')}
-                icon={<Monitor className="h-3.5 w-3.5" />}
-                label={t('nav.themeAuto')}
-                hideLabelClass="hidden xl:inline"
-                onClick={() => onChangeThemeMode('auto')}
-              />
-            </SegmentedPillGroup>
+            </div>
 
             <div className="hidden sm:block">
               <LanguageSwitcher compact />
