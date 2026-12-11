@@ -23,7 +23,7 @@ describe('mapGeometry utilities', () => {
       [41.3901, 2.1701],
     ])
 
-    const local = buildLocalPathPoints([41.39, 2.17], [41.40, 2.18], 10)
+    const local = buildLocalPathPoints([41.39, 2.17], [41.4, 2.18], 10)
     expect(local).toHaveLength(11)
   })
 

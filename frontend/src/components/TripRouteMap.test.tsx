@@ -79,25 +79,27 @@ function installFakeLeaflet() {
         addTo: vi.fn(),
       }
     }),
-    marker: vi.fn((coord: [number, number], options: Record<string, any> = {}) => {
-      const container = document.createElement('div')
-      if (options.icon?.html) {
-        container.innerHTML = options.icon.html
-      }
-      const entry = { coord, options, el: container, setIconCalls: 0 }
-      markers.push(entry)
-      return {
-        bindPopup: vi.fn(),
-        addTo: vi.fn(),
-        setLatLng: vi.fn((next: [number, number]) => {
-          entry.coord = next
-        }),
-        setIcon: vi.fn(() => {
-          entry.setIconCalls += 1
-        }),
-        getElement: () => container,
-      }
-    }),
+    marker: vi.fn(
+      (coord: [number, number], options: Record<string, any> = {}) => {
+        const container = document.createElement('div')
+        if (options.icon?.html) {
+          container.innerHTML = options.icon.html
+        }
+        const entry = { coord, options, el: container, setIconCalls: 0 }
+        markers.push(entry)
+        return {
+          bindPopup: vi.fn(),
+          addTo: vi.fn(),
+          setLatLng: vi.fn((next: [number, number]) => {
+            entry.coord = next
+          }),
+          setIcon: vi.fn(() => {
+            entry.setIconCalls += 1
+          }),
+          getElement: () => container,
+        }
+      },
+    ),
     circleMarker: vi.fn(() => ({
       bindPopup: vi.fn(),
       addTo: vi.fn(),
@@ -218,7 +220,9 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
 
     // Flowing flight arc class applied
     expect(
-      leaflet.polylines.some((p) => p.options.className === 'miro-map-flow-arc'),
+      leaflet.polylines.some(
+        (p) => p.options.className === 'miro-map-flow-arc',
+      ),
     ).toBe(true)
 
     // Selecting Day 1 adds teal Hotel -> Spot flow line and focused pin radar ring
@@ -247,7 +251,9 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
     // Toggle 1x -> 2x speed
     const speedBtn = screen.getByRole('button', { name: /Replay speed 1x/i })
     fireEvent.click(speedBtn)
-    expect(screen.getByRole('button', { name: /Replay speed 2x/i })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: /Replay speed 2x/i }),
+    ).toBeTruthy()
 
     // Pause and Resume
     fireEvent.click(screen.getByRole('button', { name: /Pause/i }))

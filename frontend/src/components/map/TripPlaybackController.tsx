@@ -331,7 +331,10 @@ export default function TripPlaybackController({
           vehicleMarker.setLatLng(sampled.position)
 
           // Rotate the existing SVG arrow in place rather than recreating the Leaflet icon DOM on every frame
-          if (mode === 'flight' && typeof vehicleMarker.getElement === 'function') {
+          if (
+            mode === 'flight' &&
+            typeof vehicleMarker.getElement === 'function'
+          ) {
             const arrow = vehicleMarker
               .getElement()
               ?.querySelector('[data-vehicle-arrow]') as HTMLElement | null
