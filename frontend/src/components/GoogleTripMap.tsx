@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 interface TripMapPoint {
   key: string
@@ -47,11 +47,62 @@ function createInfoWindowContent(point: TripMapPoint): HTMLElement {
   return container
 }
 
+let googleMapsScriptPromise: Promise<void> | null = null
+
+function ensureGoogleMapScript(googleKey: string): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('Google Maps renders in browser only.'))
+  }
+  if (window.google?.maps) {
+    return Promise.resolve()
+  }
+  if (googleMapsScriptPromise) {
+    return googleMapsScriptPromise
+  }
+
+  googleMapsScriptPromise = new Promise((resolve, reject) => {
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[data-google-maps-loader="true"]',
+    )
+
+    if (existingScript) {
+      existingScript.addEventListener('load', () => resolve(), { once: true })
+      existingScript.addEventListener(
+        'error',
+        () => {
+          existingScript.remove()
+          googleMapsScriptPromise = null
+          reject(new Error('Failed to load Google Maps script.'))
+        },
+        { once: true },
+      )
+      return
+    }
+
+    const script = document.createElement('script')
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleKey)}`
+    script.async = true
+    script.defer = true
+    script.dataset.googleMapsLoader = 'true'
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      googleMapsScriptPromise = null
+      reject(new Error('Failed to load Google Maps script.'))
+    }
+    document.head.appendChild(script)
+  })
+
+  return googleMapsScriptPromise
+}
+
 export default function GoogleTripMap({ points }: Props) {
   const mapContainer = useRef<HTMLDivElement | null>(null)
   const mapInstance = useRef<any>(null)
   const markers = useRef<any[]>([])
   const routeLine = useRef<any>(null)
+  const openInfoWindowRef = useRef<any>(null)
+  const [mapReady, setMapReady] = useState(false)
   const [loadError, setLoadError] = useState('')
   const googleKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
 
@@ -63,7 +114,12 @@ export default function GoogleTripMap({ points }: Props) {
     [points],
   )
 
-  function clearOverlays() {
+  const hasValidPoints = validPoints.length > 0
+
+  const clearOverlays = useCallback(() => {
+    openInfoWindowRef.current?.close()
+    openInfoWindowRef.current = null
+
     markers.current.forEach((marker) => {
       marker.setMap(null)
     })
@@ -73,9 +129,9 @@ export default function GoogleTripMap({ points }: Props) {
       routeLine.current.setMap(null)
       routeLine.current = null
     }
-  }
+  }, [])
 
-  function renderMarkers() {
+  const renderMarkers = useCallback(() => {
     if (!window.google?.maps || !mapInstance.current) {
       return
     }
@@ -117,6 +173,8 @@ export default function GoogleTripMap({ points }: Props) {
       })
 
       marker.addListener('click', () => {
+        openInfoWindowRef.current?.close()
+        openInfoWindowRef.current = infoWindow
         infoWindow.open({ anchor: marker, map: mapInstance.current })
       })
 
@@ -140,91 +198,76 @@ export default function GoogleTripMap({ points }: Props) {
     } else if (sorted.length > 1) {
       mapInstance.current.fitBounds(bounds, 80)
     }
-  }
-
-  function ensureMapScript(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      if (window.google?.maps) {
-        resolve()
-        return
-      }
-
-      const existingScript = document.querySelector<HTMLScriptElement>(
-        'script[data-google-maps-loader="true"]',
-      )
-
-      if (existingScript) {
-        existingScript.addEventListener('load', () => resolve(), { once: true })
-        existingScript.addEventListener(
-          'error',
-          () => reject(new Error('Google Maps 脚本加载失败。')),
-          {
-            once: true,
-          },
-        )
-        return
-      }
-
-      const script = document.createElement('script')
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${googleKey}`
-      script.async = true
-      script.defer = true
-      script.dataset.googleMapsLoader = 'true'
-      script.onload = () => resolve()
-      script.onerror = () => reject(new Error('Google Maps load failed'))
-      document.head.appendChild(script)
-    })
-  }
-
-  async function initMap() {
-    if (!googleKey) {
-      setLoadError('=Google Maps API Key not detected')
-      return
-    }
-
-    if (!mapContainer.current) {
-      return
-    }
-
-    try {
-      setLoadError('')
-      await ensureMapScript()
-
-      if (!window.google?.maps) {
-        setLoadError('Initialized Google Maps failed')
-        return
-      }
-
-      mapInstance.current = new window.google.maps.Map(mapContainer.current, {
-        zoom: 11,
-        center: validPoints[0]
-          ? {
-              lat: validPoints[0].latitude as number,
-              lng: validPoints[0].longitude as number,
-            }
-          : { lat: 39.9042, lng: 116.4074 },
-      })
-
-      renderMarkers()
-    } catch (error) {
-      console.error(error)
-      setLoadError('Load map failed, check Google Maps API Key and network.')
-    }
-  }
+  }, [clearOverlays, validPoints])
 
   useEffect(() => {
-    void initMap()
-    return () => {
+    if (!googleKey) {
+      setLoadError('Google Maps API Key not detected')
+      setMapReady(false)
+      return
+    }
+    if (!hasValidPoints) {
       clearOverlays()
       mapInstance.current = null
+      setMapReady(false)
+      return
     }
-  }, [googleKey])
+
+    let cancelled = false
+    const isCancelled = () => cancelled
+    const getContainer = () => mapContainer.current
+
+    async function initMap() {
+      if (!getContainer()) {
+        return
+      }
+      try {
+        setLoadError('')
+        await ensureGoogleMapScript(googleKey)
+        const container = getContainer()
+        if (isCancelled() || !container) {
+          return
+        }
+        if (!window.google?.maps) {
+          setLoadError('Initialized Google Maps failed')
+          return
+        }
+
+        if (!mapInstance.current) {
+          const first = validPoints.at(0)
+          mapInstance.current = new window.google.maps.Map(container, {
+            zoom: 11,
+            center: first
+              ? {
+                  lat: first.latitude as number,
+                  lng: first.longitude as number,
+                }
+              : { lat: 39.9042, lng: 116.4074 },
+          })
+        }
+        setMapReady(true)
+      } catch (error) {
+        console.error(error)
+        if (!isCancelled()) {
+          setLoadError('Load map failed, check Google Maps API Key and network.')
+        }
+      }
+    }
+
+    void initMap()
+    return () => {
+      cancelled = true
+      clearOverlays()
+      mapInstance.current = null
+      setMapReady(false)
+    }
+  }, [clearOverlays, googleKey, hasValidPoints])
 
   useEffect(() => {
-    if (mapInstance.current) {
+    if (mapReady && mapInstance.current) {
       renderMarkers()
     }
-  }, [validPoints])
+  }, [mapReady, renderMarkers])
 
   return (
     <div className="trip-map">

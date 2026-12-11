@@ -150,12 +150,16 @@ export default function MultiCityForm({
   } | null>(null)
 
   useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
+
+  useEffect(() => {
     if (!importedSlots) {
       return
     }
-    if (importedSlots.origin) {
-      setOrigin(importedSlots.origin)
-    }
+    setOrigin(importedSlots.origin ?? '')
     if (importedSlots.destinations.length > 0) {
       setStops(
         importedSlots.destinations.map((d) => ({
@@ -168,36 +172,24 @@ export default function MultiCityForm({
       setStops([
         { id: makeStopId(), city: importedSlots.destination, days: '' },
       ])
+    } else {
+      setStops([{ id: makeStopId(), city: '', days: '' }])
     }
     setReturnToOrigin(importedSlots.return_to_origin)
     setIntercityTransport(importedSlots.intercity_transport)
-    if (importedSlots.start_date) {
-      setStartDate(importedSlots.start_date)
-    }
-    if (importedSlots.end_date) {
-      setEndDate(importedSlots.end_date)
-    }
-    if (importedSlots.travelers) {
-      setTravelers(importedSlots.travelers)
-    }
-    if (importedSlots.budget != null) {
-      setBudget(importedSlots.budget)
-    }
-    if (importedSlots.pace) {
-      setPace(importedSlots.pace)
-    }
-    if (importedSlots.hotel_level) {
-      setHotelLevel(importedSlots.hotel_level)
-    }
-    if (importedSlots.preferences.length) {
-      setPreferences(importedSlots.preferences)
-    }
-    if (importedSlots.dietary_preferences.length) {
-      setDietaryPreferences(importedSlots.dietary_preferences)
-    }
-    if (importedSlots.special_notes) {
-      setNotes(importedSlots.special_notes)
-    }
+    setStartDate(importedSlots.start_date || defaultStartDate())
+    setEndDate(importedSlots.end_date || defaultEndDate())
+    setTravelers(importedSlots.travelers ?? 2)
+    setBudget(importedSlots.budget ?? 1800)
+    setPace(importedSlots.pace || 'relaxed')
+    setHotelLevel(importedSlots.hotel_level || 'Comfortable')
+    setPreferences(
+      importedSlots.preferences.length
+        ? importedSlots.preferences
+        : ['Scenic Spot', 'Food'],
+    )
+    setDietaryPreferences(importedSlots.dietary_preferences)
+    setNotes(importedSlots.special_notes ?? '')
   }, [importedSlots])
 
   const dayCount = useMemo(() => {

@@ -146,9 +146,18 @@ function writeStoredChatSessionId(sessionId: string | null) {
 type AppProps = {
   initialView?: PageView
   initialTripId?: string | null
+  onRouteChange?: (
+    view: PageView,
+    tripId?: string | null,
+    replace?: boolean,
+  ) => void
 }
 
-function App({ initialView = 'home', initialTripId = null }: AppProps) {
+function App({
+  initialView = 'home',
+  initialTripId = null,
+  onRouteChange,
+}: AppProps) {
   const { t } = useTranslation()
   const [currentView, setCurrentView] = useState<PageView>(initialView)
   const [routeTripId, setRouteTripId] = useState<string | null>(initialTripId)
@@ -179,6 +188,8 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
 
   const viewPaneRef = useRef<HTMLDivElement | null>(null)
   const cancelGenerationRef = useRef<(() => void) | null>(null)
+  const onRouteChangeRef = useRef(onRouteChange)
+  onRouteChangeRef.current = onRouteChange
   const isGeneratingPageRef = useRef(false)
   isGeneratingPageRef.current = isGeneratingPage
   const currentViewRef = useRef<PageView>(initialView)
@@ -313,12 +324,23 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
     setGenerationError(null)
   }, [])
 
+  const commitRoute = useCallback(
+    (view: PageView, tripId?: string | null, replace = false) => {
+      if (onRouteChangeRef.current) {
+        onRouteChangeRef.current(view, tripId ?? null, replace)
+      } else {
+        writeRouteState(view, tripId, replace)
+      }
+    },
+    [],
+  )
+
   function showHome() {
     transitionToView('home', () => {
       setCurrentView('home')
       setRouteTripId(null)
       setRouteError('')
-      writeRouteState('home')
+      commitRoute('home')
     })
   }
 
@@ -327,7 +349,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
       setCurrentView('history')
       setRouteTripId(null)
       setRouteError('')
-      writeRouteState('history')
+      commitRoute('history')
     })
   }
 
@@ -336,7 +358,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
       setCurrentView('memory')
       setRouteTripId(null)
       setRouteError('')
-      writeRouteState('memory')
+      commitRoute('memory')
     })
   }
 
@@ -350,7 +372,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
       setCurrentView('result')
       setRouteTripId(itinerary.trip_id)
       setRouteError('')
-      writeRouteState('result', itinerary.trip_id)
+      commitRoute('result', itinerary.trip_id)
     }
 
     if (options?.transitionOrigin) {
@@ -395,7 +417,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
         setCurrentView('result')
         setRouteTripId(itinerary.trip_id)
         setRouteError('')
-        writeRouteState('result', itinerary.trip_id)
+        commitRoute('result', itinerary.trip_id)
       },
     })
   }
@@ -407,7 +429,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
     setRouteTripId(itinerary.trip_id)
     setRouteError('')
     if (currentViewRef.current === 'result') {
-      writeRouteState('result', itinerary.trip_id, true)
+      commitRoute('result', itinerary.trip_id, true)
     } else {
       showResult(itinerary)
     }
@@ -424,6 +446,30 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
   }
 
   useEffect(() => {
+    if (!onRouteChange) {
+      return
+    }
+    if (
+      initialView === currentViewRef.current &&
+      initialTripId === routeTripIdRef.current
+    ) {
+      return
+    }
+    transitionToView(
+      initialView,
+      () => {
+        setCurrentView(initialView)
+        setRouteTripId(initialTripId)
+        setRouteError('')
+      },
+      { resetScroll: false },
+    )
+  }, [initialTripId, initialView, onRouteChange])
+
+  useEffect(() => {
+    if (onRouteChange) {
+      return
+    }
     const initial = readRouteState()
     if (initial.view !== currentViewRef.current) {
       setCurrentView(initial.view)
@@ -448,7 +494,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
 
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+  }, [onRouteChange])
 
   useEffect(() => {
     if (currentView !== 'result' || !routeTripId) {
@@ -541,6 +587,7 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
               metrics={lastMetrics}
               completedItinerary={completedGeneration?.itinerary ?? null}
               errorMessage={generationError}
+              onCancel={() => cancelGenerationRef.current?.()}
               onBackToChat={handleBackToChatFromGenerating}
               onCompleteJump={(itinerary) => {
                 setIsGeneratingPage(false)
@@ -558,6 +605,10 @@ function App({ initialView = 'home', initialTripId = null }: AppProps) {
                 guestMemories={guestMemories}
                 chatSessionId={chatSessionId}
                 latestItinerary={latestItinerary}
+                themeMode={themeMode}
+                onChangeThemeMode={handleChangeThemeMode}
+                onShowHistory={showHistory}
+                onShowMemory={showMemoryMetrics}
                 onRegisterCancel={handleRegisterCancel}
                 onGenerationStart={handleGenerationStart}
                 onGenerationCompleted={handleGenerationCompleted}

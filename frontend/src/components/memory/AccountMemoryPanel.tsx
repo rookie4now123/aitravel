@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -59,46 +59,78 @@ export default function AccountMemoryPanel({
   const [newContent, setNewContent] = useState('')
   const [savingMem, setSavingMem] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const mountedRef = useRef(true)
+  const loadRequestIdRef = useRef(0)
+  const onMemberMemoryCountChangeRef = useRef(onMemberMemoryCountChange)
+  onMemberMemoryCountChangeRef.current = onMemberMemoryCountChange
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      loadRequestIdRef.current += 1
+    }
+  }, [])
 
   useEffect(() => {
     setAccountDraft(activeUserId || '')
     setConfirmClear(false)
+    if (!activeUserId) {
+      loadRequestIdRef.current += 1
+      setMemberMemories([])
+    }
   }, [activeUserId])
 
-  async function loadMemberMemories(userId: string, silent = false) {
-    if (!silent) {
-      setMemLoading(true)
-    }
-    try {
-      const resp = await listUserMemories(userId)
-      setMemberMemories(resp.items)
-      onMemberMemoryCountChange(resp.total)
-    } catch (error) {
-      console.error(error)
-      toast.error('Failed to load user memories from backend.')
-    } finally {
+  const loadMemberMemories = useCallback(
+    async (userId: string, silent = false) => {
+      const requestId = ++loadRequestIdRef.current
       if (!silent) {
-        setMemLoading(false)
+        setMemLoading(true)
       }
-    }
-  }
+      try {
+        const resp = await listUserMemories(userId)
+        if (!mountedRef.current || loadRequestIdRef.current !== requestId) {
+          return
+        }
+        setMemberMemories(resp.items)
+        onMemberMemoryCountChangeRef.current(resp.total)
+      } catch (error) {
+        if (!mountedRef.current || loadRequestIdRef.current !== requestId) {
+          return
+        }
+        console.error(error)
+        toast.error(t('memory.loadError'))
+      } finally {
+        if (mountedRef.current && loadRequestIdRef.current === requestId && !silent) {
+          setMemLoading(false)
+        }
+      }
+    },
+    [t],
+  )
 
   useEffect(() => {
     if (active && activeUserId) {
       void loadMemberMemories(activeUserId)
     }
-  }, [active, activeUserId])
+  }, [active, activeUserId, loadMemberMemories])
+
+  useEffect(() => {
+    if (activeUserId) {
+      onMemberMemoryCountChangeRef.current(memberMemories.length)
+    }
+  }, [activeUserId, memberMemories.length])
 
   async function handleAddMemory() {
     const trimmed = newContent.trim()
     if (trimmed.length < 2) {
-      toast.warning('Enter at least 2 characters for a preference.')
+      toast.warning(t('memory.minCharsWarning'))
       return
     }
 
     if (!activeUserId) {
       if (guestMemories.length >= 15) {
-        toast.warning('Visitor browser memory is capped at 15 preferences.')
+        toast.warning(t('memory.guestCapWarning'))
         return
       }
       const next: GuestMemoryItem[] = [
@@ -111,9 +143,7 @@ export default function AccountMemoryPanel({
       ]
       onUpdateGuestMemories(next)
       setNewContent('')
-      toast.success(
-        'Saved to browser localStorage (Visitor Mode — never written to DB).',
-      )
+      toast.success(t('memory.guestSaved'))
       return
     }
 
@@ -125,10 +155,10 @@ export default function AccountMemoryPanel({
       })
       setNewContent('')
       await loadMemberMemories(activeUserId, true)
-      toast.success(`Saved memory to account "${activeUserId}".`)
+      toast.success(t('memory.memberSaved', { userId: activeUserId }))
     } catch (error) {
       console.error(error)
-      toast.error(extractApiErrorMessage(error, 'Failed to save memory.'))
+      toast.error(extractApiErrorMessage(error, t('memory.saveError')))
     } finally {
       setSavingMem(false)
     }
@@ -139,14 +169,18 @@ export default function AccountMemoryPanel({
       onUpdateGuestMemories(guestMemories.filter((m) => m.id !== memoryId))
       return
     }
+    const targetUserId = activeUserId
     try {
-      await deleteUserMemory(activeUserId, memoryId)
-      const next = memberMemories.filter((m) => m.memory_id !== memoryId)
-      setMemberMemories(next)
-      onMemberMemoryCountChange(next.length)
+      await deleteUserMemory(targetUserId, memoryId)
+      if (!mountedRef.current) {
+        return
+      }
+      setMemberMemories((prev) =>
+        prev.filter((m) => m.memory_id !== memoryId),
+      )
     } catch (error) {
       console.error(error)
-      toast.error('Failed to delete memory.')
+      toast.error(t('memory.deleteError'))
     }
   }
 
@@ -154,7 +188,7 @@ export default function AccountMemoryPanel({
     if (!activeUserId) {
       onUpdateGuestMemories([])
       setConfirmClear(false)
-      toast.success('Cleared browser guest memories.')
+      toast.success(t('memory.guestCleared'))
       return
     }
     try {
@@ -162,10 +196,10 @@ export default function AccountMemoryPanel({
       setMemberMemories([])
       onMemberMemoryCountChange(0)
       setConfirmClear(false)
-      toast.success(`Cleared all saved memories for "${activeUserId}".`)
+      toast.success(t('memory.memberCleared', { userId: activeUserId }))
     } catch (error) {
       console.error(error)
-      toast.error('Failed to clear memories.')
+      toast.error(t('memory.clearError'))
     }
   }
 
@@ -214,8 +248,8 @@ export default function AccountMemoryPanel({
               }`}
             >
               {activeUserId
-                ? 'Signed-In Member · DB Persisted'
-                : 'Browser-Local Only · 0 DB Writes'}
+                ? t('memory.memberBadge')
+                : t('memory.visitorBadge')}
             </span>
           </CardTitle>
         </CardHeader>
@@ -229,11 +263,13 @@ export default function AccountMemoryPanel({
                   e.preventDefault()
                   const cleaned = accountDraft.trim()
                   if (!cleaned) {
-                    toast.warning('Enter a member ID to sign in.')
+                    toast.warning(t('memory.enterMemberSignIn'))
                     return
                   }
                   onSwitchAccount(cleaned)
-                  toast.success(`Switched to member account "${cleaned}".`)
+                  toast.success(
+                    t('memory.switchedMember', { userId: cleaned }),
+                  )
                 }
               }}
               placeholder={t('memory.accountPlaceholder')}
@@ -243,13 +279,11 @@ export default function AccountMemoryPanel({
               onClick={() => {
                 const cleaned = accountDraft.trim()
                 if (!cleaned) {
-                  toast.warning(
-                    'Enter a user ID to sign in, or continue in Visitor Mode.',
-                  )
+                  toast.warning(t('memory.enterUserOrVisitor'))
                   return
                 }
                 onSwitchAccount(cleaned)
-                toast.success(`Switched to member account "${cleaned}".`)
+                toast.success(t('memory.switchedMember', { userId: cleaned }))
               }}
             >
               {t('memory.switchAccount')}
@@ -261,9 +295,7 @@ export default function AccountMemoryPanel({
               variant="outline"
               onClick={() => {
                 onSwitchAccount(null)
-                toast.success(
-                  'Switched to Visitor Mode (browser localStorage only).',
-                )
+                toast.success(t('memory.switchedVisitor'))
               }}
             >
               {t('memory.useVisitorMode')}
@@ -278,8 +310,8 @@ export default function AccountMemoryPanel({
           <CardTitle className="flex flex-wrap items-center justify-between gap-2">
             <span>
               {activeUserId
-                ? `Travel Preferences (${activeUserId})`
-                : 'Visitor Preferences (Browser-Local)'}
+                ? t('memory.memberPrefsTitle', { userId: activeUserId })
+                : t('memory.visitorPrefsTitle')}
             </span>
             {hasMemories && (
               <div className="flex items-center gap-1.5">
@@ -291,7 +323,7 @@ export default function AccountMemoryPanel({
                       size="sm"
                       onClick={handleClearAll}
                     >
-                      Confirm Clear
+                      {t('memory.confirmClear')}
                     </Button>
                     <Button
                       type="button"
@@ -319,19 +351,19 @@ export default function AccountMemoryPanel({
         <CardContent className="space-y-4 pt-5">
           <p className="text-xs text-[var(--miro-slate)]">
             {activeUserId
-              ? 'Durable preferences recalled across trips. Dietary preferences are always prioritized.'
-              : 'Browsing as Guest: up to 15 preferences are saved strictly in your browser and sent transiently without database writes.'}
+              ? t('memory.memberPrefsHint')
+              : t('memory.visitorPrefsHint')}
           </p>
 
           {activeUserId && memLoading ? (
             <div className="py-4 text-sm text-[var(--miro-slate)]">
-              Loading saved memories...
+              {t('memory.loadingMemories')}
             </div>
           ) : displayedMemories.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[var(--miro-hairline-strong)] bg-[var(--miro-surface-soft)] p-5 text-sm text-[var(--miro-slate)]">
               {activeUserId
-                ? `No preferences stored yet for ${activeUserId}. Add preferences below or generate a trip with the AI Agent.`
-                : 'No browser-local guest preferences saved yet. Add preferences below to personalize trips without signing in.'}
+                ? t('memory.emptyMember', { userId: activeUserId })
+                : t('memory.emptyVisitor')}
             </div>
           ) : (
             <div className="space-y-2">

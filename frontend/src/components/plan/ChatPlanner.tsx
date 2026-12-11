@@ -116,6 +116,10 @@ export default function ChatPlanner({
   const chatFeedRef = useRef<HTMLDivElement | null>(null)
   const slotsContainerRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const chatHistoryRef = useRef(chatHistory)
+  chatHistoryRef.current = chatHistory
+  const isChatStreamingRef = useRef(isChatStreaming)
+  isChatStreamingRef.current = isChatStreaming
   const sentInitialPromptRef = useRef<string | null>(null)
   const readyBarRef = useRef<HTMLDivElement | null>(null)
   const readyBadgeRef = useRef<HTMLDivElement | null>(null)
@@ -168,14 +172,24 @@ export default function ChatPlanner({
   }, [])
 
   useEffect(() => {
-    if (!chatSessionId || chatHistory.length > 0) {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!chatSessionId || chatHistory.length > 0 || isChatStreaming) {
       return
     }
     let cancelled = false
     async function restoreChat() {
       try {
         const res = await getChatSession(chatSessionId as string)
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          !isChatStreamingRef.current &&
+          chatHistoryRef.current.length === 0
+        ) {
           setChatHistory(res.history)
           setChatSlots(res.extracted_slots)
           setMissingMandatory(res.missing_mandatory)
@@ -192,7 +206,13 @@ export default function ChatPlanner({
     return () => {
       cancelled = true
     }
-  }, [chatSessionId, chatHistory.length, onChatSessionChange, onResetToLanding])
+  }, [
+    chatSessionId,
+    chatHistory.length,
+    isChatStreaming,
+    onChatSessionChange,
+    onResetToLanding,
+  ])
 
   useEffect(() => {
     if (chatFeedRef.current) {

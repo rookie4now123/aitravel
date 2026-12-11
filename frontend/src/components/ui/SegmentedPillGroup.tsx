@@ -141,6 +141,7 @@ export function SegmentedPillGroup({
   const lastRectRef = React.useRef<PillRect | null>(null)
   const animationRef = React.useRef<Animation | null>(null)
   const triggerRef = React.useRef<MotionTrigger>('pointer')
+  const hasMeasuredRef = React.useRef(false)
   const [hasMeasured, setHasMeasured] = React.useState(false)
 
   const registerItem = React.useCallback(
@@ -205,7 +206,7 @@ export function SegmentedPillGroup({
 
     // Read current in-flight visual rect BEFORE cancelling animation for seamless interruption
     let fromRect: PillRect | null = null
-    if (hasMeasured && prevValueRef.current !== value) {
+    if (hasMeasuredRef.current && prevValueRef.current !== value) {
       if (animationRef.current) {
         const cRect = container.getBoundingClientRect()
         const pRect = pill.getBoundingClientRect()
@@ -229,7 +230,8 @@ export function SegmentedPillGroup({
     }
 
     snapPillToRect(toRect)
-    if (!hasMeasured) {
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true
       setHasMeasured(true)
     }
 
@@ -270,7 +272,7 @@ export function SegmentedPillGroup({
         animationRef.current = null
       }
     }
-  }, [value, hasMeasured, measureRelativeRect, snapPillToRect])
+  }, [value, measureRelativeRect, snapPillToRect])
 
   // Reposition immediately without animating on viewport/container resize (Section 4 static exemption)
   React.useEffect(() => {

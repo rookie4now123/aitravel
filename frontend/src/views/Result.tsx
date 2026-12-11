@@ -294,7 +294,9 @@ export default function Result({
           ? getPdfExportUrl(itinerary.trip_id)
           : getMarkdownExportUrl(itinerary.trip_id)
       if (exportWindow) {
-        exportWindow.location.href = url
+        if (!exportWindow.closed) {
+          exportWindow.location.href = url
+        }
       } else {
         window.location.href = url
       }
@@ -331,7 +333,7 @@ export default function Result({
   }
 
   function handleFocusDayOnMap(dayIndex: number) {
-    setSelectedMapDay(dayIndex)
+    setSelectedMapDay((prev) => (prev === dayIndex ? 'all' : dayIndex))
     setMapDrawerOpen(true)
   }
 

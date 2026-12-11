@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
 import { getCurrentLanguage } from '../../i18n'
 import { translateSseEvent } from '../../utils/i18nHelpers'
 import { useCompactReflow } from '../../utils/useCompactReflow'
@@ -84,6 +85,7 @@ export default function SseProgressPanel({
   isRunning = false,
   compact = false,
   maxListHeightClass = 'max-h-56',
+  onCancel,
 }: Props) {
   const { t } = useTranslation()
   const listRef = useRef<HTMLUListElement | null>(null)
@@ -134,6 +136,17 @@ export default function SseProgressPanel({
           <span className="font-normal text-[var(--miro-slate)]">
             {statusText}
           </span>
+          {onCancel && isRunning && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onCancel}
+              className="h-7 px-2.5 text-xs"
+            >
+              {t('common.cancel')}
+            </Button>
+          )}
         </div>
       </div>
 

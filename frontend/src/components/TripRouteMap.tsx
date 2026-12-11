@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   SegmentedPillGroup,
@@ -16,10 +16,13 @@ import TripPlaybackController from './map/TripPlaybackController'
 
 const EMPTY_LEGS: TravelLeg[] = []
 
-const CARTO_LIGHT_URL =
-  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_5mcr_1_5ff64b2db22f6393fe278d37'
-const CARTO_DARK_URL =
-  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=cb1_5mcr_1_5ff64b2db22f6393fe278d37'
+const CARTO_KEY_SUFFIX = import.meta.env.VITE_CARTO_API_KEY
+  ? `?key=${encodeURIComponent(import.meta.env.VITE_CARTO_API_KEY)}`
+  : ''
+const CARTO_LIGHT_URL = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY_SUFFIX}`
+const CARTO_DARK_URL = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${CARTO_KEY_SUFFIX}`
+const LEAFLET_CSS_SRI = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
+const LEAFLET_JS_SRI = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
 const CARTO_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
 
@@ -146,6 +149,8 @@ function ensureLeafletAssets(): Promise<void> {
       const link = document.createElement('link')
       link.rel = 'stylesheet'
       link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
+      link.integrity = LEAFLET_CSS_SRI
+      link.crossOrigin = 'anonymous'
       link.dataset.leafletCss = 'true'
       document.head.appendChild(link)
     }
@@ -157,7 +162,11 @@ function ensureLeafletAssets(): Promise<void> {
       existingScript.addEventListener('load', () => resolve(), { once: true })
       existingScript.addEventListener(
         'error',
-        () => reject(new Error('Failed to load Leaflet map library.')),
+        () => {
+          existingScript.remove()
+          leafletLoadPromise = null
+          reject(new Error('Failed to load Leaflet map library.'))
+        },
         { once: true },
       )
       return
@@ -165,11 +174,16 @@ function ensureLeafletAssets(): Promise<void> {
 
     const script = document.createElement('script')
     script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+    script.integrity = LEAFLET_JS_SRI
+    script.crossOrigin = 'anonymous'
     script.async = true
     script.dataset.leafletJs = 'true'
     script.onload = () => resolve()
-    script.onerror = () =>
+    script.onerror = () => {
+      script.remove()
+      leafletLoadPromise = null
       reject(new Error('Failed to load Leaflet map library.'))
+    }
     document.head.appendChild(script)
   })
 
@@ -359,21 +373,36 @@ export default function TripRouteMap({
 
   const hasMapData = validPoints.length > 0 || validLegs.length > 0
 
+  const destroyMapInstance = useCallback(() => {
+    if (mapInstance.current) {
+      mapInstance.current.remove()
+      mapInstance.current = null
+      tileLayerRef.current = null
+      appliedTileThemeRef.current = null
+      overlayLayer.current = null
+      hasFittedInitialView.current = false
+    }
+  }, [])
+
   useEffect(() => {
     if (!hasMapData) {
+      destroyMapInstance()
+      setReady(false)
       return
     }
     let cancelled = false
     const isCancelled = () => cancelled
+    const getContainer = () => mapContainer.current
 
     async function initLeaflet() {
-      if (!mapContainer.current) {
+      if (!getContainer()) {
         return
       }
       try {
         setLoadError('')
         await ensureLeafletAssets()
-        if (isCancelled() || !window.L) {
+        const container = getContainer()
+        if (isCancelled() || !window.L || !container) {
           return
         }
         if (!mapInstance.current) {
@@ -387,7 +416,7 @@ export default function TripRouteMap({
               ? [firstLeg.from_latitude, firstLeg.from_longitude]
               : [48.8566, 2.3522]
           const reduced = prefersReducedMotion()
-          const map = window.L.map(mapContainer.current, {
+          const map = window.L.map(container, {
             center: initialLatLng,
             zoom: 4,
             zoomControl: true,
@@ -427,8 +456,10 @@ export default function TripRouteMap({
 
     return () => {
       cancelled = true
+      destroyMapInstance()
+      setReady(false)
     }
-  }, [hasMapData])
+  }, [destroyMapInstance, hasMapData])
 
   // Swap CartoDB Voyager <-> Dark Matter when theme changes
   useEffect(() => {
@@ -476,19 +507,6 @@ export default function TripRouteMap({
       observer.disconnect()
     }
   }, [ready])
-
-  useEffect(() => {
-    return () => {
-      if (mapInstance.current) {
-        mapInstance.current.remove()
-        mapInstance.current = null
-        tileLayerRef.current = null
-        appliedTileThemeRef.current = null
-        overlayLayer.current = null
-        hasFittedInitialView.current = false
-      }
-    }
-  }, [])
 
   useEffect(() => {
     if (!ready || !window.L || !mapInstance.current || !overlayLayer.current) {

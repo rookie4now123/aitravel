@@ -39,11 +39,13 @@ function NavPillButton({
   value,
   label,
   dirtyDot,
+  dirtyTitle,
   onClick,
 }: {
   value: PageView
   label: string
   dirtyDot?: boolean
+  dirtyTitle?: string
   onClick: () => void
 }) {
   const { ref, isActive, fallbackClassName, onPointerDown, onKeyDown } =
@@ -66,7 +68,7 @@ function NavPillButton({
       <span className="truncate">{label}</span>
       {dirtyDot && (
         <span
-          title="Unsaved changes"
+          title={dirtyTitle}
           className="h-2 w-2 shrink-0 rounded-full bg-[#ffd02f]"
         />
       )}
@@ -446,6 +448,7 @@ export default function AppHeader({
                       value={item.key}
                       label={item.label}
                       dirtyDot={item.dirtyDot}
+                      dirtyTitle={t('nav.unsavedChanges')}
                       onClick={item.onClick}
                     />
                   ))}

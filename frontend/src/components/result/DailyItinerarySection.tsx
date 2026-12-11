@@ -99,6 +99,11 @@ function SpotCard({
   freeLabel: string
 }) {
   const [imageFailed, setImageFailed] = useState(false)
+
+  useEffect(() => {
+    setImageFailed(false)
+  }, [spot.image_url])
+
   const hasPhoto = Boolean(spot.image_url && !imageFailed)
   const cleanedAddress = cleanDisplayAddress(spot.address, spot.name)
 
@@ -480,7 +485,7 @@ export default function DailyItinerarySection({
     <Card id="sec-daily" className="border-[var(--miro-hairline)]">
       <CardHeader className="border-b border-[var(--miro-hairline-soft)] pb-4">
         <CardTitle className="flex flex-wrap items-center justify-between gap-2">
-          <span>📅 Daily Itinerary</span>
+          <span>📅 {t('result.dailyItineraryTitle')}</span>
           <div className="flex flex-wrap items-center gap-2">
             {onOpenFullMap && (
               <Button
@@ -530,48 +535,84 @@ export default function DailyItinerarySection({
                 }
               }}
               data-day-index={day.day_index}
-              className={`relative overflow-hidden border rounded-2xl bg-[var(--miro-canvas)] transition-colors ${
+              className={`relative overflow-hidden border rounded-2xl bg-[var(--miro-canvas)] transition-all duration-150 has-[>[data-day-header]:hover]:-translate-y-px has-[>[data-day-header]:hover]:shadow-[0_8px_22px_rgba(66,98,255,0.10),0_0_0_1px_rgba(66,98,255,0.12)] dark:has-[>[data-day-header]:hover]:shadow-[0_8px_24px_rgba(91,118,254,0.18),0_0_0_1px_rgba(91,118,254,0.22)] ${
                 isRecentlyEdited
                   ? 'border-2 border-[var(--miro-success)] bg-[var(--miro-success-light)]/25'
                   : isFocused
                     ? 'border-2 border-[var(--miro-blue)] bg-[var(--miro-surface-featured)]/30'
-                    : 'border-[var(--miro-hairline)]'
+                    : 'border-[var(--miro-hairline)] has-[>[data-day-header]:hover]:border-[var(--miro-blue)]/70'
               }`}
             >
               {/* Accessible non-nested header bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+              <div
+                data-day-header={day.day_index}
+                onClick={() => toggleDay(day.day_index)}
+                className="group/header flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4 p-4 cursor-pointer select-none transition-colors duration-150 hover:bg-[var(--miro-surface-featured)]/55 dark:hover:bg-[var(--miro-blue)]/10"
+              >
                 <button
                   type="button"
                   aria-expanded={isOpen}
-                  onClick={() => toggleDay(day.day_index)}
-                  className="flex flex-wrap items-center gap-2 text-left flex-1 min-w-[200px] cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggleDay(day.day_index)
+                  }}
+                  className="flex flex-wrap md:flex-nowrap items-center gap-2.5 text-left flex-1 min-w-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--miro-blue)] focus-visible:ring-offset-2"
                 >
-                  <span className="text-xs text-[var(--miro-steel)] w-3">
-                    {isOpen ? '▾' : '▸'}
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-all duration-150 ${
+                      isOpen
+                        ? 'rotate-90 bg-[var(--miro-blue)] text-white'
+                        : 'bg-[var(--miro-surface)] text-[var(--miro-steel)] group-hover/header:bg-[var(--miro-blue)]/15 group-hover/header:text-[var(--miro-blue)]'
+                    }`}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
                   </span>
-                  <span className="rounded-full bg-[var(--miro-primary)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-on-primary)]">
+                  <span className="shrink-0 rounded-full bg-[var(--miro-primary)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-on-primary)]">
                     Day {day.day_index}
                   </span>
                   {day.city && (
-                    <span className="rounded-full bg-[var(--miro-teal-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-moss-dark)]">
+                    <span className="shrink-0 rounded-full bg-[var(--miro-teal-light)] px-2.5 py-0.5 text-xs font-semibold text-[var(--miro-moss-dark)]">
                       {day.city}
                     </span>
                   )}
                   {isRecentlyEdited && (
-                    <span className="rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                      ✨ Updated
+                    <span className="shrink-0 rounded-full bg-[var(--miro-success)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      ✨ {t('result.updatedBadge')}
                     </span>
                   )}
-                  <span className="font-medium text-[var(--miro-ink-deep)]">
+                  <span
+                    title={day.theme || 'Daily Exploration'}
+                    className="font-semibold text-[var(--miro-ink-deep)] transition-colors duration-150 group-hover/header:text-[var(--miro-blue)] md:truncate"
+                  >
                     {day.theme || 'Daily Exploration'}
                   </span>
+                  {!isOpen && (
+                    <span
+                      aria-hidden="true"
+                      className="hidden md:inline-block shrink-0 text-[11px] font-semibold text-[var(--miro-blue)] opacity-0 -translate-x-1 transition-all duration-150 group-hover/header:opacity-100 group-hover/header:translate-x-0 whitespace-nowrap"
+                    >
+                      {t('result.clickToView', 'Click to view →')}
+                    </span>
+                  )}
                 </button>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex flex-wrap md:flex-nowrap items-center gap-2 text-xs shrink-0">
                   {dayWeather && weatherVisual && (
                     <span
                       title={`Weather in ${day.city || fallbackCity}`}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${weatherVisual.badgeClass}`}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${weatherVisual.badgeClass}`}
                     >
                       {weatherVisual.miniIcon}
                       <span>
@@ -582,12 +623,12 @@ export default function DailyItinerarySection({
                     </span>
                   )}
                   {dayTotal > 0 && (
-                    <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums">
+                    <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums whitespace-nowrap">
                       ~${dayTotal.toFixed(0)}
                     </span>
                   )}
-                  <span className="text-[var(--miro-slate)]">
-                    {day.date || formatShortDate(day.date)}
+                  <span className="text-[var(--miro-slate)] transition-colors duration-150 group-hover/header:text-[var(--miro-ink-deep)] tabular-nums whitespace-nowrap">
+                    {formatShortDate(day.date) || day.date}
                   </span>
                   <Button
                     type="button"
@@ -596,15 +637,18 @@ export default function DailyItinerarySection({
                     disabled={!focusableDays.has(day.day_index)}
                     title={
                       !focusableDays.has(day.day_index)
-                        ? 'No map coordinates for this day'
+                        ? t('result.noCoordsTooltip')
                         : isFocused
-                          ? 'Click to show full route'
-                          : `Zoom map to Day ${day.day_index}`
+                          ? t('result.showFullRouteTooltip')
+                          : t('result.zoomDayTooltip', { day: day.day_index })
                     }
-                    className="h-7 px-3 text-[11px]"
-                    onClick={() => onFocusDayOnMap(day.day_index)}
+                    className="h-7 px-3 text-[11px] shrink-0"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onFocusDayOnMap(day.day_index)
+                    }}
                   >
-                    {isFocused ? 'Focused ✓' : 'Focus Map'}
+                    {isFocused ? t('result.focusedMap') : t('result.focusMap')}
                   </Button>
                 </div>
               </div>
@@ -686,7 +730,7 @@ export default function DailyItinerarySection({
                   {day.meals.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-[11px] font-semibold uppercase tracking-[0.5px] text-[var(--miro-steel)]">
-                        🍽️ Meals
+                        🍽️ {t('result.mealsTitle')}
                       </div>
                       <div
                         className={
@@ -736,7 +780,7 @@ export default function DailyItinerarySection({
                                   rel="noopener noreferrer"
                                   className="text-[11px] font-medium text-[var(--miro-blue)] hover:underline"
                                 >
-                                  Map ↗
+                                  {t('result.mapLink')}
                                 </a>
                               </div>
                             </div>
@@ -769,7 +813,8 @@ export default function DailyItinerarySection({
                       <div className="flex items-center gap-3 text-xs">
                         {(day.hotel.estimated_cost ?? 0) > 0 && (
                           <span className="font-semibold text-[var(--miro-ink)] tabular-nums">
-                            ${day.hotel.estimated_cost?.toFixed(0)}/night
+                            ${day.hotel.estimated_cost?.toFixed(0)}
+                            {t('result.perNight')}
                           </span>
                         )}
                         <a
@@ -780,7 +825,7 @@ export default function DailyItinerarySection({
                           rel="noopener noreferrer"
                           className="font-medium text-[var(--miro-blue)] hover:underline"
                         >
-                          Map ↗
+                          {t('result.mapLink')}
                         </a>
                       </div>
                     </div>
@@ -793,7 +838,7 @@ export default function DailyItinerarySection({
                       className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--miro-slate)]"
                     >
                       <strong className="font-medium text-[var(--miro-ink)]">
-                        🚇 Transit:
+                        🚇 {t('result.transitLabel')}
                       </strong>
                       {day.transport.map((tr, idx) => (
                         <span
@@ -814,7 +859,9 @@ export default function DailyItinerarySection({
                       data-itinerary-block="true"
                       className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface-yellow)] px-3.5 py-2.5 text-xs text-[var(--miro-yellow-dark)]"
                     >
-                      <strong className="font-semibold">📝 Notes:</strong>{' '}
+                      <strong className="font-semibold">
+                        📝 {t('result.notesLabel')}
+                      </strong>{' '}
                       {day.notes.join(' | ')}
                     </div>
                   )}

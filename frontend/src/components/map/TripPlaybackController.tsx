@@ -155,8 +155,11 @@ export default function TripPlaybackController({
     prevStepsSigRef.current = stepsSignature
     if (statusRef.current !== 'idle') {
       stopPlayback(false)
+    } else if (stepIndexRef.current >= steps.length) {
+      stepIndexRef.current = 0
+      setStepIndex(0)
     }
-  }, [stepsSignature, stopPlayback])
+  }, [steps.length, stepsSignature, stopPlayback])
 
   const runStep = useCallback(
     (idx: number, resumeFromT = 0) => {
@@ -420,7 +423,8 @@ export default function TripPlaybackController({
     return null
   }
 
-  const activeStep = steps[stepIndex]
+  const safeStepIndex = Math.min(stepIndex, steps.length - 1)
+  const activeStep = steps[safeStepIndex]
   const modeIcon =
     activeStep.kind === 'intercity'
       ? activeStep.mode === 'flight'
@@ -504,7 +508,7 @@ export default function TripPlaybackController({
         <span className="text-[11px] text-[var(--miro-slate)]">
           {status === 'idle'
             ? `${steps.length} animated journey steps`
-            : `Step ${stepIndex + 1} / ${steps.length}`}
+            : `Step ${safeStepIndex + 1} / ${steps.length}`}
         </span>
       </div>
 
@@ -526,9 +530,9 @@ export default function TripPlaybackController({
               <span
                 key={s.id}
                 className={`h-1.5 rounded-full transition-all ${
-                  i === stepIndex
+                  i === safeStepIndex
                     ? 'w-4 bg-[var(--miro-blue)]'
-                    : i < stepIndex
+                    : i < safeStepIndex
                       ? 'w-1.5 bg-[var(--miro-success)]'
                       : 'w-1.5 bg-[var(--miro-hairline-strong)]'
                 }`}

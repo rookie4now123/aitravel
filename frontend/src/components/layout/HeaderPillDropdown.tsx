@@ -35,15 +35,23 @@ export function HeaderPillDropdown<T extends string>({
   showFullLabelOnTrigger = false,
 }: Props<T>) {
   const [open, setOpen] = useState(false)
+  const [focusedIndex, setFocusedIndex] = useState(-1)
   const wrapperRef = useRef<HTMLDivElement | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
 
-  const selected = options.find((opt) => opt.value === value) ?? options[0]
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((opt) => opt.value === value),
+  )
+  const selected = options[selectedIndex] ?? options[0]
   const triggerLabel = showFullLabelOnTrigger
     ? selected.menuLabel
     : selected.shortLabel
 
   useEffect(() => {
     if (!open) {
+      setFocusedIndex(-1)
       return
     }
     const handlePointerDown = (event: PointerEvent) => {
@@ -58,7 +66,9 @@ export function HeaderPillDropdown<T extends string>({
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault()
         setOpen(false)
+        triggerRef.current?.focus()
       }
     }
     document.addEventListener('pointerdown', handlePointerDown)
@@ -69,14 +79,55 @@ export function HeaderPillDropdown<T extends string>({
     }
   }, [open])
 
+  useEffect(() => {
+    if (open && focusedIndex >= 0) {
+      optionRefs.current[focusedIndex]?.focus()
+    }
+  }, [focusedIndex, open])
+
+  function handleTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (options.length === 0) {
+      return
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const startIndex =
+        event.key === 'ArrowDown' ? selectedIndex : options.length - 1
+      setOpen(true)
+      setFocusedIndex(startIndex)
+    }
+  }
+
+  function handleListboxKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (options.length === 0) {
+      return
+    }
+    const currentIdx = focusedIndex >= 0 ? focusedIndex : selectedIndex
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      setFocusedIndex((currentIdx + 1) % options.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      setFocusedIndex((currentIdx - 1 + options.length) % options.length)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      setFocusedIndex(0)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      setFocusedIndex(options.length - 1)
+    }
+  }
+
   return (
     <div ref={wrapperRef} className="relative inline-flex shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
         className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--miro-hairline-strong)] bg-[var(--miro-canvas)] px-2.5 text-xs font-medium text-[var(--miro-ink)] transition-colors hover:bg-[var(--miro-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--miro-blue)] cursor-pointer select-none whitespace-nowrap"
       >
         {(selected.icon ?? leadingIcon) && (
@@ -100,22 +151,27 @@ export function HeaderPillDropdown<T extends string>({
         <div
           role="listbox"
           aria-label={ariaLabel}
+          onKeyDown={handleListboxKeyDown}
           style={{ minWidth: menuMinWidth }}
           className={`absolute top-[calc(100%+6px)] z-50 flex flex-col gap-0.5 rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-1.5 shadow-xl ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
         >
-          {options.map((opt) => {
+          {options.map((opt, idx) => {
             const isSelected = opt.value === value
             return (
               <button
                 key={opt.value}
+                ref={(el) => {
+                  optionRefs.current[idx] = el
+                }}
                 type="button"
                 role="option"
                 aria-selected={isSelected}
                 onClick={() => {
                   onChange(opt.value)
                   setOpen(false)
+                  triggerRef.current?.focus()
                 }}
                 className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer whitespace-nowrap ${
                   isSelected

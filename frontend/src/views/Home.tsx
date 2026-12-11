@@ -4,6 +4,7 @@ import { applySseProgressEvent } from '../components/plan/SseProgressPanel'
 import type { SseStepItem } from '../components/plan/SseProgressPanel'
 import { formatGuestMemoriesForApi } from '../services/api'
 import type { MiniBarExpansionOrigin } from '../utils/motion'
+import type { ThemeMode } from '../utils/theme'
 import type {
   AgentRunMetrics,
   GuestMemoryItem,
@@ -17,6 +18,10 @@ type Props = {
   guestMemories: GuestMemoryItem[]
   chatSessionId: string | null
   latestItinerary: Itinerary | null
+  themeMode?: ThemeMode
+  onChangeThemeMode?: (mode: ThemeMode) => void
+  onShowHistory?: () => void
+  onShowMemory?: () => void
   onRegisterCancel?: (cancelFn: (() => void) | null) => void
   onGenerationStart?: () => void
   onGenerationCompleted?: (
@@ -43,6 +48,10 @@ export default function Home({
   guestMemories,
   chatSessionId,
   latestItinerary,
+  themeMode,
+  onChangeThemeMode,
+  onShowHistory,
+  onShowMemory,
   onRegisterCancel,
   onGenerationStart,
   onGenerationCompleted,
@@ -115,6 +124,10 @@ export default function Home({
       guestMemoryStrings={guestMemoryStrings}
       chatSessionId={chatSessionId}
       latestItinerary={latestItinerary}
+      themeMode={themeMode}
+      onChangeThemeMode={onChangeThemeMode}
+      onShowHistory={onShowHistory}
+      onShowMemory={onShowMemory}
       onChatSessionChange={onChatSessionChange}
       onGenerated={onGenerated}
       onOpenResult={onOpenResult}

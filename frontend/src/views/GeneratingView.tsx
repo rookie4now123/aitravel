@@ -155,7 +155,7 @@ export function computeGenerationProgress(
   }
 
   return {
-    percent: Math.min(percent, 96),
+    percent: Math.min(percent, 97),
     phaseLabel,
     activePhaseIndex,
   }
@@ -174,6 +174,7 @@ type Props = {
   completedItinerary: Itinerary | null
   errorMessage: string | null
   tripLabel?: string | null
+  onCancel?: () => void
   onBackToChat: () => void
   onCompleteJump: (itinerary: Itinerary) => void
 }
@@ -185,6 +186,7 @@ export default function GeneratingView({
   completedItinerary,
   errorMessage,
   tripLabel,
+  onCancel,
   onBackToChat,
   onCompleteJump,
 }: Props) {
@@ -228,7 +230,11 @@ export default function GeneratingView({
       setActiveIndex(0)
       return
     }
-    if (activeIndex >= steps.length - 1) {
+    if (activeIndex >= steps.length) {
+      setActiveIndex(steps.length - 1)
+      return
+    }
+    if (activeIndex === steps.length - 1) {
       return
     }
 
@@ -260,23 +266,26 @@ export default function GeneratingView({
     return () => window.clearTimeout(timer)
   }, [isCompletedReady, completedItinerary])
 
+  const safeActiveIndex =
+    steps.length === 0 ? -1 : Math.min(activeIndex, steps.length - 1)
+
   const stepsThroughCurrent = useMemo(() => {
-    if (activeIndex < 0) {
+    if (safeActiveIndex < 0) {
       return []
     }
-    return steps.slice(0, activeIndex + 1)
-  }, [steps, activeIndex])
+    return steps.slice(0, safeActiveIndex + 1)
+  }, [steps, safeActiveIndex])
 
   const currentStep = useMemo(() => {
-    if (activeIndex < 0 || activeIndex >= steps.length) {
+    if (safeActiveIndex < 0 || safeActiveIndex >= steps.length) {
       return null
     }
-    const raw = steps[activeIndex]
+    const raw = steps[safeActiveIndex]
     if (isCompletedReady && raw.status === 'running') {
       return { ...raw, status: 'done' as const }
     }
     return raw
-  }, [steps, activeIndex, isCompletedReady])
+  }, [steps, safeActiveIndex, isCompletedReady])
 
   const progress = useMemo(
     () => computeGenerationProgress(stepsThroughCurrent, isCompletedReady, t),
@@ -343,9 +352,21 @@ export default function GeneratingView({
               </span>
             </div>
 
-            <span className="text-sm font-mono font-semibold text-[var(--miro-ink-deep)]">
-              {progress.percent}%
-            </span>
+            <div className="flex items-center gap-2.5">
+              {onCancel && !isCompletedReady && !errorMessage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={onCancel}
+                >
+                  {t('common.cancel')}
+                </Button>
+              )}
+              <span className="text-sm font-mono font-semibold text-[var(--miro-ink-deep)]">
+                {progress.percent}%
+              </span>
+            </div>
           </div>
 
           <div className="space-y-1.5">

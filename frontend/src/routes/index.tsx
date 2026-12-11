@@ -28,11 +28,23 @@ export const Route = createFileRoute('/')({
 
 function TripPlannerRoute() {
   const { view, trip_id } = Route.useSearch()
+  const navigate = Route.useNavigate()
+
   return (
     <>
       <TripPlannerApp
         initialView={view ?? 'home'}
         initialTripId={trip_id ?? null}
+        onRouteChange={(nextView, nextTripId, replace = false) => {
+          void navigate({
+            search: {
+              view: nextView === 'home' ? undefined : nextView,
+              trip_id:
+                nextView === 'result' && nextTripId ? nextTripId : undefined,
+            },
+            replace,
+          })
+        }}
       />
       <Toaster />
     </>

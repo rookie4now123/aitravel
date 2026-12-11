@@ -54,10 +54,20 @@ export default function AiAdjustmentCard({
     setQaSessionId(null)
   }, [itinerary.trip_id])
 
+  useEffect(() => {
+    if (editScope === 'ask_question') {
+      return
+    }
+    const exists = itinerary.days.some((d) => `day_${d.day_index}` === editScope)
+    if (!exists) {
+      setEditScope(`day_${itinerary.days[0]?.day_index ?? 1}`)
+    }
+  }, [editScope, itinerary.days])
+
   async function handleEditOrQuestion() {
     const instruction = editInstruction.trim()
     if (!instruction) {
-      toast.warning('Please enter an adjustment instruction or question.')
+      toast.warning(t('result.enterAdjustmentWarning'))
       return
     }
 
@@ -92,7 +102,7 @@ export default function AiAdjustmentCard({
           )
           onUpdated(res.itinerary, changedDay?.day_index ?? null)
         }
-        toast.success('Assistant replied.')
+        toast.success(t('result.assistantReplied'))
       } else {
         const updatedItinerary = await editTrip({
           trip_id: itinerary.trip_id,
@@ -108,15 +118,12 @@ export default function AiAdjustmentCard({
         const match = /^day_(\d+)$/.exec(editScope)
         const editedDayIndex = match ? Number(match[1]) : null
         onUpdated(updatedItinerary, editedDayIndex)
-        toast.success('Itinerary adjusted!')
+        toast.success(t('result.itineraryAdjusted'))
       }
     } catch (error) {
       console.error(error)
       toast.error(
-        extractApiErrorMessage(
-          error,
-          'Failed to process request. Please try again.',
-        ),
+        extractApiErrorMessage(error, t('result.adjustmentFailed')),
       )
     } finally {
       setEditing(false)
@@ -195,7 +202,7 @@ export default function AiAdjustmentCard({
                 className="rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] p-3.5 text-sm space-y-1.5"
               >
                 <div className="text-xs font-semibold text-[var(--miro-blue)]">
-                  You: {item.question}
+                  {t('result.youPrefix')} {item.question}
                 </div>
                 <div className="text-[var(--miro-ink)] whitespace-pre-wrap leading-relaxed">
                   {item.answer}

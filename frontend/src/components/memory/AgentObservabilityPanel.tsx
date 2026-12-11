@@ -45,7 +45,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
         setMetrics(metricsRes.value)
       } else {
         console.error(metricsRes.reason)
-        toast.error('Failed to fetch agent metrics.')
+        toast.error(t('memory.fetchMetricsError'))
       }
       if (quotaRes.status === 'fulfilled') {
         setQuota(quotaRes.value)
@@ -135,11 +135,10 @@ export default function AgentObservabilityPanel({ active }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)]">
-                  Public Guardrails &amp; Daily Quota
+                  {t('memory.guardrailsTitle')}
                 </h4>
                 <p className="text-xs text-[var(--miro-slate)]">
-                  Per-IP rate limits and global daily token/USD kill switch
-                  (resets 00:00 UTC)
+                  {t('memory.guardrailsSubtitle')}
                 </p>
               </div>
               <span
@@ -152,19 +151,19 @@ export default function AgentObservabilityPanel({ active }: Props) {
                 }`}
               >
                 {!quota.quota_enabled
-                  ? 'Enforcement Disabled'
+                  ? t('memory.enforcementDisabled')
                   : quota.global_daily_limit_reason === 'daily_usage_limit'
-                    ? 'Hit Total Daily Limit'
+                    ? t('memory.hitDailyLimit')
                     : quota.global_kill_switch_active
-                      ? 'Kill Switch Active'
-                      : 'Guardrails Active'}
+                      ? t('memory.killSwitchActive')
+                      : t('memory.guardrailsActive')}
               </span>
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
-                  IP Free Plans Left
+                  {t('memory.ipFreePlansLeft')}
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   {quota.plans_remaining_today} / {quota.daily_free_plans_limit}
@@ -172,7 +171,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
               </div>
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
-                  IP Hourly Chat Left
+                  {t('memory.ipHourlyChatLeft')}
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   {quota.chat_remaining_this_hour} / {quota.hourly_chat_limit}
@@ -180,7 +179,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
               </div>
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
-                  Total Daily Usage
+                  {t('memory.totalDailyUsage')}
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   {(quota.global_daily_requests_used ?? 0).toLocaleString()} /{' '}
@@ -189,7 +188,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
               </div>
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
-                  Global Daily Tokens
+                  {t('memory.globalDailyTokens')}
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   {quota.global_daily_tokens_used.toLocaleString()} /{' '}
@@ -198,7 +197,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
               </div>
               <div className="rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-canvas)] p-3.5">
                 <div className="text-[var(--miro-slate)]">
-                  Global Daily Spend
+                  {t('memory.globalDailySpend')}
                 </div>
                 <div className="text-lg font-semibold text-[var(--miro-ink-deep)] mt-0.5">
                   ${quota.global_daily_cost_usd.toFixed(4)} / $
@@ -211,7 +210,7 @@ export default function AgentObservabilityPanel({ active }: Props) {
 
         <div>
           <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)] mb-3">
-            5-Tool Usage Breakdown
+            {t('memory.toolUsageBreakdown')}
           </h4>
           <div className="space-y-3">
             {toolNames.map((toolName, toolIdx) => {
@@ -249,12 +248,11 @@ export default function AgentObservabilityPanel({ active }: Props) {
 
         <div>
           <h4 className="text-sm font-semibold text-[var(--miro-ink-deep)] mb-3">
-            Recent Agent Runs
+            {t('memory.recentAgentRuns')}
           </h4>
           {!metrics || metrics.recent_runs.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[var(--miro-hairline-strong)] bg-[var(--miro-surface-soft)] p-5 text-sm text-[var(--miro-slate)]">
-              No agent runs recorded in this server session yet. Generate a trip
-              or chat with the AI Agent on the Workspace page!
+              {t('memory.noRunsYet')}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-[var(--miro-hairline)]">

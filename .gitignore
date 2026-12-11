@@ -25,7 +25,7 @@ htmlcov/
 .venv/
 venv/
 env/
-
+aitravel-src-only/
 # Backend runtime data
 backend/db/*.sqlite3
 backend/db/*.sqlite3-journal

@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
 import LanguageSwitcher from '../layout/LanguageSwitcher'
+import ThemeDropdown from '../layout/ThemeDropdown'
+import type { ThemeMode } from '../../utils/theme'
 import { getChatSession, streamChatWithAgent } from '../../services/api'
 import type {
   AgentChatResponse,
@@ -75,6 +77,10 @@ type Props = {
   guestMemoryStrings: string[]
   chatSessionId: string | null
   latestItinerary: Itinerary | null
+  themeMode?: ThemeMode
+  onChangeThemeMode?: (mode: ThemeMode) => void
+  onShowHistory?: () => void
+  onShowMemory?: () => void
   onChatSessionChange: (sessionId: string | null) => void
   onGenerated: (
     itinerary: Itinerary,
@@ -101,6 +107,10 @@ export default function AiLandingScreen({
   guestMemoryStrings,
   chatSessionId,
   latestItinerary,
+  themeMode,
+  onChangeThemeMode,
+  onShowHistory,
+  onShowMemory,
   onChatSessionChange,
   onGenerated,
   onOpenResult,
@@ -133,6 +143,10 @@ export default function AiLandingScreen({
   const chatFeedRef = useRef<HTMLDivElement | null>(null)
   const slotsContainerRef = useRef<HTMLDivElement | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const chatHistoryRef = useRef(chatHistory)
+  chatHistoryRef.current = chatHistory
+  const isChatStreamingRef = useRef(isChatStreaming)
+  isChatStreamingRef.current = isChatStreaming
   const readyBarRef = useRef<HTMLDivElement | null>(null)
   const readyBadgeRef = useRef<HTMLDivElement | null>(null)
   const readyTitleRef = useRef<HTMLDivElement | null>(null)
@@ -144,16 +158,26 @@ export default function AiLandingScreen({
     onSessionStateChange?.(isDialogueOpen)
   }, [isDialogueOpen, onSessionStateChange])
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort()
+    }
+  }, [])
+
   // Restore existing chat session if present
   useEffect(() => {
-    if (!chatSessionId || chatHistory.length > 0) {
+    if (!chatSessionId || chatHistory.length > 0 || isChatStreaming) {
       return
     }
     let cancelled = false
     async function restoreChat() {
       try {
         const res = await getChatSession(chatSessionId as string)
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          !isChatStreamingRef.current &&
+          chatHistoryRef.current.length === 0
+        ) {
           setChatHistory(res.history)
           setChatSlots(res.extracted_slots)
           setMissingMandatory(res.missing_mandatory)
@@ -169,7 +193,7 @@ export default function AiLandingScreen({
     return () => {
       cancelled = true
     }
-  }, [chatSessionId, chatHistory.length, onChatSessionChange])
+  }, [chatSessionId, chatHistory.length, isChatStreaming, onChatSessionChange])
 
   // Close origin dropdown and suggestions popover on outside pointerdown or Escape
   useEffect(() => {
@@ -433,31 +457,52 @@ export default function AiLandingScreen({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {onShowHistory && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onShowHistory}
+            >
+              {t('nav.savedTrips')}
+            </Button>
+          )}
+          {onShowMemory && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onShowMemory}
+            >
+              {t('nav.preferencesMetrics')}
+            </Button>
+          )}
+          {themeMode && onChangeThemeMode && (
+            <ThemeDropdown themeMode={themeMode} onChange={onChangeThemeMode} />
+          )}
           <LanguageSwitcher compact />
+          {latestItinerary && (
+            <Button
+              type="button"
+              size="sm"
+              variant="blue"
+              onClick={handleOpenBoardFromReadyBar}
+            >
+              {t('landing.openTripBoard')}
+            </Button>
+          )}
           {isDialogueOpen && (
-            <>
-              {chatItineraryReady && latestItinerary && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="blue"
-                  onClick={handleOpenBoardFromReadyBar}
-                >
-                  {t('landing.openTripBoard')}
-                </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={isChatStreaming}
-                onClick={handleResetSession}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {t('landing.newTrip')}
-              </Button>
-            </>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isChatStreaming}
+              onClick={handleResetSession}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t('landing.newTrip')}
+            </Button>
           )}
         </div>
       </div>

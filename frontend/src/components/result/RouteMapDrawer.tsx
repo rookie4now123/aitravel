@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
@@ -32,6 +32,8 @@ export function RouteMapDrawer({
   onSelectDay,
 }: Props) {
   const { t } = useTranslation()
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
 
   const visiblePinCount = useMemo(() => {
     const filtered = points.filter(
@@ -47,6 +49,14 @@ export function RouteMapDrawer({
     if (!isOpen) {
       return
     }
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
@@ -55,6 +65,9 @@ export function RouteMapDrawer({
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      previousFocusRef.current?.focus()
+      previousFocusRef.current = null
     }
   }, [isOpen, onClose])
 
@@ -88,6 +101,7 @@ export function RouteMapDrawer({
           </div>
 
           <Button
+            ref={closeButtonRef}
             type="button"
             variant="outline"
             size="sm"

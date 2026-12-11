@@ -26,6 +26,14 @@ export const CARD_PASTEL_ACCENTS = [
   'bg-[#4262ff]',
 ]
 
+function getTripAccentClass(tripId: string): string {
+  let hash = 0
+  for (let i = 0; i < tripId.length; i += 1) {
+    hash = (hash * 31 + tripId.charCodeAt(i)) | 0
+  }
+  return CARD_PASTEL_ACCENTS[Math.abs(hash) % CARD_PASTEL_ACCENTS.length]
+}
+
 export type OpenTripOptions = {
   accentClass?: string
   transitionOrigin?: CardExpansionOrigin
@@ -81,6 +89,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
   const exitingTimerRef = useRef<number | null>(null)
   const pendingGridReflowRef = useRef<PendingGridReflow | null>(null)
   const mountedRef = useRef(true)
+  const listRequestIdRef = useRef(0)
   const openRequestIdRef = useRef(0)
 
   const cancelGridAnimations = useCallback(() => {
@@ -101,6 +110,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      listRequestIdRef.current += 1
       openRequestIdRef.current += 1
       cancelGridAnimations()
       clearExitingState()
@@ -112,17 +122,26 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
   }, [activeUserId])
 
   async function loadTrips() {
+    const requestId = ++listRequestIdRef.current
     setLoading(true)
     try {
       const response = await listTrips(
         onlyMyTrips && activeUserId ? activeUserId : null,
       )
+      if (!mountedRef.current || listRequestIdRef.current !== requestId) {
+        return
+      }
       setItems(response.items)
     } catch (error) {
+      if (!mountedRef.current || listRequestIdRef.current !== requestId) {
+        return
+      }
       console.error(error)
-      toast.error('Failed to load history list.')
+      toast.error(t('history.loadError'))
     } finally {
-      setLoading(false)
+      if (mountedRef.current && listRequestIdRef.current === requestId) {
+        setLoading(false)
+      }
     }
   }
 
@@ -142,13 +161,13 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
           titleElement: titleRefs.current.get(tripId) ?? null,
         },
       })
-      toast.success('Loaded saved trip itinerary.')
+      toast.success(t('history.openSuccess'))
     } catch (error) {
       if (!mountedRef.current || openRequestIdRef.current !== requestId) {
         return
       }
       console.error(error)
-      toast.error('Failed to read trip details.')
+      toast.error(t('history.openError'))
     } finally {
       if (mountedRef.current && openRequestIdRef.current === requestId) {
         setOpeningTripId('')
@@ -177,7 +196,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
       string,
       { rect: GridRectSnapshot; item: TripSummaryItem; accentBar: string }
     >()
-    filteredItems.forEach((item, idx) => {
+    filteredItems.forEach((item) => {
       const el = cardRefs.current.get(item.trip_id)
       if (!el?.isConnected) {
         return
@@ -191,7 +210,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
           height: r.height,
         },
         item,
-        accentBar: CARD_PASTEL_ACCENTS[idx % CARD_PASTEL_ACCENTS.length],
+        accentBar: getTripAccentClass(item.trip_id),
       })
     })
     pendingGridReflowRef.current = {
@@ -211,10 +230,10 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
       captureGridSnapshot()
       setItems((prev) => prev.filter((item) => item.trip_id !== tripId))
       setConfirmDeleteId('')
-      toast.success('Trip deleted from history.')
+      toast.success(t('history.deleteSuccess'))
     } catch (error) {
       console.error(error)
-      toast.error('Failed to delete trip.')
+      toast.error(t('history.deleteError'))
     } finally {
       if (mountedRef.current) {
         setDeletingTripId('')
@@ -384,13 +403,13 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
       <div className="flex flex-wrap justify-between items-end gap-4 pb-6 border-b border-[var(--miro-hairline-soft)]">
         <div className="space-y-1.5">
           <span className="inline-block rounded-full bg-[var(--miro-teal-light)] px-3 py-1 text-xs font-semibold text-[var(--miro-moss-dark)]">
-            Trip Boards
+            {t('history.badge')}
           </span>
           <h1 className="text-3xl sm:text-[36px] font-medium tracking-[-0.5px] leading-[1.2] text-[var(--miro-ink-deep)]">
             {t('history.title')}
           </h1>
           <p className="text-sm text-[var(--miro-slate)]">
-            Browse, reopen, or clean up your saved multi-city boards.
+            {t('history.subtitle')}
           </p>
         </div>
 
@@ -410,11 +429,12 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
               size="sm"
               variant={onlyMyTrips ? 'default' : 'outline'}
               onClick={() => {
-                captureGridSnapshot()
                 setOnlyMyTrips((prev) => !prev)
               }}
             >
-              {onlyMyTrips ? `Mine (${activeUserId})` : 'All Users'}
+              {onlyMyTrips
+                ? t('history.mine', { userId: activeUserId })
+                : t('history.allUsers')}
             </Button>
           )}
           <Button type="button" size="sm" variant="outline" onClick={loadTrips}>
@@ -490,7 +510,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                           </span>
                         </CardTitle>
                         <p className="text-xs text-[var(--miro-stone)]">
-                          Updated{' '}
+                          {t('history.updatedPrefix')}{' '}
                           {formatTimestamp(
                             entry.item.updated_at || entry.item.created_at,
                           )}
@@ -516,12 +536,11 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
             </div>
           ) : (
             <div className="relative grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredItems.map((item, idx) => {
+              {filteredItems.map((item) => {
                 const isConfirming = confirmDeleteId === item.trip_id
                 const isOpening = openingTripId === item.trip_id
                 const isDeleting = deletingTripId === item.trip_id
-                const accentBar =
-                  CARD_PASTEL_ACCENTS[idx % CARD_PASTEL_ACCENTS.length]
+                const accentBar = getTripAccentClass(item.trip_id)
 
                 return (
                   <Card
@@ -568,7 +587,7 @@ export default function History({ active, activeUserId, onOpenTrip }: Props) {
                           )}
                         </CardTitle>
                         <p className="text-xs text-[var(--miro-stone)]">
-                          Updated{' '}
+                          {t('history.updatedPrefix')}{' '}
                           {formatTimestamp(item.updated_at || item.created_at)}
                         </p>
                       </CardHeader>

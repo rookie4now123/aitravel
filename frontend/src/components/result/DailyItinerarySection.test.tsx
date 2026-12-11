@@ -364,3 +364,34 @@ describe('DailyItinerarySection enhanced cards & map trigger', () => {
     )
   })
 })
+
+describe('DailyItinerarySection header hover affordance & click targets', () => {
+  it('toggles day when clicking the date area, keeps Focus Map independent, and shows hover hint only when collapsed', () => {
+    const onFocusDayOnMap = vi.fn()
+    render(
+      <DailyItinerarySection
+        itinerary={SAMPLE_ITINERARY}
+        weatherByCity={{}}
+        selectedMapDay="all"
+        focusableDays={new Set([1, 2, 3, 4])}
+        onFocusDayOnMap={onFocusDayOnMap}
+      />,
+    )
+
+    const day3Toggle = screen.getByRole('button', { name: /Day 3 Highlights/i })
+    expect(day3Toggle.getAttribute('aria-expanded')).toBe('false')
+    // Collapsed Days 3 & 4 show the hover hint; Days 1 & 2 are open
+    expect(screen.getAllByText('Click to view →')).toHaveLength(2)
+
+    // Clicking the date text on Day 3's header toggles Day 3 open
+    fireEvent.click(screen.getByText('12-13'))
+    expect(day3Toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getAllByText('Click to view →')).toHaveLength(1)
+
+    // Clicking Focus Map on Day 3 calls onFocusDayOnMap without collapsing Day 3
+    const focusButtons = screen.getAllByRole('button', { name: 'Focus Map' })
+    fireEvent.click(focusButtons[2])
+    expect(onFocusDayOnMap).toHaveBeenCalledWith(3)
+    expect(day3Toggle.getAttribute('aria-expanded')).toBe('true')
+  })
+})
