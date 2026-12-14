@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { clearStreetRouteCache } from '../utils/streetRouting'
 import TripRouteMap from './TripRouteMap'
 
 function stubMatchMedia(reduced: boolean) {
@@ -76,6 +86,7 @@ function installFakeLeaflet() {
         setLatLngs: vi.fn((next: any[]) => {
           entry.coords = next
         }),
+        on: vi.fn(),
         addTo: vi.fn(),
       }
     }),
@@ -90,6 +101,7 @@ function installFakeLeaflet() {
         return {
           bindPopup: vi.fn(),
           addTo: vi.fn(),
+          on: vi.fn(),
           setLatLng: vi.fn((next: [number, number]) => {
             entry.coord = next
           }),
@@ -111,6 +123,7 @@ function installFakeLeaflet() {
 
 afterEach(() => {
   vi.useRealTimers()
+  clearStreetRouteCache()
   cleanup()
   delete window.L
   vi.unstubAllGlobals()
@@ -121,6 +134,10 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
   it('renders day filter tabs from dayCities and validLegs even if spot coordinates are missing', () => {
     render(
       <TripRouteMap
+        routingBaseUrls={{
+          foot: 'http://127.0.0.1:9/routed-foot/route/v1/foot',
+          car: 'http://127.0.0.1:9/routed-car/route/v1/driving',
+        }}
         points={[]}
         intercityLegs={[
           {
@@ -165,6 +182,10 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
 
     render(
       <TripRouteMap
+        routingBaseUrls={{
+          foot: 'http://127.0.0.1:9/routed-foot/route/v1/foot',
+          car: 'http://127.0.0.1:9/routed-car/route/v1/driving',
+        }}
         points={[
           {
             key: 'hotel-1',
@@ -218,6 +239,18 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
       await Promise.resolve()
     })
 
+    // Tile layer loads via backend proxy without exposing Carto keys in URL
+    expect(window.L.tileLayer).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /\/maps\/tiles\/voyager\/\{z\}\/\{x\}\/\{y\}\{r\}\.png$/,
+      ),
+      expect.objectContaining({ maxZoom: 20 }),
+    )
+    const tileUrl = (window.L.tileLayer as ReturnType<typeof vi.fn>).mock
+      .calls[0]?.[0] as string
+    expect(tileUrl).not.toContain('key=')
+    expect(tileUrl).not.toContain('basemaps.cartocdn.com')
+
     // Flowing flight arc class applied
     expect(
       leaflet.polylines.some(
@@ -225,8 +258,16 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
       ),
     ).toBe(true)
 
-    // Selecting Day 1 adds teal Hotel -> Spot flow line and focused pin radar ring
+    // Selecting Day 1 recommends Drive (>2.5km hop) and toggling Walk draws teal Hotel -> Spot flow line
     fireEvent.click(screen.getByText('Day 1 · Barcelona'))
+    expect(
+      leaflet.polylines.some(
+        (p) =>
+          p.options.className === 'miro-map-local-flow' &&
+          p.options.color === '#4262ff',
+      ),
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /Walk/i }))
     expect(
       leaflet.polylines.some(
         (p) =>
@@ -240,8 +281,8 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
       ),
     ).toBe(true)
 
-    // Start cinematic playback
-    const playBtn = screen.getByRole('button', { name: /Play Trip/i })
+    // Start single-day cinematic playback
+    const playBtn = screen.getByRole('button', { name: /Play Day 1/i })
     fireEvent.click(playBtn)
 
     expect(screen.getByText('Step 1 / 2')).toBeTruthy()
@@ -274,10 +315,10 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
     expect(vehicleMarkers.length).toBeGreaterThan(0)
     expect(vehicleMarkers.every((m) => m.setIconCalls === 0)).toBe(true)
 
-    // Stop replay cleanly resets to idle and full route
+    // Stop single-day replay resets to idle while staying on Day 1
     fireEvent.click(screen.getByRole('button', { name: 'Stop replay' }))
-    expect(screen.getByRole('button', { name: /Play Trip/i })).toBeTruthy()
-    expect(onSelectDay).toHaveBeenLastCalledWith('all')
+    expect(screen.getByRole('button', { name: /Play Day 1/i })).toBeTruthy()
+    expect(onSelectDay).toHaveBeenLastCalledWith(1)
   })
 
   it('snaps playback immediately without rAF animation when prefers-reduced-motion is enabled', async () => {
@@ -287,6 +328,10 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
 
     render(
       <TripRouteMap
+        routingBaseUrls={{
+          foot: 'http://127.0.0.1:9/routed-foot/route/v1/foot',
+          car: 'http://127.0.0.1:9/routed-car/route/v1/driving',
+        }}
         points={[
           {
             key: 'hotel-1',
@@ -334,5 +379,158 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
       vi.advanceTimersByTime(1500)
     })
     expect(screen.getByRole('button', { name: /Play Trip/i })).toBeTruthy()
+  })
+
+  it('scopes playback to selected day, fetches OSRM street routes, and renders turn-by-turn guide', async () => {
+    stubMatchMedia(false)
+    const leaflet = installFakeLeaflet()
+    const onSelectDay = vi.fn()
+    const requests: string[] = []
+
+    const server = createServer((req, res) => {
+      requests.push(req.url ?? '')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          routes: [
+            {
+              legs: [
+                {
+                  distance: 1400,
+                  duration: 960,
+                  steps: [
+                    {
+                      name: 'Gran Via',
+                      distance: 1400,
+                      duration: 960,
+                      maneuver: { type: 'depart' },
+                      geometry: {
+                        coordinates: [
+                          [-3.7038, 40.4168],
+                          [-3.701, 40.419],
+                        ],
+                      },
+                    },
+                  ],
+                },
+                {
+                  distance: 850,
+                  duration: 600,
+                  steps: [
+                    {
+                      name: 'Calle de Alcalá',
+                      distance: 850,
+                      duration: 600,
+                      maneuver: { type: 'turn', modifier: 'right' },
+                      geometry: {
+                        coordinates: [
+                          [-3.701, 40.419],
+                          [-3.692, 40.415],
+                        ],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      )
+    })
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve())
+    })
+    const addr = server.address() as AddressInfo
+    const baseUrl = `http://127.0.0.1:${addr.port}`
+
+    try {
+      render(
+        <TripRouteMap
+          routingBaseUrls={{
+            foot: `${baseUrl}/routed-foot/route/v1/foot`,
+            car: `${baseUrl}/routed-car/route/v1/driving`,
+          }}
+          points={[
+            {
+              key: 'hotel-m1',
+              dayIndex: 1,
+              city: 'Madrid',
+              date: '2026-12-10',
+              theme: 'Center',
+              name: 'Hotel Gran Via',
+              address: 'Gran Via 10',
+              latitude: 40.4168,
+              longitude: -3.7038,
+              description: 'Hotel',
+              kind: 'hotel',
+            },
+            {
+              key: 'spot-m1',
+              dayIndex: 1,
+              city: 'Madrid',
+              date: '2026-12-10',
+              theme: 'Art',
+              name: 'Prado Museum',
+              address: 'Paseo del Prado',
+              latitude: 40.419,
+              longitude: -3.701,
+              description: 'Museum',
+              kind: 'spot',
+            },
+            {
+              key: 'meal-m1',
+              dayIndex: 1,
+              city: 'Madrid',
+              date: '2026-12-10',
+              theme: 'dinner',
+              name: 'Sobrino de Botín',
+              address: 'Calle Cuchilleros',
+              latitude: 40.415,
+              longitude: -3.692,
+              description: 'Dinner',
+              kind: 'meal',
+            },
+          ]}
+          onSelectDay={onSelectDay}
+        />,
+      )
+
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      fireEvent.click(screen.getByText('Day 1 · Madrid'))
+
+      expect(screen.getByRole('button', { name: /Play Day 1/i })).toBeTruthy()
+      expect(screen.getByText('🧭 Day 1 Guide (2 hops)')).toBeTruthy()
+
+      await waitFor(() => {
+        expect(screen.getByText(/16 min · 1.4 km/)).toBeTruthy()
+      })
+      expect(requests[0]).toContain('/routed-foot/route/v1/foot/')
+
+      // Expand turn-by-turn steps for the first hop
+      fireEvent.click(screen.getByText(/Hotel Gran Via → 1\. Prado Museum/i))
+      expect(screen.getByText('Head along Gran Via')).toBeTruthy()
+
+      // Switch to Drive mode and confirm OSRM car endpoint is called
+      fireEvent.click(screen.getByRole('button', { name: /Drive/i }))
+      await waitFor(() => {
+        expect(
+          requests.some((r) => r.includes('/routed-car/route/v1/driving/')),
+        ).toBe(true)
+      })
+
+      // Stopping single-day playback keeps the map scoped on Day 1
+      fireEvent.click(screen.getByRole('button', { name: /Play Day 1/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Stop replay' }))
+      expect(onSelectDay).toHaveBeenLastCalledWith(1)
+      expect(leaflet.polylines.length).toBeGreaterThan(0)
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve())
+      })
+    }
   })
 })

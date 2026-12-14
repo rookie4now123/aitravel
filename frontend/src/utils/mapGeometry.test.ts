@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildCurvedArcPoints,
+  buildDayWaypointChain,
   buildLocalPathPoints,
   buildTripPlaybackSteps,
   computeHeadingDegrees,
@@ -49,9 +50,20 @@ describe('mapGeometry utilities', () => {
     const end = samplePathAt(path, 1.5)
     expect(end.position).toEqual([10, 10])
     expect(end.trail[end.trail.length - 1]).toEqual([10, 10])
+
+    // Arc-length sampling keeps constant speed across uneven street vertices
+    const uneven: [number, number][] = [
+      [0, 0],
+      [0, 1],
+      [0, 2],
+      [0, 10],
+    ]
+    const half = samplePathAt(uneven, 0.5)
+    expect(half.position[0]).toBeCloseTo(0, 4)
+    expect(half.position[1]).toBeCloseTo(5, 2)
   })
 
-  it('orders inter-city legs, Hotel -> Spot local hops, excludes meals, and places return leg last', () => {
+  it('orders Hotel -> Breakfast -> Spots + Lunch -> Dinner, scopes playback, and applies routed paths', () => {
     const legs: TravelLeg[] = [
       {
         from_city: 'Warsaw',
@@ -105,6 +117,17 @@ describe('mapGeometry utilities', () => {
         kind: 'meal',
       },
       {
+        key: 'meal-0',
+        dayIndex: 1,
+        city: 'Barcelona',
+        date: '2026-12-10',
+        theme: 'breakfast',
+        name: 'Federal Café',
+        latitude: 41.377,
+        longitude: 2.165,
+        kind: 'meal',
+      },
+      {
         key: 'spot-1',
         dayIndex: 1,
         city: 'Barcelona',
@@ -128,16 +151,58 @@ describe('mapGeometry utilities', () => {
       },
     ]
 
+    const day1Chain = buildDayWaypointChain(
+      points.filter((p) => p.dayIndex === 1),
+    )
+    expect(day1Chain.map((w) => w.name)).toEqual([
+      'Hotel Arts',
+      'Federal Café',
+      'Barceloneta Beach',
+      'El Nacional',
+    ])
+
     const steps = buildTripPlaybackSteps(points, legs)
     expect(steps.map((s) => s.kind)).toEqual([
       'intercity',
+      'local',
+      'local',
       'local',
       'spot_only',
       'intercity',
     ])
     expect(steps[0].label).toBe('Warsaw → Barcelona')
-    expect(steps[1].label).toBe('Hotel Arts → Barceloneta Beach')
-    expect(steps[2].label).toBe('Sagrada Família')
-    expect(steps[3].label).toBe('Barcelona → Warsaw')
+    expect(steps[1].label).toBe('Hotel Arts → Federal Café')
+    expect(steps[2].label).toBe('Federal Café → Barceloneta Beach')
+    expect(steps[3].label).toBe('Barceloneta Beach → El Nacional')
+    expect(steps[4].label).toBe('Sagrada Família')
+    expect(steps[5].label).toBe('Barcelona → Warsaw')
+
+    const routedPaths = new Map([
+      [
+        'day-1-hop-0',
+        {
+          path: [
+            [41.3868, 2.1965] as [number, number],
+            [41.38, 2.18] as [number, number],
+            [41.377, 2.165] as [number, number],
+          ],
+          mode: 'car' as const,
+          distanceMeters: 2400,
+          durationSeconds: 480,
+        },
+      ],
+    ])
+    const day1Steps = buildTripPlaybackSteps(points, legs, {
+      scopeDay: 1,
+      routedPaths,
+    })
+    expect(day1Steps.map((s) => s.id)).toEqual([
+      'leg-0-Warsaw-Barcelona',
+      'day-1-hop-0',
+      'day-1-hop-1',
+      'day-1-hop-2',
+    ])
+    expect(day1Steps[1].kind === 'local' && day1Steps[1].travelMode).toBe('car')
+    expect(day1Steps[1].sublabel).toContain('Drive · 8 min · 2.4 km')
   })
 })

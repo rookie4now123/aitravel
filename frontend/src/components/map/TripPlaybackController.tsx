@@ -8,6 +8,7 @@ import { prefersReducedMotion } from '../../utils/motion'
 type Props = {
   map: any
   steps: TripPlaybackStep[]
+  scopeDay?: number | 'all'
   isDark: boolean
   externalStopSignal?: number
   onActiveDayChange?: (dayIndex: number | 'all') => void
@@ -60,6 +61,7 @@ function createArrivalRadarHtml(color: string): string {
 export default function TripPlaybackController({
   map,
   steps,
+  scopeDay = 'all',
   isDark,
   externalStopSignal = 0,
   onActiveDayChange,
@@ -78,12 +80,15 @@ export default function TripPlaybackController({
   const stepIndexRef = useRef(0)
   const onActiveDayChangeRef = useRef(onActiveDayChange)
   const onPlayingChangeRef = useRef(onPlayingChange)
+  const scopeDayRef = useRef<number | 'all'>(scopeDay)
+  const lockedScopeDayRef = useRef<number | 'all'>(scopeDay)
 
   statusRef.current = status
   speedRef.current = speed
   stepIndexRef.current = stepIndex
   onActiveDayChangeRef.current = onActiveDayChange
   onPlayingChangeRef.current = onPlayingChange
+  scopeDayRef.current = scopeDay
 
   const stepsSignature = useMemo(
     () => steps.map((s) => s.id).join('|'),
@@ -118,7 +123,7 @@ export default function TripPlaybackController({
       setStatus('idle')
       setStepIndex(0)
       onPlayingChangeRef.current?.(false)
-      if (resetMapToAll) {
+      if (resetMapToAll && lockedScopeDayRef.current === 'all') {
         onActiveDayChangeRef.current?.('all')
       }
     },
@@ -181,7 +186,9 @@ export default function TripPlaybackController({
       const reduced = prefersReducedMotion()
 
       if (step.kind === 'intercity') {
-        onActiveDayChangeRef.current?.('all')
+        if (lockedScopeDayRef.current === 'all') {
+          onActiveDayChangeRef.current?.('all')
+        }
         const bounds = L.latLngBounds(step.path)
         if (reduced) {
           map.fitBounds(bounds, { padding: [56, 56], animate: false })
@@ -189,7 +196,9 @@ export default function TripPlaybackController({
           map.flyToBounds(bounds, { padding: [56, 56], duration: 0.7 })
         }
       } else if (step.kind === 'local') {
-        onActiveDayChangeRef.current?.(step.dayIndex)
+        if (lockedScopeDayRef.current === 'all') {
+          onActiveDayChangeRef.current?.(step.dayIndex)
+        }
         const bounds = L.latLngBounds(step.path)
         if (reduced) {
           map.fitBounds(bounds, {
@@ -205,7 +214,9 @@ export default function TripPlaybackController({
           })
         }
       } else {
-        onActiveDayChangeRef.current?.(step.dayIndex)
+        if (lockedScopeDayRef.current === 'all') {
+          onActiveDayChangeRef.current?.(step.dayIndex)
+        }
         if (reduced) {
           map.setView(step.coord, 14, { animate: false })
         } else {
@@ -237,7 +248,12 @@ export default function TripPlaybackController({
         return
       }
 
-      const mode = step.kind === 'intercity' ? step.mode : 'walk'
+      const mode =
+        step.kind === 'intercity'
+          ? step.mode
+          : step.travelMode === 'car'
+            ? 'car'
+            : 'walk'
       const color =
         mode === 'flight'
           ? isDark
@@ -396,6 +412,7 @@ export default function TripPlaybackController({
       runStep(stepIndexRef.current, progressRef.current)
       return
     }
+    lockedScopeDayRef.current = scopeDayRef.current
     statusRef.current = 'playing'
     setStatus('playing')
     onPlayingChangeRef.current?.(true)
@@ -435,7 +452,9 @@ export default function TripPlaybackController({
             ? '🚗'
             : '⛴️'
       : activeStep.kind === 'local'
-        ? '🚶'
+        ? activeStep.travelMode === 'car'
+          ? '🚗'
+          : '🚶'
         : '📍'
 
   return (
@@ -462,7 +481,7 @@ export default function TripPlaybackController({
             ) : (
               <>
                 <Play className="h-3.5 w-3.5" />
-                Play Trip
+                {scopeDay === 'all' ? 'Play Trip' : `Play Day ${scopeDay}`}
               </>
             )}
           </Button>

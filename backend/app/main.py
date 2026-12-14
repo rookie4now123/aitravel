@@ -5,6 +5,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.routes.maps import close_tile_http_client
 from app.api.v1.endpoints import api_router
 from app.core.config import (
     CORS_ORIGINS,
@@ -43,6 +44,7 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        await close_tile_http_client()
         close_redis_client()
 
 

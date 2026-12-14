@@ -4,23 +4,39 @@ import {
   SegmentedPillGroup,
   useSegmentedPillItem,
 } from '@/components/ui/SegmentedPillGroup'
+import { API_BASE_URL } from '../services/api'
 import type { TravelLeg } from '../types'
 import {
   buildCurvedArcPoints,
+  buildDayWaypointChain,
   buildLocalPathPoints,
   buildTripPlaybackSteps,
 } from '../utils/mapGeometry'
-import type { LatLngTuple } from '../utils/mapGeometry'
+import type {
+  DayWaypoint,
+  LatLngTuple,
+  RoutedPathOverride,
+} from '../utils/mapGeometry'
 import { prefersReducedMotion } from '../utils/motion'
+import {
+  fetchStreetRouteLegs,
+  formatDistance,
+  formatDuration,
+  googleMapsDirectionsUrl,
+  suggestLandMode,
+} from '../utils/streetRouting'
+import type {
+  LandTravelMode,
+  OsrmEndpointBases,
+  RoutedLeg,
+} from '../utils/streetRouting'
 import TripPlaybackController from './map/TripPlaybackController'
 
 const EMPTY_LEGS: TravelLeg[] = []
 
-const CARTO_KEY_SUFFIX = import.meta.env.VITE_CARTO_API_KEY
-  ? `?key=${encodeURIComponent(import.meta.env.VITE_CARTO_API_KEY)}`
-  : ''
-const CARTO_LIGHT_URL = `https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png${CARTO_KEY_SUFFIX}`
-const CARTO_DARK_URL = `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png${CARTO_KEY_SUFFIX}`
+const TILE_API_BASE = API_BASE_URL.replace(/\/+$/, '')
+const CARTO_LIGHT_URL = `${TILE_API_BASE}/maps/tiles/voyager/{z}/{x}/{y}{r}.png`
+const CARTO_DARK_URL = `${TILE_API_BASE}/maps/tiles/dark_all/{z}/{x}/{y}{r}.png`
 const LEAFLET_CSS_SRI = 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='
 const LEAFLET_JS_SRI = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='
 const CARTO_ATTRIBUTION =
@@ -129,6 +145,7 @@ type Props = {
   selectedDay?: number | 'all'
   onSelectDay?: (day: number | 'all') => void
   height?: string
+  routingBaseUrls?: OsrmEndpointBases
 }
 
 let leafletLoadPromise: Promise<void> | null = null
@@ -257,6 +274,7 @@ export default function TripRouteMap({
   selectedDay: controlledDay,
   onSelectDay,
   height = '380px',
+  routingBaseUrls,
 }: Props) {
   const mapContainer = useRef<HTMLDivElement | null>(null)
   const mapInstance = useRef<any>(null)
@@ -264,6 +282,7 @@ export default function TripRouteMap({
   const appliedTileThemeRef = useRef<boolean | null>(null)
   const overlayLayer = useRef<any>(null)
   const hasFittedInitialView = useRef(false)
+  const lastFittedViewKeyRef = useRef('')
   const [internalDay, setInternalDay] = useState<number | 'all'>('all')
   const [recenterTick, setRecenterTick] = useState(0)
   const [stopPlaybackSignal, setStopPlaybackSignal] = useState(0)
@@ -272,8 +291,34 @@ export default function TripRouteMap({
   const [loadError, setLoadError] = useState('')
   const [ready, setReady] = useState(false)
   const [isDark, setIsDark] = useState<boolean>(detectDarkMode)
+  const [landModeOverride, setLandModeOverride] =
+    useState<LandTravelMode | null>(null)
+  const [dayRoutedLegs, setDayRoutedLegs] = useState<RoutedLeg[]>([])
+  const [carIntercityRoutes, setCarIntercityRoutes] = useState<
+    Map<string, RoutedPathOverride>
+  >(() => new Map())
+  const [routingLoading, setRoutingLoading] = useState(false)
+  const [highlightedLegIdx, setHighlightedLegIdx] = useState<number | null>(
+    null,
+  )
+  const [expandedGuideLegIdx, setExpandedGuideLegIdx] = useState<number | null>(
+    null,
+  )
+  const [showRouteGuide, setShowRouteGuide] = useState(true)
+  const [replayScopeDay, setReplayScopeDay] = useState<number | 'all' | null>(
+    null,
+  )
 
   const activeDay = controlledDay ?? internalDay
+  const activeDayRef = useRef<number | 'all'>(activeDay)
+  activeDayRef.current = activeDay
+
+  const handlePlayingChange = useCallback((playing: boolean) => {
+    setIsReplaying(playing)
+    setReplayScopeDay((prev) =>
+      playing ? (prev ?? activeDayRef.current) : null,
+    )
+  }, [])
   const setDay = (val: number | 'all') => {
     setInternalDay(val)
     onSelectDay?.(val)
@@ -326,9 +371,131 @@ export default function TripRouteMap({
     [intercityLegs],
   )
 
+  const activeDayChain = useMemo<DayWaypoint[]>(() => {
+    if (activeDay === 'all') {
+      return []
+    }
+    return buildDayWaypointChain(
+      validPoints.filter((p) => p.dayIndex === activeDay),
+    )
+  }, [activeDay, validPoints])
+
+  const effectiveLandMode = useMemo<LandTravelMode>(() => {
+    if (landModeOverride) {
+      return landModeOverride
+    }
+    return suggestLandMode(activeDayChain.map((w) => w.coord))
+  }, [activeDayChain, landModeOverride])
+
+  useEffect(() => {
+    setLandModeOverride(null)
+    setHighlightedLegIdx(null)
+    setExpandedGuideLegIdx(null)
+  }, [activeDay])
+
+  useEffect(() => {
+    if (activeDay === 'all' || activeDayChain.length < 2) {
+      setDayRoutedLegs([])
+      setRoutingLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setRoutingLoading(true)
+    void fetchStreetRouteLegs(
+      activeDayChain.map((w) => w.coord),
+      effectiveLandMode,
+      controller.signal,
+      routingBaseUrls,
+    ).then((legs) => {
+      if (!controller.signal.aborted) {
+        setDayRoutedLegs(legs ?? [])
+        setRoutingLoading(false)
+      }
+    })
+    return () => controller.abort()
+  }, [activeDay, activeDayChain, effectiveLandMode, routingBaseUrls])
+
+  useEffect(() => {
+    const carLegs = validLegs
+      .map((leg, idx) => ({ leg, idx }))
+      .filter(({ leg }) => (leg.mode || '').toLowerCase() === 'car')
+    if (carLegs.length === 0) {
+      setCarIntercityRoutes(new Map())
+      return
+    }
+    const controller = new AbortController()
+    void Promise.all(
+      carLegs.map(async ({ leg, idx }) => {
+        const res = await fetchStreetRouteLegs(
+          [
+            [leg.from_latitude as number, leg.from_longitude as number],
+            [leg.to_latitude as number, leg.to_longitude as number],
+          ],
+          'car',
+          controller.signal,
+          routingBaseUrls,
+        )
+        return {
+          key: `leg-${idx}-${leg.from_city}-${leg.to_city}`,
+          routed: res?.[0] ?? null,
+        }
+      }),
+    ).then((entries) => {
+      if (controller.signal.aborted) {
+        return
+      }
+      const next = new Map<string, RoutedPathOverride>()
+      for (const { key, routed } of entries) {
+        if (routed) {
+          next.set(key, {
+            path: routed.path,
+            mode: 'car',
+            distanceMeters: routed.distanceMeters,
+            durationSeconds: routed.durationSeconds,
+          })
+        }
+      }
+      setCarIntercityRoutes(next)
+    })
+    return () => controller.abort()
+  }, [routingBaseUrls, validLegs])
+
+  const routedPathsForPlayback = useMemo(() => {
+    const map = new Map<string, RoutedPathOverride>(carIntercityRoutes)
+    if (activeDay !== 'all') {
+      dayRoutedLegs.forEach((leg, idx) => {
+        map.set(`day-${activeDay}-hop-${idx}`, {
+          path: leg.path,
+          mode: leg.mode,
+          distanceMeters: leg.distanceMeters,
+          durationSeconds: leg.durationSeconds,
+        })
+      })
+    }
+    return map
+  }, [activeDay, carIntercityRoutes, dayRoutedLegs])
+
+  const playbackScopeDay = replayScopeDay ?? activeDay
   const playbackSteps = useMemo(
-    () => buildTripPlaybackSteps(validPoints, validLegs),
-    [validPoints, validLegs],
+    () =>
+      buildTripPlaybackSteps(validPoints, validLegs, {
+        scopeDay: playbackScopeDay,
+        routedPaths: routedPathsForPlayback,
+      }),
+    [playbackScopeDay, routedPathsForPlayback, validLegs, validPoints],
+  )
+
+  const dataSignature = useMemo(
+    () =>
+      `${validPoints
+        .map((p) => `${p.key}:${p.latitude},${p.longitude}`)
+        .join('|')}::${validLegs
+        .map(
+          (l) =>
+            `${l.from_city}-${l.to_city}:${l.departure_day ?? ''}:${l.from_latitude},${l.from_longitude}-${l.to_latitude},${l.to_longitude}`,
+        )
+        .join('|')}`,
+    [validLegs, validPoints],
   )
 
   const dayTabs = useMemo(() => {
@@ -381,6 +548,7 @@ export default function TripRouteMap({
       appliedTileThemeRef.current = null
       overlayLayer.current = null
       hasFittedInitialView.current = false
+      lastFittedViewKeyRef.current = ''
     }
   }, [])
 
@@ -429,7 +597,6 @@ export default function TripRouteMap({
             initialDark ? CARTO_DARK_URL : CARTO_LIGHT_URL,
             {
               attribution: CARTO_ATTRIBUTION,
-              subdomains: 'abcd',
               maxZoom: 20,
             },
           ).addTo(map)
@@ -476,7 +643,6 @@ export default function TripRouteMap({
       mapInstance.current.removeLayer(tileLayerRef.current)
       tileLayerRef.current = window.L.tileLayer(nextUrl, {
         attribution: CARTO_ATTRIBUTION,
-        subdomains: 'abcd',
         maxZoom: 20,
       }).addTo(mapInstance.current)
     }
@@ -582,7 +748,12 @@ export default function TripRouteMap({
         const pairIdx = seenPairs.get(pairKey) ?? 0
         seenPairs.set(pairKey, pairIdx + 1)
 
-        // Draw curved Bézier arc for flights & vessels (separating return legs cleanly)
+        // Draw curved Bézier arc for flights & vessels (separating return legs cleanly),
+        // and real OSRM highway paths for intercity car legs when available.
+        const legIdx = validLegs.indexOf(leg)
+        const legRouteKey = `leg-${legIdx}-${leg.from_city}-${leg.to_city}`
+        const carRoute =
+          mode === 'car' ? carIntercityRoutes.get(legRouteKey) : null
         const arcPoints =
           mode === 'flight' || mode === 'vessel'
             ? buildCurvedArcPoints(
@@ -590,7 +761,7 @@ export default function TripRouteMap({
                 toCoord,
                 pairIdx === 0 ? 1 : -0.75,
               )
-            : [fromCoord, toCoord]
+            : (carRoute?.path ?? [fromCoord, toCoord])
 
         const polyline = L.polyline(arcPoints, {
           color: strokeColor,
@@ -740,7 +911,74 @@ export default function TripRouteMap({
       marker.addTo(group)
     })
 
-    if (activeDay !== 'all' || validLegs.length === 0) {
+    if (activeDay !== 'all' && activeDayChain.length >= 2) {
+      const routeColor =
+        effectiveLandMode === 'car'
+          ? isDark
+            ? '#7c92ff'
+            : '#4262ff'
+          : '#0fbcb0'
+
+      for (let i = 0; i < activeDayChain.length - 1; i += 1) {
+        const routed = dayRoutedLegs.at(i)
+        const segPoints =
+          routed?.path ??
+          buildLocalPathPoints(
+            activeDayChain[i].coord,
+            activeDayChain[i + 1].coord,
+          )
+        const isHighlighted = highlightedLegIdx === i
+
+        // Road casing underneath real street routes for map contrast
+        if (routed) {
+          L.polyline(segPoints, {
+            color: isDark ? '#0f1117' : '#ffffff',
+            weight: isHighlighted ? 8 : 6,
+            opacity: 0.9,
+          }).addTo(group)
+        }
+
+        const line = L.polyline(segPoints, {
+          color: isHighlighted ? '#fcb900' : routeColor,
+          weight: isHighlighted ? 5 : routed ? 3.8 : 3,
+          opacity: highlightedLegIdx != null && !isHighlighted ? 0.35 : 0.95,
+          dashArray: routed ? undefined : '5, 8',
+          className: routed ? undefined : 'miro-map-local-flow',
+        })
+        line.addTo(group)
+
+        if (typeof line.on === 'function') {
+          line.on('click', () => {
+            setHighlightedLegIdx((prev) => (prev === i ? null : i))
+            setExpandedGuideLegIdx(i)
+          })
+        }
+
+        if (routed) {
+          const midPt = segPoints[Math.floor(segPoints.length / 2)]
+          const pillHtml = `
+            <div style="background:${isDark ? '#1c1c21' : '#ffffff'};color:${isDark ? '#f2f3f7' : '#1c1c1e'};border:1.5px solid ${isHighlighted ? '#fcb900' : routeColor};border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+              ${effectiveLandMode === 'car' ? '🚗' : '🚶'} ${formatDuration(routed.durationSeconds)} · ${formatDistance(routed.distanceMeters)}
+            </div>
+          `
+          const badge = L.marker(midPt, {
+            icon: L.divIcon({
+              className: 'custom-leg-metric',
+              html: pillHtml,
+              iconSize: [0, 0],
+              iconAnchor: [44, 12],
+            }),
+          })
+          if (typeof badge.on === 'function') {
+            badge.on('click', () => {
+              setHighlightedLegIdx((prev) => (prev === i ? null : i))
+              setExpandedGuideLegIdx(i)
+            })
+          }
+          badge.addTo(group)
+        }
+      }
+    } else if (validLegs.length === 0) {
       spotsByDay.forEach((spotCoords, dayIdx) => {
         const hotelCoord = hotelByDay.get(dayIdx)
         const chain = hotelCoord ? [hotelCoord, ...spotCoords] : spotCoords
@@ -823,7 +1061,8 @@ export default function TripRouteMap({
       }
     }
 
-    if (!isReplaying) {
+    const viewKey = `${activeDay}|${recenterTick}|${dataSignature}`
+    if (!isReplaying && lastFittedViewKeyRef.current !== viewKey) {
       try {
         const reduced = prefersReducedMotion()
         const animate =
@@ -866,13 +1105,20 @@ export default function TripRouteMap({
           }
         }
         hasFittedInitialView.current = true
+        lastFittedViewKeyRef.current = viewKey
       } catch {
         // Keep existing viewport if bounds fit fails
       }
     }
   }, [
     activeDay,
+    activeDayChain,
+    carIntercityRoutes,
+    dataSignature,
     dayCities,
+    dayRoutedLegs,
+    effectiveLandMode,
+    highlightedLegIdx,
     isDark,
     isReplaying,
     origin,
@@ -920,29 +1166,74 @@ export default function TripRouteMap({
             />
           ))}
         </SegmentedPillGroup>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            if (isReplaying) {
-              setStopPlaybackSignal((s) => s + 1)
-            }
-            setRecenterTick((t) => t + 1)
-          }}
-        >
-          Recenter
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeDay !== 'all' && activeDayChain.length >= 2 && (
+            <>
+              <div
+                className="inline-flex rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-surface)] p-0.5 text-xs"
+                role="group"
+                aria-label="Local route mode"
+              >
+                <button
+                  type="button"
+                  aria-pressed={effectiveLandMode === 'foot'}
+                  onClick={() => setLandModeOverride('foot')}
+                  className={`rounded-full px-2.5 py-1 font-medium transition cursor-pointer ${
+                    effectiveLandMode === 'foot'
+                      ? 'bg-[var(--miro-teal)] text-white'
+                      : 'text-[var(--miro-slate)] hover:text-[var(--miro-ink)]'
+                  }`}
+                >
+                  🚶 Walk
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveLandMode === 'car'}
+                  onClick={() => setLandModeOverride('car')}
+                  className={`rounded-full px-2.5 py-1 font-medium transition cursor-pointer ${
+                    effectiveLandMode === 'car'
+                      ? 'bg-[var(--miro-blue)] text-white'
+                      : 'text-[var(--miro-slate)] hover:text-[var(--miro-ink)]'
+                  }`}
+                >
+                  🚗 Drive
+                </button>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShowRouteGuide((v) => !v)}
+              >
+                {showRouteGuide ? 'Hide Guide' : 'Route Guide'}
+              </Button>
+            </>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (isReplaying) {
+                setStopPlaybackSignal((s) => s + 1)
+              }
+              setRecenterTick((t) => t + 1)
+            }}
+          >
+            Recenter
+          </Button>
+        </div>
       </div>
 
       {ready && mapInstance.current && playbackSteps.length > 0 && (
         <TripPlaybackController
           map={mapInstance.current}
           steps={playbackSteps}
+          scopeDay={playbackScopeDay}
           isDark={isDark}
           externalStopSignal={stopPlaybackSignal}
           onActiveDayChange={setDay}
-          onPlayingChange={setIsReplaying}
+          onPlayingChange={handlePlayingChange}
         />
       )}
 
@@ -956,12 +1247,150 @@ export default function TripRouteMap({
         </div>
       ) : (
         <div
-          ref={mapContainer}
-          className={`w-full rounded-xl border border-[var(--miro-hairline)] overflow-hidden bg-[var(--miro-surface)] ${
-            fillHeight ? 'min-h-[340px] flex-1' : ''
-          }`}
-          style={fillHeight ? { zIndex: 1 } : { height, zIndex: 1 }}
-        />
+          className={
+            fillHeight
+              ? 'grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[1fr_320px]'
+              : 'grid grid-cols-1 gap-3 lg:grid-cols-[1fr_320px]'
+          }
+          style={
+            !(
+              activeDay !== 'all' &&
+              showRouteGuide &&
+              activeDayChain.length >= 2
+            )
+              ? { gridTemplateColumns: '1fr' }
+              : undefined
+          }
+        >
+          <div
+            ref={mapContainer}
+            className={`w-full rounded-xl border border-[var(--miro-hairline)] overflow-hidden bg-[var(--miro-surface)] ${
+              fillHeight ? 'min-h-[340px] h-full' : ''
+            }`}
+            style={fillHeight ? { zIndex: 1 } : { height, zIndex: 1 }}
+          />
+
+          {activeDay !== 'all' &&
+            showRouteGuide &&
+            activeDayChain.length >= 2 && (
+              <aside
+                className={`flex min-h-0 flex-col rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)] overflow-hidden ${
+                  fillHeight ? 'max-h-[260px] lg:max-h-none' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--miro-hairline-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--miro-ink-deep)]">
+                  <span>
+                    🧭 Day {activeDay} Guide ({activeDayChain.length - 1} hops)
+                  </span>
+                  {routingLoading && (
+                    <span className="font-normal text-[var(--miro-slate)]">
+                      Routing…
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto divide-y divide-[var(--miro-hairline-soft)]">
+                  {activeDayChain.slice(0, -1).map((fromWp, idx) => {
+                    const toWp = activeDayChain[idx + 1]
+                    const routed = dayRoutedLegs.at(idx)
+                    const isExpanded = expandedGuideLegIdx === idx
+                    const isSelected = highlightedLegIdx === idx
+                    const iconFor = (wp: DayWaypoint) =>
+                      wp.kind === 'hotel'
+                        ? '🏨'
+                        : wp.kind === 'meal'
+                          ? '🍽️'
+                          : `${wp.spotNumber ?? '📍'}.`
+
+                    return (
+                      <div
+                        key={`${fromWp.key}-${toWp.key}`}
+                        className={`p-3 text-xs space-y-2 transition-colors ${
+                          isSelected
+                            ? 'bg-[var(--miro-surface-featured)]'
+                            : 'bg-[var(--miro-canvas)]/70'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHighlightedLegIdx(isSelected ? null : idx)
+                              setExpandedGuideLegIdx(isExpanded ? null : idx)
+                              if (routed && mapInstance.current && window.L) {
+                                mapInstance.current.flyToBounds(
+                                  window.L.latLngBounds(routed.path),
+                                  {
+                                    padding: [60, 60],
+                                    maxZoom: 16,
+                                    duration: 0.5,
+                                  },
+                                )
+                              }
+                            }}
+                            className="min-w-0 flex-1 text-left space-y-1 cursor-pointer"
+                          >
+                            <div className="font-semibold text-[var(--miro-ink-deep)] leading-snug">
+                              {iconFor(fromWp)} {fromWp.name} → {iconFor(toWp)}{' '}
+                              {toWp.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--miro-slate)]">
+                              {routed ? (
+                                <>
+                                  <span className="rounded-full bg-[var(--miro-teal-light)] px-2 py-0.5 font-semibold text-[var(--miro-moss-dark)]">
+                                    {effectiveLandMode === 'car' ? '🚗' : '🚶'}{' '}
+                                    {formatDuration(routed.durationSeconds)} ·{' '}
+                                    {formatDistance(routed.distanceMeters)}
+                                  </span>
+                                  <span>
+                                    {isExpanded
+                                      ? 'Hide turns ▴'
+                                      : 'Turn-by-turn ▾'}
+                                  </span>
+                                </>
+                              ) : (
+                                <span>Direct line preview</span>
+                              )}
+                            </div>
+                          </button>
+
+                          <a
+                            href={googleMapsDirectionsUrl(
+                              fromWp.coord,
+                              toWp.coord,
+                              effectiveLandMode,
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="shrink-0 rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--miro-blue)] hover:bg-[var(--miro-surface-featured)]"
+                          >
+                            Navigate ↗
+                          </a>
+                        </div>
+
+                        {isExpanded && routed && routed.steps.length > 0 && (
+                          <ol className="space-y-1 border-t border-[var(--miro-hairline-soft)] pt-2 pl-4 list-decimal text-[11px] text-[var(--miro-slate)]">
+                            {routed.steps.map((s, sIdx) => (
+                              <li key={sIdx} className="leading-snug">
+                                <span className="text-[var(--miro-ink)]">
+                                  {s.instruction}
+                                </span>
+                                {s.distanceMeters > 0 && (
+                                  <span className="ml-1 opacity-75">
+                                    ({formatDistance(s.distanceMeters)})
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </aside>
+            )}
+        </div>
       )}
 
       {fallbackNotice && !loadError && (
@@ -996,9 +1425,7 @@ export default function TripRouteMap({
             </>
           )}
         </div>
-        <span>
-          {isDark ? 'CartoDB Dark Matter' : 'CartoDB Voyager'} · $0 API key
-        </span>
+        <span>{isDark ? 'CartoDB Dark Matter' : 'CartoDB Voyager'}</span>
       </div>
     </div>
   )

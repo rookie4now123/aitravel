@@ -14,6 +14,28 @@ export type MinimalMapPoint = {
   kind?: 'spot' | 'hotel' | 'meal'
 }
 
+export type DayWaypoint = {
+  key: string
+  name: string
+  kind: 'spot' | 'hotel' | 'meal'
+  city: string
+  theme: string
+  coord: LatLngTuple
+  spotNumber?: number
+}
+
+export type RoutedPathOverride = {
+  path: LatLngTuple[]
+  mode?: 'foot' | 'car'
+  distanceMeters?: number
+  durationSeconds?: number
+}
+
+export type BuildPlaybackOptions = {
+  scopeDay?: number | 'all'
+  routedPaths?: Map<string, RoutedPathOverride>
+}
+
 export type TripPlaybackStep =
   | {
       id: string
@@ -33,6 +55,7 @@ export type TripPlaybackStep =
       city: string
       fromName: string
       toName: string
+      travelMode?: 'foot' | 'car'
       path: LatLngTuple[]
       label: string
       sublabel: string
@@ -46,6 +69,73 @@ export type TripPlaybackStep =
       label: string
       sublabel: string
     }
+
+/**
+ * Order a single day's map points into a chronological itinerary chain:
+ * Hotel -> Breakfast -> Spots (with Lunch interleaved mid-day) -> Dinner/other meals.
+ */
+export function buildDayWaypointChain(
+  dayPoints: MinimalMapPoint[],
+): DayWaypoint[] {
+  const valid = dayPoints.filter(
+    (p) =>
+      typeof p.latitude === 'number' &&
+      typeof p.longitude === 'number' &&
+      !Number.isNaN(p.latitude) &&
+      !Number.isNaN(p.longitude),
+  )
+
+  const hotel = valid.find((p) => p.kind === 'hotel')
+  const spots = valid.filter((p) => (p.kind ?? 'spot') === 'spot')
+  const meals = valid.filter((p) => p.kind === 'meal')
+
+  const breakfasts: MinimalMapPoint[] = []
+  const lunches: MinimalMapPoint[] = []
+  const laterMeals: MinimalMapPoint[] = []
+
+  for (const meal of meals) {
+    const label = `${meal.theme} ${meal.name}`.toLowerCase()
+    if (label.includes('breakfast') || label.includes('brunch')) {
+      breakfasts.push(meal)
+    } else if (label.includes('lunch') || label.includes('midday')) {
+      lunches.push(meal)
+    } else {
+      laterMeals.push(meal)
+    }
+  }
+
+  const ordered: DayWaypoint[] = []
+  const pushPoint = (p: MinimalMapPoint, spotNumber?: number) => {
+    ordered.push({
+      key: p.key,
+      name: p.name,
+      kind: p.kind ?? 'spot',
+      city: p.city || '',
+      theme: p.theme,
+      coord: [p.latitude as number, p.longitude as number],
+      spotNumber,
+    })
+  }
+
+  if (hotel) {
+    pushPoint(hotel)
+  }
+  breakfasts.forEach((m) => pushPoint(m))
+
+  const lunchInsertIdx = Math.ceil(spots.length / 2)
+  spots.forEach((spot, idx) => {
+    pushPoint(spot, idx + 1)
+    if (idx + 1 === lunchInsertIdx) {
+      lunches.forEach((m) => pushPoint(m))
+    }
+  })
+  if (spots.length === 0) {
+    lunches.forEach((m) => pushPoint(m))
+  }
+
+  laterMeals.forEach((m) => pushPoint(m))
+  return ordered
+}
 
 /**
  * Generate a smooth quadratic Bezier arc between two lat/lng coordinates.
@@ -123,7 +213,8 @@ export function computeHeadingDegrees(
 }
 
 /**
- * Sample a point, tangent heading, and progressive trail slice along `path` at t in [0, 1].
+ * Sample a point, tangent heading, and progressive trail slice along `path` at t in [0, 1],
+ * proportional to cumulative geometric distance so real street polylines animate at steady speed.
  */
 export function samplePathAt(
   path: LatLngTuple[],
@@ -141,10 +232,39 @@ export function samplePathAt(
   }
 
   const clamped = Math.max(0, Math.min(1, t))
-  const totalSegs = path.length - 1
-  const scaled = clamped * totalSegs
-  const segIdx = Math.min(Math.floor(scaled), totalSegs - 1)
-  const localT = scaled - segIdx
+  const cumDist: number[] = [0]
+  let totalDist = 0
+
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const [lat1, lng1] = path[i]
+    const [lat2, lng2] = path[i + 1]
+    const midLatRad = (((lat1 + lat2) / 2) * Math.PI) / 180
+    const dx = (lng2 - lng1) * Math.cos(midLatRad)
+    const dy = lat2 - lat1
+    totalDist += Math.hypot(dx, dy)
+    cumDist.push(totalDist)
+  }
+
+  if (totalDist < 1e-9) {
+    return {
+      position: path[path.length - 1],
+      headingDeg: 0,
+      trail: [path[0], path[path.length - 1]],
+    }
+  }
+
+  const targetDist = clamped * totalDist
+  let segIdx = path.length - 2
+  for (let i = 0; i < cumDist.length - 1; i += 1) {
+    if (targetDist < cumDist[i + 1]) {
+      segIdx = i
+      break
+    }
+  }
+
+  const segStart = cumDist[segIdx]
+  const segLen = cumDist[segIdx + 1] - segStart
+  const localT = segLen > 1e-12 ? (targetDist - segStart) / segLen : 0
 
   const a = path[segIdx]
   const b = path[segIdx + 1]
@@ -160,12 +280,16 @@ export function samplePathAt(
 
 /**
  * Build a chronological door-to-door playback sequence interleaving inter-city legs
- * with daily Hotel -> View Spot local hops.
+ * with daily Hotel -> Breakfast -> Spots/Lunch -> Dinner hops.
  */
 export function buildTripPlaybackSteps(
   points: MinimalMapPoint[],
   intercityLegs: TravelLeg[],
+  options?: BuildPlaybackOptions,
 ): TripPlaybackStep[] {
+  const scopeDay = options?.scopeDay ?? 'all'
+  const routedPaths = options?.routedPaths
+
   const validLegs = intercityLegs.filter(
     (leg) =>
       typeof leg.from_latitude === 'number' &&
@@ -182,12 +306,17 @@ export function buildTripPlaybackSteps(
       !Number.isNaN(p.longitude),
   )
 
-  const daySet = new Set<number>()
-  for (const p of validPoints) daySet.add(p.dayIndex)
+  const allDaySet = new Set<number>()
+  for (const p of validPoints) allDaySet.add(p.dayIndex)
   for (const l of validLegs) {
-    if (l.departure_day != null) daySet.add(l.departure_day)
+    if (l.departure_day != null) allDaySet.add(l.departure_day)
   }
-  const sortedDays = Array.from(daySet).sort((a, b) => a - b)
+  const allSortedDays = Array.from(allDaySet).sort((a, b) => a - b)
+  const maxTripDay = allSortedDays[allSortedDays.length - 1]
+  const targetDays =
+    scopeDay === 'all'
+      ? allSortedDays
+      : allSortedDays.filter((d) => d === scopeDay)
 
   const seenPairs = new Map<string, number>()
   const steps: TripPlaybackStep[] = []
@@ -213,10 +342,15 @@ export function buildTripPlaybackSteps(
     const pairIdx = seenPairs.get(pairKey) ?? 0
     seenPairs.set(pairKey, pairIdx + 1)
 
+    const legId = `leg-${idx}-${leg.from_city}-${leg.to_city}`
+    const override = routedPaths?.get(legId)
+
     const path =
       mode === 'flight' || mode === 'vessel'
         ? buildCurvedArcPoints(from, to, pairIdx === 0 ? 1 : -0.75)
-        : buildLocalPathPoints(from, to, 22)
+        : override?.path && override.path.length >= 2
+          ? override.path
+          : buildLocalPathPoints(from, to, 22)
 
     const durationPart = leg.estimated_duration_hours
       ? `~${leg.estimated_duration_hours.toFixed(1)}h`
@@ -229,7 +363,7 @@ export function buildTripPlaybackSteps(
       .join(' · ')
 
     steps.push({
-      id: `leg-${idx}-${leg.from_city}-${leg.to_city}`,
+      id: legId,
       kind: 'intercity',
       dayIndex: leg.departure_day ?? 1,
       mode,
@@ -241,70 +375,87 @@ export function buildTripPlaybackSteps(
     })
   }
 
-  for (const dayIdx of sortedDays) {
-    const isLastDay = dayIdx === sortedDays[sortedDays.length - 1]
+  for (const dayIdx of targetDays) {
+    const isLastDay = dayIdx === maxTripDay && allSortedDays.length > 1
     const dayLegs = validLegs
       .map((leg, idx) => ({ leg, idx }))
       .filter(({ leg }) => leg.departure_day === dayIdx)
 
-    // Outbound / transfer legs run BEFORE that day's local spots; return-home leg on the final day runs AFTER
-    const preLegs = isLastDay && sortedDays.length > 1 ? [] : dayLegs
-    const postLegs = isLastDay && sortedDays.length > 1 ? dayLegs : []
+    // Outbound / transfer legs run BEFORE that day's local stops; return-home leg on the final day runs AFTER
+    const preLegs = isLastDay ? [] : dayLegs
+    const postLegs = isLastDay ? dayLegs : []
 
     preLegs.forEach(({ leg, idx }) => pushLegStep(leg, idx))
 
     const dayPoints = validPoints.filter((p) => p.dayIndex === dayIdx)
-    const hotel = dayPoints.find((p) => p.kind === 'hotel')
-    const spots = dayPoints.filter((p) => (p.kind ?? 'spot') === 'spot')
+    const chain = buildDayWaypointChain(dayPoints)
 
-    if (spots.length > 0) {
-      let prevCoord: LatLngTuple | null = hotel
-        ? [hotel.latitude as number, hotel.longitude as number]
-        : null
-      let prevName = hotel ? hotel.name : ''
-
-      spots.forEach((spot, sIdx) => {
-        const spotCoord: LatLngTuple = [
-          spot.latitude as number,
-          spot.longitude as number,
-        ]
-        const cityLabel = spot.city || ''
-        if (prevCoord) {
-          steps.push({
-            id: `day-${dayIdx}-hop-${sIdx}`,
-            kind: 'local',
-            dayIndex: dayIdx,
-            city: cityLabel,
-            fromName: prevName,
-            toName: spot.name,
-            path: buildLocalPathPoints(prevCoord, spotCoord),
-            label: `${prevName} → ${spot.name}`,
-            sublabel: `Day ${dayIdx}${cityLabel ? ` · ${cityLabel}` : ''} · ${spot.theme}`,
-          })
-        } else {
-          steps.push({
-            id: `day-${dayIdx}-spot-${sIdx}`,
-            kind: 'spot_only',
-            dayIndex: dayIdx,
-            city: cityLabel,
-            coord: spotCoord,
-            label: spot.name,
-            sublabel: `Day ${dayIdx}${cityLabel ? ` · ${cityLabel}` : ''} · ${spot.theme}`,
-          })
-        }
-        prevCoord = spotCoord
-        prevName = spot.name
+    if (chain.length === 1) {
+      const only = chain[0]
+      steps.push({
+        id: `day-${dayIdx}-spot-0`,
+        kind: 'spot_only',
+        dayIndex: dayIdx,
+        city: only.city,
+        coord: only.coord,
+        label: only.name,
+        sublabel: `Day ${dayIdx}${only.city ? ` · ${only.city}` : ''} · ${only.theme}`,
       })
+    } else if (chain.length >= 2) {
+      for (let i = 0; i < chain.length - 1; i += 1) {
+        const fromWp = chain[i]
+        const toWp = chain[i + 1]
+        const hopId = `day-${dayIdx}-hop-${i}`
+        const override = routedPaths?.get(hopId)
+        const travelMode = override?.mode ?? 'foot'
+        const path =
+          override?.path && override.path.length >= 2
+            ? override.path
+            : buildLocalPathPoints(fromWp.coord, toWp.coord)
+
+        const metricParts: string[] = []
+        if (override?.durationSeconds) {
+          const mins = Math.max(1, Math.round(override.durationSeconds / 60))
+          metricParts.push(`${mins} min`)
+        }
+        if (override?.distanceMeters) {
+          metricParts.push(
+            override.distanceMeters >= 1000
+              ? `${(override.distanceMeters / 1000).toFixed(1)} km`
+              : `${Math.round(override.distanceMeters)} m`,
+          )
+        }
+        const modePrefix = travelMode === 'car' ? 'Drive' : 'Walk'
+        const detail =
+          metricParts.length > 0
+            ? `${modePrefix} · ${metricParts.join(' · ')}`
+            : toWp.theme
+
+        steps.push({
+          id: hopId,
+          kind: 'local',
+          dayIndex: dayIdx,
+          city: toWp.city || fromWp.city,
+          fromName: fromWp.name,
+          toName: toWp.name,
+          travelMode,
+          path,
+          label: `${fromWp.name} → ${toWp.name}`,
+          sublabel: `Day ${dayIdx}${toWp.city ? ` · ${toWp.city}` : ''} · ${detail}`,
+        })
+      }
     }
 
     postLegs.forEach(({ leg, idx }) => pushLegStep(leg, idx))
   }
 
-  validLegs.forEach((leg, idx) => {
-    if (!usedLegIndexes.has(idx)) {
-      pushLegStep(leg, idx)
-    }
-  })
+  if (scopeDay === 'all') {
+    validLegs.forEach((leg, idx) => {
+      if (!usedLegIndexes.has(idx)) {
+        pushLegStep(leg, idx)
+      }
+    })
+  }
 
   return steps
 }

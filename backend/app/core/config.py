@@ -139,6 +139,12 @@ ENABLE_FREE_MAP_ENRICHMENT = os.getenv("ENABLE_FREE_MAP_ENRICHMENT", "true").low
 ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT = (
     os.getenv("ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT", "true").lower() == "true"
 )
+CARTO_API_KEY = os.getenv("CARTO_API_KEY", "").strip()
+CARTO_TILE_BASE_URL = os.getenv(
+    "CARTO_TILE_BASE_URL",
+    "https://{s}.basemaps.cartocdn.com",
+).strip().rstrip("/")
+CARTO_TILE_TIMEOUT_SECONDS = int(os.getenv("CARTO_TILE_TIMEOUT_SECONDS", "15"))
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 EMBEDDING_LOCATION = os.getenv(
     "EMBEDDING_LOCATION",
