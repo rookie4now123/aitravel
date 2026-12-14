@@ -15,9 +15,20 @@ from app.core.config import (
 )
 from app.schemas.trip import HotelItem, Itinerary, MealItem, SpotItem, TransportItem
 from app.services.cache_service import get_cached_json, set_cached_json
+from app.services.intercity_service import (
+    extract_primary_city,
+    geocode_city_global,
+    is_within_city_radius,
+    qualify_place_query,
+)
 
 
 logger = logging.getLogger(__name__)
+
+MAX_HOTEL_RADIUS_KM = 25.0
+MAX_MEAL_RADIUS_KM = 25.0
+MAX_SPOT_RADIUS_KM = 45.0
+MAX_LOCAL_ROUTE_KM = 80.0
 
 
 def _ensure_google_maps_api_key() -> None:
@@ -143,11 +154,7 @@ def geocode_address(
         return cached_value
     logger.info("map geocode cache miss: address=%s city=%s", address, target_city)
 
-    query_address = (
-        f"{address}, {target_city}"
-        if target_city and target_city.lower() not in address.lower()
-        else address
-    )
+    query_address = qualify_place_query(address, target_city, separator=", ")
     payload = _request_google_maps(
         "/geocode/json",
         {
@@ -201,11 +208,7 @@ def search_places(
         return cached_value
     logger.info("map place cache miss: keyword=%s city=%s", keyword, target_city)
 
-    query = (
-        f"{keyword} in {target_city}"
-        if target_city and target_city.lower() not in keyword.lower()
-        else keyword
-    )
+    query = qualify_place_query(keyword, target_city, separator=" in ")
     payload = _request_google_maps(
         "/place/textsearch/json",
         {
@@ -331,13 +334,32 @@ def _enrich_spot(
 ) -> bool:
     """Complete the address, latitude, longitude, and POI information of a single spot."""
     place = _pick_best_place(spot.name, city=city, client=client)
+    if place is not None and not is_within_city_radius(
+        _parse_float(place.get("latitude")),
+        _parse_float(place.get("longitude")),
+        city,
+        max_km=MAX_SPOT_RADIUS_KM,
+    ):
+        place = None
     if place is None and spot.location:
-        place = _pick_best_place(spot.location, city=city, client=client)
+        candidate = _pick_best_place(spot.location, city=city, client=client)
+        if candidate is not None and is_within_city_radius(
+            _parse_float(candidate.get("latitude")),
+            _parse_float(candidate.get("longitude")),
+            city,
+            max_km=MAX_SPOT_RADIUS_KM,
+        ):
+            place = candidate
 
     if place is None:
         query_address = spot.address or spot.location or spot.name
         geocode = geocode_address(query_address, city=city, client=client)
-        if geocode is None:
+        if geocode is None or not is_within_city_radius(
+            _parse_float(geocode.get("latitude")),
+            _parse_float(geocode.get("longitude")),
+            city,
+            max_km=MAX_SPOT_RADIUS_KM,
+        ):
             return False
         spot.address = _clean_address_text(geocode.get("formatted_address") or spot.address, spot.name)
         spot.latitude = geocode.get("latitude")
@@ -358,16 +380,36 @@ def _enrich_venue_coords(
     fallback_query: str | None = None,
     city: str | None = None,
     client: httpx.Client | None = None,
+    max_radius_km: float = MAX_HOTEL_RADIUS_KM,
 ) -> bool:
     """Populate address and coordinates on a hotel or meal using Google Places + geocode fallback."""
     place = _pick_best_place(venue.name, city=city, client=client)
+    if place is not None and not is_within_city_radius(
+        _parse_float(place.get("latitude")),
+        _parse_float(place.get("longitude")),
+        city,
+        max_km=max_radius_km,
+    ):
+        place = None
     if place is None and fallback_query:
-        place = _pick_best_place(fallback_query, city=city, client=client)
+        candidate = _pick_best_place(fallback_query, city=city, client=client)
+        if candidate is not None and is_within_city_radius(
+            _parse_float(candidate.get("latitude")),
+            _parse_float(candidate.get("longitude")),
+            city,
+            max_km=max_radius_km,
+        ):
+            place = candidate
 
     if place is None:
         query_address = venue.address or fallback_query or venue.name
         geocode = geocode_address(query_address, city=city, client=client)
-        if geocode is None:
+        if geocode is None or not is_within_city_radius(
+            _parse_float(geocode.get("latitude")),
+            _parse_float(geocode.get("longitude")),
+            city,
+            max_km=max_radius_km,
+        ):
             return False
         venue.address = _clean_address_text(
             geocode.get("formatted_address") or venue.address,
@@ -389,7 +431,13 @@ def _enrich_hotel(
     client: httpx.Client | None = None,
 ) -> bool:
     """Complete the address and coordinates of a single hotel."""
-    return _enrich_venue_coords(hotel, fallback_query=hotel.location, city=city, client=client)
+    return _enrich_venue_coords(
+        hotel,
+        fallback_query=hotel.location,
+        city=city,
+        client=client,
+        max_radius_km=MAX_HOTEL_RADIUS_KM,
+    )
 
 
 def _enrich_meal(
@@ -398,7 +446,13 @@ def _enrich_meal(
     client: httpx.Client | None = None,
 ) -> bool:
     """Complete the address and coordinates of a single restaurant/meal."""
-    return _enrich_venue_coords(meal, fallback_query=None, city=city, client=client)
+    return _enrich_venue_coords(
+        meal,
+        fallback_query=None,
+        city=city,
+        client=client,
+        max_radius_km=MAX_MEAL_RADIUS_KM,
+    )
 
 
 def _geocode_place_text(
@@ -443,6 +497,20 @@ def _enrich_transport(
         return False
     if destination.get("latitude") is None or destination.get("longitude") is None:
         return False
+    if not is_within_city_radius(
+        origin.get("latitude"),
+        origin.get("longitude"),
+        city,
+        max_km=MAX_SPOT_RADIUS_KM,
+    ):
+        return False
+    if not is_within_city_radius(
+        destination.get("latitude"),
+        destination.get("longitude"),
+        city,
+        max_km=MAX_SPOT_RADIUS_KM,
+    ):
+        return False
 
     route = estimate_route(
         origin_longitude=origin["longitude"],
@@ -452,6 +520,8 @@ def _enrich_transport(
         client=client,
     )
     if route is None:
+        return False
+    if route.get("distance_km") is not None and float(route["distance_km"]) > MAX_LOCAL_ROUTE_KM:
         return False
 
     transport.distance_km = route.get("distance_km")
@@ -561,7 +631,7 @@ def _match_verified_place(
 def _nominatim_lookup_first(query: str, city: str) -> dict[str, Any] | None:
     from app.agents.tools.places_tool import _search_nominatim_places
 
-    results = _search_nominatim_places(query=query, city=city, limit=1)
+    results = _search_nominatim_places(query=query, city=city, limit=5)
     return results[0] if results else None
 
 
@@ -578,22 +648,42 @@ def enrich_itinerary_with_free_map_data(
     """
     places_map = verified_places_by_city or {}
     lookup_cache: dict[tuple[str, str], dict[str, Any] | None] = {}
+    city_geo_cache: dict[str, dict[str, Any] | None] = {}
     lookups_used = 0
     enriched_count = 0
 
-    def resolve_place(raw_name: str, day_city: str) -> dict[str, Any] | None:
+    def get_city_geo(target_city: str) -> dict[str, Any] | None:
+        norm = _normalize_cache_text(target_city)
+        if norm not in city_geo_cache:
+            city_geo_cache[norm] = geocode_city_global(target_city) if norm else None
+        return city_geo_cache[norm]
+
+    def resolve_place(raw_name: str, day_city: str, max_radius_km: float) -> dict[str, Any] | None:
         nonlocal lookups_used
         city_key = _normalize_cache_text(day_city)
+        day_city_geo = get_city_geo(day_city)
         city_candidates = places_map.get(city_key, [])
         matched = _match_verified_place(raw_name, city_candidates)
-        if matched is not None:
+        if matched is not None and is_within_city_radius(
+            _parse_float(matched.get("latitude")),
+            _parse_float(matched.get("longitude")),
+            day_city,
+            max_km=max_radius_km,
+            city_geo=day_city_geo,
+        ):
             return matched
 
         for candidate in _clean_place_query(raw_name):
             cache_pair = (_normalize_cache_text(candidate), city_key)
             if cache_pair in lookup_cache:
                 cached = lookup_cache[cache_pair]
-                if cached is not None:
+                if cached is not None and is_within_city_radius(
+                    _parse_float(cached.get("latitude")),
+                    _parse_float(cached.get("longitude")),
+                    day_city,
+                    max_km=max_radius_km,
+                    city_geo=day_city_geo,
+                ):
                     return cached
                 continue
             if lookups_used >= max_lookups:
@@ -606,12 +696,18 @@ def enrich_itinerary_with_free_map_data(
             if hit and (_parse_float(hit.get("latitude")) is None or _parse_float(hit.get("longitude")) is None):
                 hit = None
             lookup_cache[cache_pair] = hit
-            if hit is not None:
+            if hit is not None and is_within_city_radius(
+                _parse_float(hit.get("latitude")),
+                _parse_float(hit.get("longitude")),
+                day_city,
+                max_km=max_radius_km,
+                city_geo=day_city_geo,
+            ):
                 return hit
         return None
 
     for day in itinerary.days:
-        day_city = (day.city or city or itinerary.destination or "").strip()
+        day_city = extract_primary_city(day.city or city or itinerary.destination)
         if not day_city:
             continue
 
@@ -621,7 +717,7 @@ def enrich_itinerary_with_free_map_data(
             spot_l = (spot.name or "").lower()
             if "flexible schedule" in spot_l or "recommended attractions" in spot_l:
                 continue
-            hit = resolve_place(spot.name, day_city)
+            hit = resolve_place(spot.name, day_city, MAX_SPOT_RADIUS_KM)
             if hit is not None:
                 spot.latitude = _parse_float(hit.get("latitude"))
                 spot.longitude = _parse_float(hit.get("longitude"))
@@ -632,7 +728,7 @@ def enrich_itinerary_with_free_map_data(
         if day.hotel is not None and (day.hotel.latitude is None or day.hotel.longitude is None):
             # Skip generic synthetic placeholder names like "Krakow Comfortable accommodation 1"
             if "accommodation" not in (day.hotel.name or "").lower():
-                hit = resolve_place(day.hotel.name, day_city)
+                hit = resolve_place(day.hotel.name, day_city, MAX_HOTEL_RADIUS_KM)
                 if hit is not None:
                     day.hotel.latitude = _parse_float(hit.get("latitude"))
                     day.hotel.longitude = _parse_float(hit.get("longitude"))
@@ -648,7 +744,7 @@ def enrich_itinerary_with_free_map_data(
                 for placeholder in ("local bistro", "traditional kitchen", "local street food")
             ):
                 continue
-            hit = resolve_place(meal.name, day_city)
+            hit = resolve_place(meal.name, day_city, MAX_MEAL_RADIUS_KM)
             if hit is not None:
                 meal.latitude = _parse_float(hit.get("latitude"))
                 meal.longitude = _parse_float(hit.get("longitude"))

@@ -1,4 +1,5 @@
 import type { TravelLeg } from '../types'
+import { haversineKm } from './streetRouting'
 
 export type LatLngTuple = [number, number]
 
@@ -458,4 +459,130 @@ export function buildTripPlaybackSteps(
   }
 
   return steps
+}
+
+function findLegAnchorForDay(
+  dayIndex: number,
+  dayPoints: MinimalMapPoint[],
+  validLegs: TravelLeg[],
+): LatLngTuple | null {
+  const dayCity = dayPoints
+    .map((p) => (p.city || '').trim().toLowerCase())
+    .find(Boolean)
+
+  if (dayCity) {
+    for (const leg of validLegs) {
+      if (
+        leg.to_city.trim().toLowerCase() === dayCity &&
+        typeof leg.to_latitude === 'number' &&
+        typeof leg.to_longitude === 'number'
+      ) {
+        return [leg.to_latitude, leg.to_longitude]
+      }
+    }
+    for (const leg of validLegs) {
+      if (
+        leg.from_city.trim().toLowerCase() === dayCity &&
+        typeof leg.from_latitude === 'number' &&
+        typeof leg.from_longitude === 'number'
+      ) {
+        return [leg.from_latitude, leg.from_longitude]
+      }
+    }
+  }
+
+  const dayLeg = validLegs.find(
+    (leg) =>
+      leg.departure_day === dayIndex &&
+      typeof leg.to_latitude === 'number' &&
+      typeof leg.to_longitude === 'number',
+  )
+  return dayLeg
+    ? [dayLeg.to_latitude as number, dayLeg.to_longitude as number]
+    : null
+}
+
+function findClusterAnchor(dayPoints: MinimalMapPoint[]): LatLngTuple | null {
+  if (dayPoints.length < 2) {
+    return null
+  }
+  let bestPoint: MinimalMapPoint | null = null
+  let bestScore = Infinity
+  let bestIsSpot = false
+
+  for (let i = 0; i < dayPoints.length; i += 1) {
+    const candidate = dayPoints[i]
+    const candCoord: LatLngTuple = [
+      candidate.latitude as number,
+      candidate.longitude as number,
+    ]
+    let totalDist = 0
+    for (let j = 0; j < dayPoints.length; j += 1) {
+      if (i === j) continue
+      const other = dayPoints[j]
+      totalDist += haversineKm(candCoord, [
+        other.latitude as number,
+        other.longitude as number,
+      ])
+    }
+    const isSpot = (candidate.kind ?? 'spot') === 'spot'
+    if (
+      totalDist < bestScore - 1e-6 ||
+      (Math.abs(totalDist - bestScore) <= 1e-6 && isSpot && !bestIsSpot)
+    ) {
+      bestScore = totalDist
+      bestPoint = candidate
+      bestIsSpot = isSpot
+    }
+  }
+
+  return bestPoint
+    ? [bestPoint.latitude as number, bestPoint.longitude as number]
+    : null
+}
+
+/**
+ * Filter out geocoded day pins that sit far outside their day's city cluster
+ * or inter-city arrival anchor (e.g., an out-of-continent hotel match).
+ */
+export function filterOutlierDayPoints<T extends MinimalMapPoint>(
+  points: T[],
+  intercityLegs: TravelLeg[] = [],
+  maxCityDistanceKm = 80,
+): T[] {
+  const valid = points.filter(
+    (p) =>
+      typeof p.latitude === 'number' &&
+      typeof p.longitude === 'number' &&
+      !Number.isNaN(p.latitude) &&
+      !Number.isNaN(p.longitude),
+  )
+  if (valid.length === 0) {
+    return []
+  }
+
+  const byDay = new Map<number, T[]>()
+  for (const pt of valid) {
+    const arr = byDay.get(pt.dayIndex) ?? []
+    arr.push(pt)
+    byDay.set(pt.dayIndex, arr)
+  }
+
+  const keptKeys = new Set<string>()
+  byDay.forEach((dayPoints, dayIndex) => {
+    const anchor =
+      findLegAnchorForDay(dayIndex, dayPoints, intercityLegs) ??
+      findClusterAnchor(dayPoints)
+    for (const pt of dayPoints) {
+      if (
+        !anchor ||
+        haversineKm([pt.latitude as number, pt.longitude as number], anchor) <=
+          maxCityDistanceKm
+      ) {
+        keptKeys.add(`${pt.dayIndex}:${pt.key}`)
+      }
+    }
+  })
+
+  return valid.filter((pt) => keptKeys.has(`${pt.dayIndex}:${pt.key}`))
 }

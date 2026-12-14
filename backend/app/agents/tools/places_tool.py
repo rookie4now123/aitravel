@@ -13,6 +13,12 @@ from app.core.config import (
     REDIS_MAP_TTL_SECONDS,
 )
 from app.services.cache_service import get_cached_json, set_cached_json
+from app.services.intercity_service import (
+    build_city_viewbox,
+    geocode_city_global,
+    is_within_city_radius,
+    qualify_place_query,
+)
 from app.services.map_service import search_places as google_search_places
 
 
@@ -94,12 +100,26 @@ def _normalize_key(value: str) -> str:
 
 def _search_nominatim_places(query: str, city: str, limit: int = 5) -> list[dict[str, Any]]:
     """Free OpenStreetMap Nominatim fallback when GOOGLE_MAPS_API_KEY is not configured."""
-    cache_key = f"map:osm_place:{_normalize_key(query)}:{_normalize_key(city)}:{limit}"
+    cache_key = f"map:osm_place:v2:{_normalize_key(query)}:{_normalize_key(city)}:{limit}"
     cached = get_cached_json(cache_key)
     if cached is not None:
         return cached
 
-    full_query = f"{query}, {city}" if city.lower() not in query.lower() else query
+    full_query = qualify_place_query(query, city, separator=", ")
+    city_geo = geocode_city_global(city) if city and city.strip() else None
+    viewbox = build_city_viewbox(city, radius_km=35.0, city_geo=city_geo)
+    params: dict[str, Any] = {
+        "q": full_query,
+        "format": "jsonv2",
+        "addressdetails": 1,
+        "limit": limit,
+    }
+    if viewbox:
+        params["viewbox"] = viewbox
+        params["bounded"] = 1
+    if city_geo and city_geo.get("country_code"):
+        params["countrycodes"] = city_geo["country_code"]
+
     headers = {
         "User-Agent": NOMINATIM_USER_AGENT,
         "Accept-Language": "en",
@@ -107,12 +127,7 @@ def _search_nominatim_places(query: str, city: str, limit: int = 5) -> list[dict
     with httpx.Client(timeout=min(GOOGLE_MAPS_TIMEOUT_SECONDS, 12), headers=headers) as client:
         resp = client.get(
             NOMINATIM_SEARCH_URL,
-            params={
-                "q": full_query,
-                "format": "jsonv2",
-                "addressdetails": 1,
-                "limit": limit,
-            },
+            params=params,
         )
         resp.raise_for_status()
         raw_items = resp.json()
@@ -127,6 +142,8 @@ def _search_nominatim_places(query: str, city: str, limit: int = 5) -> list[dict
             lon = float(item["lon"]) if item.get("lon") is not None else None
         except (TypeError, ValueError):
             lat, lon = None, None
+        if not is_within_city_radius(lat, lon, city, max_km=45.0, city_geo=city_geo):
+            continue
 
         results.append(
             {
@@ -174,6 +191,12 @@ def search_places(query: str, city: str) -> str:
                 }
                 for item in raw_google
                 if item.get("name")
+                and is_within_city_radius(
+                    item.get("latitude"),
+                    item.get("longitude"),
+                    city,
+                    max_km=45.0,
+                )
             ]
         except Exception as exc:
             logger.warning("Google Places lookup failed for '%s' in '%s': %s", query, city, exc)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -9,7 +10,6 @@ import httpx
 
 from app.core.config import GOOGLE_MAPS_API_KEY, REDIS_MAP_TTL_SECONDS
 from app.services.cache_service import get_cached_json, set_cached_json
-from app.services.map_service import geocode_address as google_geocode_address
 
 
 logger = logging.getLogger(__name__)
@@ -50,9 +50,29 @@ def _normalize_city(city: str) -> str:
     return " ".join(city.strip().lower().split())
 
 
+def extract_primary_city(city: str | None) -> str:
+    """Extract a single city string from route labels such as 'Paris → Milan'."""
+    if not city:
+        return ""
+    return city.split("→")[0].split("->")[0].strip()
+
+
+def qualify_place_query(query: str, city: str | None, separator: str = ", ") -> str:
+    """Append `city` unless `city` already appears as a standalone token in `query`."""
+    clean_query = (query or "").strip()
+    clean_city = extract_primary_city(city)
+    if not clean_city:
+        return clean_query
+    if not clean_query:
+        return clean_city
+    if re.search(rf"(?<!\w){re.escape(clean_city)}(?!\w)", clean_query, re.IGNORECASE):
+        return clean_query
+    return f"{clean_query}{separator}{clean_city}"
+
+
 def geocode_city_global(city: str) -> dict[str, Any] | None:
     """Resolve city coordinates and country code globally (cached, works without paid API keys)."""
-    clean_city = city.strip()
+    clean_city = extract_primary_city(city)
     if not clean_city:
         return None
 
@@ -65,6 +85,8 @@ def geocode_city_global(city: str) -> dict[str, Any] | None:
 
     if GOOGLE_MAPS_API_KEY:
         try:
+            from app.services.map_service import geocode_address as google_geocode_address
+
             g = google_geocode_address(clean_city, city=clean_city)
             if g and g.get("latitude") is not None and g.get("longitude") is not None:
                 raw_cc = str(g.get("country_code") or "").strip().lower()
@@ -116,6 +138,52 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     d_lam = math.radians(lon2 - lon1)
     a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lam / 2) ** 2
     return round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 1)
+
+
+def build_city_viewbox(
+    city: str | None,
+    radius_km: float = 35.0,
+    city_geo: dict[str, Any] | None = None,
+) -> str | None:
+    """Build a Nominatim `min_lon,max_lat,max_lon,min_lat` bounding box around `city`."""
+    clean_city = extract_primary_city(city)
+    geo = city_geo if city_geo is not None else (geocode_city_global(clean_city) if clean_city else None)
+    if not geo or geo.get("latitude") is None or geo.get("longitude") is None:
+        return None
+    lat = float(geo["latitude"])
+    lon = float(geo["longitude"])
+    dlat = radius_km / 111.0
+    dlon = radius_km / (111.0 * max(math.cos(math.radians(lat)), 0.2))
+    min_lon = max(-180.0, lon - dlon)
+    max_lon = min(180.0, lon + dlon)
+    min_lat = max(-90.0, lat - dlat)
+    max_lat = min(90.0, lat + dlat)
+    return f"{min_lon:.5f},{max_lat:.5f},{max_lon:.5f},{min_lat:.5f}"
+
+
+def is_within_city_radius(
+    latitude: float | None,
+    longitude: float | None,
+    city: str | None,
+    max_km: float = 35.0,
+    city_geo: dict[str, Any] | None = None,
+) -> bool:
+    """Return True only if (latitude, longitude) lies within `max_km` of `city`."""
+    if latitude is None or longitude is None:
+        return False
+    clean_city = extract_primary_city(city)
+    if not clean_city:
+        return True
+    geo = city_geo if city_geo is not None else geocode_city_global(clean_city)
+    if not geo or geo.get("latitude") is None or geo.get("longitude") is None:
+        return True
+    dist = haversine_km(
+        float(latitude),
+        float(longitude),
+        float(geo["latitude"]),
+        float(geo["longitude"]),
+    )
+    return dist <= max_km
 
 
 def _is_island_place(geo: dict[str, Any] | None, fallback_name: str) -> bool:

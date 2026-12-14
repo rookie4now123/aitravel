@@ -533,4 +533,70 @@ describe('TripRouteMap day tabs & cinematic playback', () => {
       })
     }
   })
+
+  it('drops out-of-continent outlier hotel pins so Day 1 does not zoom or route across the Atlantic', async () => {
+    stubMatchMedia(false)
+    const leaflet = installFakeLeaflet()
+
+    render(
+      <TripRouteMap
+        routingBaseUrls={{
+          foot: 'http://127.0.0.1:9/routed-foot/route/v1/foot',
+          car: 'http://127.0.0.1:9/routed-car/route/v1/driving',
+        }}
+        points={[
+          {
+            key: 'hotel-milan-bad',
+            dayIndex: 1,
+            city: 'Milan',
+            date: '2026-12-10',
+            theme: 'Accommodation',
+            name: 'Hotel Milano Centro',
+            address: 'Rondônia, Brazil',
+            latitude: -11.4387,
+            longitude: -61.4472,
+            description: 'Hotel',
+            kind: 'hotel',
+          },
+          {
+            key: 'spot-duomo',
+            dayIndex: 1,
+            city: 'Milan',
+            date: '2026-12-10',
+            theme: 'Duomo',
+            name: 'Milan Cathedral',
+            address: 'Piazza del Duomo, Milan',
+            latitude: 45.4641,
+            longitude: 9.1919,
+            description: 'Cathedral',
+            kind: 'spot',
+          },
+        ]}
+        intercityLegs={[
+          {
+            from_city: 'Warsaw',
+            to_city: 'Milan',
+            mode: 'flight',
+            departure_day: 1,
+            estimated_cost: 220,
+            from_latitude: 52.2297,
+            from_longitude: 21.0122,
+            to_latitude: 45.4642,
+            to_longitude: 9.19,
+          },
+        ]}
+        origin="Warsaw"
+      />,
+    )
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    fireEvent.click(screen.getByText('Day 1 · Milan'))
+
+    expect(screen.queryByText(/Hotel Milano Centro/i)).toBeNull()
+    expect(screen.queryByText(/Day 1 Guide/i)).toBeNull()
+    expect(leaflet.markers.every((m) => m.coord[0] > 0)).toBe(true)
+  })
 })

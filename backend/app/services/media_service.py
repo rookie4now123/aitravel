@@ -13,7 +13,14 @@ import httpx
 from app.core.config import REDIS_MAP_TTL_SECONDS
 from app.schemas.trip import Itinerary
 from app.services.cache_service import get_cached_json, set_cached_json
-from app.services.intercity_service import geocode_city_global, haversine_km
+from app.services.intercity_service import (
+    build_city_viewbox,
+    extract_primary_city,
+    geocode_city_global,
+    haversine_km,
+    is_within_city_radius,
+    qualify_place_query,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -436,14 +443,16 @@ def _nominatim_geocode_place(
     place_name: str,
     city: str,
     client: httpx.Client,
+    max_radius_km: float = 45.0,
+    city_geo: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Free OpenStreetMap Nominatim lookup for a spot or hotel, returning (result, was_cache_hit)."""
     clean_name = place_name.strip()
-    clean_city = city.strip()
+    clean_city = extract_primary_city(city)
     if not clean_name:
         return None, True
 
-    cache_key = f"map:osm_pin:{_norm(clean_name)}:{_norm(clean_city)}"
+    cache_key = f"map:osm_pin:v2:{_norm(clean_name)}:{_norm(clean_city)}:{int(max_radius_km)}"
     mem_val = _mem_get(_geo_mem_cache, cache_key)
     if mem_val is not None:
         return (mem_val if mem_val.get("latitude") is not None else None), True
@@ -453,27 +462,49 @@ def _nominatim_geocode_place(
         _mem_set(_geo_mem_cache, cache_key, cached)
         return (cached if cached.get("latitude") is not None else None), True
 
-    query = (
-        f"{clean_name}, {clean_city}"
-        if clean_city and clean_city.lower() not in clean_name.lower()
-        else clean_name
+    query = qualify_place_query(clean_name, clean_city, separator=", ")
+    resolved_city_geo = (
+        city_geo if city_geo is not None else (geocode_city_global(clean_city) if clean_city else None)
     )
+    viewbox = build_city_viewbox(clean_city, radius_km=35.0, city_geo=resolved_city_geo)
+    params: dict[str, Any] = {
+        "q": query,
+        "format": "jsonv2",
+        "limit": 5,
+        "addressdetails": 0,
+    }
+    if viewbox:
+        params["viewbox"] = viewbox
+        params["bounded"] = 1
+    if resolved_city_geo and resolved_city_geo.get("country_code"):
+        params["countrycodes"] = resolved_city_geo["country_code"]
+
     payload: dict[str, Any] = {}
     try:
-        resp = client.get(
-            NOMINATIM_SEARCH_URL,
-            params={"q": query, "format": "jsonv2", "limit": 1, "addressdetails": 0},
-        )
+        resp = client.get(NOMINATIM_SEARCH_URL, params=params)
         resp.raise_for_status()
         items = resp.json()
-        if isinstance(items, list) and items:
-            first = items[0]
+        for item in items if isinstance(items, list) else []:
+            try:
+                lat = float(item["lat"]) if item.get("lat") is not None else None
+                lon = float(item["lon"]) if item.get("lon") is not None else None
+            except (TypeError, ValueError):
+                continue
+            if not is_within_city_radius(
+                lat,
+                lon,
+                clean_city,
+                max_km=max_radius_km,
+                city_geo=resolved_city_geo,
+            ):
+                continue
             payload = {
-                "latitude": float(first["lat"]),
-                "longitude": float(first["lon"]),
-                "address": first.get("display_name"),
-                "poi_id": str(first.get("osm_id")) if first.get("osm_id") is not None else None,
+                "latitude": lat,
+                "longitude": lon,
+                "address": item.get("display_name"),
+                "poi_id": str(item.get("osm_id")) if item.get("osm_id") is not None else None,
             }
+            break
     except Exception as exc:
         logger.debug("Nominatim pin lookup failed for '%s': %s", query, exc)
         return None, False
@@ -517,7 +548,7 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
 
         # 2. Spot photos & free Nominatim pins (spots + deduplicated hotels)
         for day in itinerary.days:
-            day_city = (day.city or primary_city or "").strip()
+            day_city = extract_primary_city(day.city or primary_city)
             day_city_geo = get_city_geo(day_city) if day_city else None
 
             for spot in day.spots:
@@ -544,7 +575,13 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
                     geo, hit = _nominatim_geocode_place(spot.name, day_city, client)
                     if not hit:
                         uncached_nominatim += 1
-                    if geo:
+                    if geo and is_within_city_radius(
+                        geo.get("latitude"),
+                        geo.get("longitude"),
+                        day_city,
+                        max_km=45.0,
+                        city_geo=day_city_geo,
+                    ):
                         spot.latitude = geo["latitude"]
                         spot.longitude = geo["longitude"]
                         spot.address = spot.address or geo.get("address")
@@ -562,6 +599,14 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
                     geo, hit = _nominatim_geocode_place(day.hotel.name, day_city, client)
                     if not hit:
                         uncached_nominatim += 1
+                    if geo and not is_within_city_radius(
+                        geo.get("latitude"),
+                        geo.get("longitude"),
+                        day_city,
+                        max_km=25.0,
+                        city_geo=day_city_geo,
+                    ):
+                        geo = None
                     hotel_geo_session_cache[hotel_key] = geo
                 else:
                     geo = None

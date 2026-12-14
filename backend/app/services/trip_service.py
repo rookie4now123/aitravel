@@ -27,6 +27,10 @@ from app.schemas.trip import (
     TripRequest,
 )
 from app.services.map_service import (
+    MAX_HOTEL_RADIUS_KM,
+    MAX_LOCAL_ROUTE_KM,
+    MAX_MEAL_RADIUS_KM,
+    MAX_SPOT_RADIUS_KM,
     enrich_itinerary_with_free_map_data,
     enrich_itinerary_with_map_data,
 )
@@ -39,7 +43,9 @@ from app.services.memory_service import (
 from app.services.intercity_service import (
     build_intercity_booking_url,
     estimate_intercity_route,
+    extract_primary_city,
     geocode_city_global,
+    is_within_city_radius,
 )
 from app.core.i18n import get_language_name, resolve_language
 
@@ -373,6 +379,70 @@ def _build_intercity_legs(
         )
     return legs
 
+def _sanitize_itinerary_coordinates(itinerary: Itinerary) -> Itinerary:
+    """Clear any spot, meal, hotel, or local transport metadata outside its day's destination city."""
+    city_geo_cache: dict[str, dict | None] = {}
+
+    def resolve_city_geo(city_name: str) -> dict | None:
+        key = city_name.strip().lower()
+        if key not in city_geo_cache:
+            city_geo_cache[key] = geocode_city_global(city_name) if key else None
+        return city_geo_cache[key]
+
+    for day in itinerary.days:
+        day_city = extract_primary_city(day.city or itinerary.destination)
+        if not day_city:
+            continue
+        day_city_geo = resolve_city_geo(day_city)
+
+        for spot in day.spots:
+            if spot.latitude is not None and spot.longitude is not None:
+                if not is_within_city_radius(
+                    spot.latitude,
+                    spot.longitude,
+                    day_city,
+                    max_km=MAX_SPOT_RADIUS_KM,
+                    city_geo=day_city_geo,
+                ):
+                    spot.latitude = None
+                    spot.longitude = None
+                    spot.address = None
+                    spot.poi_id = None
+
+        for meal in day.meals:
+            if meal.latitude is not None and meal.longitude is not None:
+                if not is_within_city_radius(
+                    meal.latitude,
+                    meal.longitude,
+                    day_city,
+                    max_km=MAX_MEAL_RADIUS_KM,
+                    city_geo=day_city_geo,
+                ):
+                    meal.latitude = None
+                    meal.longitude = None
+                    meal.address = None
+
+        if day.hotel is not None and day.hotel.latitude is not None and day.hotel.longitude is not None:
+            if not is_within_city_radius(
+                day.hotel.latitude,
+                day.hotel.longitude,
+                day_city,
+                max_km=MAX_HOTEL_RADIUS_KM,
+                city_geo=day_city_geo,
+            ):
+                day.hotel.latitude = None
+                day.hotel.longitude = None
+                day.hotel.address = None
+
+        for tr in day.transport:
+            if tr.distance_km is not None and tr.distance_km > MAX_LOCAL_ROUTE_KM:
+                tr.distance_km = None
+                tr.estimated_minutes = None
+                tr.duration = _default_duration_for_mode(tr.mode)
+
+    return itinerary
+
+
 def _maybe_enrich_itinerary_with_map_data(
     itinerary: Itinerary,
     city: str | None = None,
@@ -411,6 +481,7 @@ def _maybe_enrich_itinerary_with_map_data(
         except Exception:
             pass
 
+    itinerary = _sanitize_itinerary_coordinates(itinerary)
     return _refresh_budget_breakdown(itinerary)
 
 

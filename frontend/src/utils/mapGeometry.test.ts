@@ -5,6 +5,7 @@ import {
   buildLocalPathPoints,
   buildTripPlaybackSteps,
   computeHeadingDegrees,
+  filterOutlierDayPoints,
   samplePathAt,
 } from './mapGeometry'
 import type { MinimalMapPoint } from './mapGeometry'
@@ -204,5 +205,74 @@ describe('mapGeometry utilities', () => {
     ])
     expect(day1Steps[1].kind === 'local' && day1Steps[1].travelMode).toBe('car')
     expect(day1Steps[1].sublabel).toContain('Drive · 8 min · 2.4 km')
+  })
+
+  it('filters out-of-continent outlier pins from daily points using leg anchors and cluster medoids', () => {
+    const withLeg = filterOutlierDayPoints(
+      [
+        {
+          key: 'hotel-br',
+          dayIndex: 1,
+          city: 'Milan',
+          date: '2026-12-10',
+          theme: 'Accommodation',
+          name: 'Hotel Milano Centro',
+          latitude: -11.4387,
+          longitude: -61.4472,
+          kind: 'hotel',
+        },
+        {
+          key: 'spot-duomo',
+          dayIndex: 1,
+          city: 'Milan',
+          date: '2026-12-10',
+          theme: 'Landmarks',
+          name: 'Milan Cathedral',
+          latitude: 45.4641,
+          longitude: 9.1919,
+          kind: 'spot',
+        },
+      ],
+      [
+        {
+          from_city: 'Warsaw',
+          to_city: 'Milan',
+          mode: 'flight',
+          departure_day: 1,
+          estimated_cost: 220,
+          from_latitude: 52.2297,
+          from_longitude: 21.0122,
+          to_latitude: 45.4642,
+          to_longitude: 9.19,
+        },
+      ],
+    )
+    expect(withLeg.map((p) => p.name)).toEqual(['Milan Cathedral'])
+
+    const withoutLeg = filterOutlierDayPoints([
+      {
+        key: 'hotel-br',
+        dayIndex: 1,
+        city: 'Milan',
+        date: '2026-12-10',
+        theme: 'Accommodation',
+        name: 'Hotel Milano Centro',
+        latitude: -11.4387,
+        longitude: -61.4472,
+        kind: 'hotel',
+      },
+      {
+        key: 'spot-duomo',
+        dayIndex: 1,
+        city: 'Milan',
+        date: '2026-12-10',
+        theme: 'Landmarks',
+        name: 'Milan Cathedral',
+        latitude: 45.4641,
+        longitude: 9.1919,
+        kind: 'spot',
+      },
+    ])
+    expect(withoutLeg.map((p) => p.name)).toEqual(['Milan Cathedral'])
   })
 })
