@@ -56,6 +56,13 @@ def isolated_db_and_no_live_llm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         False,
         raising=False,
     )
+    monkeypatch.setattr("app.rag.sqlite_store.RAG_DYNAMIC_INGESTION_ENABLED", False, raising=False)
+    monkeypatch.setattr(
+        "app.agents.tools.local_guide_tool.RAG_DYNAMIC_INGESTION_ENABLED",
+        False,
+        raising=False,
+    )
+    monkeypatch.setattr("app.agents.tools.rag_tool.RAG_DYNAMIC_INGESTION_ENABLED", False, raising=False)
 
     monkeypatch.setattr(embeddings, "_emb_client", None)
     monkeypatch.setattr(embeddings, "_emb_init_failed", True)

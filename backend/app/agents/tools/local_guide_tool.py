@@ -4,6 +4,7 @@ import json
 
 from langchain_core.tools import tool
 
+from app.core.config import RAG_DYNAMIC_INGESTION_ENABLED
 from app.rag.sqlite_store import search_guide_chunks_for_city
 
 
@@ -17,7 +18,12 @@ def search_local_guide(city: str, topic: str = "") -> str:
     call `fetch_wikivoyage_guide` to retrieve a live community travel guide.
     """
     try:
-        chunks = search_guide_chunks_for_city(city=city, topic=topic, top_k=5)
+        chunks = search_guide_chunks_for_city(
+            city=city,
+            topic=topic,
+            top_k=5,
+            auto_ingest=RAG_DYNAMIC_INGESTION_ENABLED,
+        )
         if not chunks:
             return json.dumps(
                 {

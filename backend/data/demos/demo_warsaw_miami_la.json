@@ -1,0 +1,658 @@
+{
+  "order": 1,
+  "meta": {
+    "demo_id": "demo_warsaw_miami_la",
+    "title": "Warsaw → Miami → Los Angeles",
+    "subtitle": "10-Day Transatlantic Multi-City Adventure",
+    "route": "Warsaw → Miami → Los Angeles → Warsaw",
+    "mode": "flight",
+    "days": 10,
+    "travelers": 2,
+    "estimated_budget": 5436.0,
+    "tags": [
+      "Multi-City",
+      "Flights",
+      "Beaches",
+      "Sunset Views",
+      "Multi-Climate"
+    ]
+  },
+  "itinerary": {
+    "trip_id": "demo_warsaw_miami_la",
+    "destination": "Miami → Los Angeles",
+    "origin": "Warsaw",
+    "destinations": [
+      "Miami",
+      "Los Angeles"
+    ],
+    "summary": "A 10-day door-to-door transatlantic adventure from Warsaw to sunny Miami and Los Angeles for 2 travelers, featuring Art Deco beaches, authentic Cuban cuisine, Hollywood sunset views, and realistic flight pacing with jet-lag recovery built in.",
+    "intercity_legs": [
+      {
+        "from_city": "Warsaw",
+        "to_city": "Miami",
+        "mode": "flight",
+        "departure_day": 1,
+        "estimated_distance_km": 8575.0,
+        "estimated_duration_hours": 11.5,
+        "estimated_cost": 920.0,
+        "from_latitude": 52.2297,
+        "from_longitude": 21.0122,
+        "to_latitude": 25.7617,
+        "to_longitude": -80.1918,
+        "booking_url": "https://www.google.com/travel/flights?q=Flights+from+Warsaw+to+Miami",
+        "notes": "Direct LOT Polish Airlines WAW → MIA (~11h 30m). Light arrival evening planned for jet lag."
+      },
+      {
+        "from_city": "Miami",
+        "to_city": "Los Angeles",
+        "mode": "flight",
+        "departure_day": 5,
+        "estimated_distance_km": 3760.0,
+        "estimated_duration_hours": 5.7,
+        "estimated_cost": 360.0,
+        "from_latitude": 25.7617,
+        "from_longitude": -80.1918,
+        "to_latitude": 34.0522,
+        "to_longitude": -118.2437,
+        "booking_url": "https://www.google.com/travel/flights?q=Flights+from+Miami+to+Los+Angeles",
+        "notes": "Nonstop morning flight MIA → LAX (~5h 40m; gain 3 hours flying west)."
+      },
+      {
+        "from_city": "Los Angeles",
+        "to_city": "Warsaw",
+        "mode": "flight",
+        "departure_day": 10,
+        "estimated_distance_km": 9640.0,
+        "estimated_duration_hours": 12.0,
+        "estimated_cost": 980.0,
+        "from_latitude": 34.0522,
+        "from_longitude": -118.2437,
+        "to_latitude": 52.2297,
+        "to_longitude": 21.0122,
+        "booking_url": "https://www.google.com/travel/flights?q=Flights+from+Los+Angeles+to+Warsaw",
+        "notes": "Direct overnight return flight LAX → WAW (~12h)."
+      }
+    ],
+    "language": "en",
+    "days": [
+      {
+        "day_index": 1,
+        "date": "2026-12-10",
+        "city": "Miami",
+        "theme": "Transatlantic Arrival & South Beach Stroll",
+        "spots": [
+          {
+            "name": "Ocean Drive & Art Deco Historic District",
+            "start_time": "17:00",
+            "end_time": "19:30",
+            "description": "Gentle jet-lag-friendly evening walk along neon-lit Art Deco architecture and palm-lined beach promenade.",
+            "estimated_cost": 0.0,
+            "location": "Miami Beach",
+            "image_url": null,
+            "address": null,
+            "latitude": 25.7814,
+            "longitude": -80.13,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Puerto Sagua Restaurant",
+            "meal_type": "dinner",
+            "estimated_cost": 58.0,
+            "notes": "Classic Cuban ropa vieja and plantains near South Beach; mild seasoning available.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "The Betsy Hotel, South Beach",
+          "level": "Comfortable",
+          "estimated_cost": 240.0,
+          "location": "Miami Beach",
+          "address": null,
+          "latitude": 25.7866,
+          "longitude": -80.1297
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "Miami International Airport (MIA)",
+            "to_place": "The Betsy Hotel, South Beach",
+            "estimated_cost": 35.0,
+            "duration": "25 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Light first evening after the 11.5h flight from Warsaw."
+        ]
+      },
+      {
+        "day_index": 2,
+        "date": "2026-12-11",
+        "city": "Miami",
+        "theme": "Wynwood Street Art & Little Havana",
+        "spots": [
+          {
+            "name": "Wynwood Walls",
+            "start_time": "10:30",
+            "end_time": "13:00",
+            "description": "Open-air contemporary mural museum perfect for sunny photography and relaxed wandering.",
+            "estimated_cost": 24.0,
+            "location": "Wynwood, Miami",
+            "image_url": null,
+            "address": null,
+            "latitude": 25.8011,
+            "longitude": -80.1994,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Versailles Restaurant (Little Havana)",
+            "meal_type": "lunch",
+            "estimated_cost": 52.0,
+            "notes": "Iconic Calle Ocho Cuban eatery — try the Cubano sandwich and cafecito.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "The Betsy Hotel, South Beach",
+          "level": "Comfortable",
+          "estimated_cost": 240.0,
+          "location": "Miami Beach",
+          "address": null,
+          "latitude": 25.7866,
+          "longitude": -80.1297
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "South Beach",
+            "to_place": "Wynwood Walls",
+            "estimated_cost": 22.0,
+            "duration": "20 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Warm sunny 26°C forecast — ideal for outdoor murals."
+        ]
+      },
+      {
+        "day_index": 3,
+        "date": "2026-12-12",
+        "city": "Miami",
+        "theme": "Vizcaya Gardens & Biscayne Bay Sunset",
+        "spots": [
+          {
+            "name": "Vizcaya Museum and Gardens",
+            "start_time": "10:30",
+            "end_time": "13:30",
+            "description": "Gilded-Age bayside villa with lush Italian-style waterfront gardens and shaded indoor rooms.",
+            "estimated_cost": 50.0,
+            "location": "Coconut Grove, Miami",
+            "image_url": null,
+            "address": null,
+            "latitude": 25.7444,
+            "longitude": -80.2105,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Joe's Stone Crab Take Away",
+            "meal_type": "dinner",
+            "estimated_cost": 95.0,
+            "notes": "Miami institution for fresh Florida stone crab claws and key lime pie.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "The Betsy Hotel, South Beach",
+          "level": "Comfortable",
+          "estimated_cost": 240.0,
+          "location": "Miami Beach",
+          "address": null,
+          "latitude": 25.7866,
+          "longitude": -80.1297
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "South Beach",
+            "to_place": "Vizcaya Museum and Gardens",
+            "estimated_cost": 26.0,
+            "duration": "25 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Catch golden hour sunset at South Pointe Park Pier (~5:30 PM)."
+        ]
+      },
+      {
+        "day_index": 4,
+        "date": "2026-12-13",
+        "city": "Miami",
+        "theme": "Key Biscayne Beach & Relaxed Afternoon",
+        "spots": [
+          {
+            "name": "Bill Baggs Cape Florida State Park",
+            "start_time": "10:30",
+            "end_time": "14:30",
+            "description": "Tranquil lighthouse beach away from crowds with calm turquoise Atlantic water.",
+            "estimated_cost": 8.0,
+            "location": "Key Biscayne, Miami",
+            "image_url": null,
+            "address": null,
+            "latitude": 25.6752,
+            "longitude": -80.1597,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Boater's Grill",
+            "meal_type": "lunch",
+            "estimated_cost": 64.0,
+            "notes": "Waterfront grilled mahi-mahi right inside the harbor.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "The Betsy Hotel, South Beach",
+          "level": "Comfortable",
+          "estimated_cost": 240.0,
+          "location": "Miami Beach",
+          "address": null,
+          "latitude": 25.7866,
+          "longitude": -80.1297
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "South Beach",
+            "to_place": "Bill Baggs Cape Florida State Park",
+            "estimated_cost": 30.0,
+            "duration": "28 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Pack bags tonight for tomorrow morning's flight to Los Angeles."
+        ]
+      },
+      {
+        "day_index": 5,
+        "date": "2026-12-14",
+        "city": "Los Angeles",
+        "theme": "Flight to LA & Santa Monica Pier Sunset",
+        "spots": [
+          {
+            "name": "Santa Monica Pier & Palisades Park",
+            "start_time": "15:30",
+            "end_time": "18:00",
+            "description": "Classic Pacific Coast sunset over the ocean right after settling into Santa Monica.",
+            "estimated_cost": 0.0,
+            "location": "Santa Monica, Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 34.0083,
+            "longitude": -118.4987,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Tar & Roses",
+            "meal_type": "dinner",
+            "estimated_cost": 88.0,
+            "notes": "Wood-fired seasonal California plates in downtown Santa Monica.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Palihouse Santa Monica",
+          "level": "Comfortable",
+          "estimated_cost": 255.0,
+          "location": "Santa Monica, Los Angeles",
+          "address": null,
+          "latitude": 34.0226,
+          "longitude": -118.4998
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "LAX Airport",
+            "to_place": "Palihouse Santa Monica",
+            "estimated_cost": 38.0,
+            "duration": "30 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Morning flight MIA → LAX; you gain 3 hours flying west!"
+        ]
+      },
+      {
+        "day_index": 6,
+        "date": "2026-12-15",
+        "city": "Los Angeles",
+        "theme": "The Getty Center & Architectural Views",
+        "spots": [
+          {
+            "name": "The Getty Center",
+            "start_time": "10:30",
+            "end_time": "14:30",
+            "description": "Free hilltop art museum with travertine architecture, central gardens, and sweeping LA panoramas.",
+            "estimated_cost": 0.0,
+            "location": "Brentwood, Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 34.078,
+            "longitude": -118.4741,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Grand Central Market",
+            "meal_type": "lunch",
+            "estimated_cost": 44.0,
+            "notes": "Historic LA food hall — choose from artisan tacos, ramen, or sourdough melts.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Palihouse Santa Monica",
+          "level": "Comfortable",
+          "estimated_cost": 255.0,
+          "location": "Santa Monica, Los Angeles",
+          "address": null,
+          "latitude": 34.0226,
+          "longitude": -118.4998
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "Santa Monica",
+            "to_place": "The Getty Center",
+            "estimated_cost": 24.0,
+            "duration": "22 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Reserve free timed entry online for The Getty."
+        ]
+      },
+      {
+        "day_index": 7,
+        "date": "2026-12-16",
+        "city": "Los Angeles",
+        "theme": "Griffith Observatory & Hollywood Sign Sunset",
+        "spots": [
+          {
+            "name": "Griffith Observatory",
+            "start_time": "15:00",
+            "end_time": "18:30",
+            "description": "Iconic hillside observatory offering panoramic sunset views of the Hollywood Sign and city lights.",
+            "estimated_cost": 0.0,
+            "location": "Griffith Park, Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 34.1184,
+            "longitude": -118.3004,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Kismet (Los Feliz)",
+            "meal_type": "dinner",
+            "estimated_cost": 78.0,
+            "notes": "Vibrant Mediterranean-Californian dining right at the foot of Griffith Park.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Palihouse Santa Monica",
+          "level": "Comfortable",
+          "estimated_cost": 255.0,
+          "location": "Santa Monica, Los Angeles",
+          "address": null,
+          "latitude": 34.0226,
+          "longitude": -118.4998
+        },
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "Santa Monica",
+            "to_place": "Griffith Observatory",
+            "estimated_cost": 34.0,
+            "duration": "40 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Bring a light jacket — hilltop breeze cools down quickly after sunset."
+        ]
+      },
+      {
+        "day_index": 8,
+        "date": "2026-12-17",
+        "city": "Los Angeles",
+        "theme": "Venice Canals & Abbot Kinney Cafes",
+        "spots": [
+          {
+            "name": "Venice Canals Historic District",
+            "start_time": "10:30",
+            "end_time": "13:00",
+            "description": "Peaceful pedestrian bridges and picturesque canal walkways followed by boutique coffee shops on Abbot Kinney.",
+            "estimated_cost": 0.0,
+            "location": "Venice, Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 33.9831,
+            "longitude": -118.4682,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Gjelina",
+            "meal_type": "lunch",
+            "estimated_cost": 72.0,
+            "notes": "Acclaimed wood-oven pizzas and seasonal vegetable dishes on Abbot Kinney Blvd.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Palihouse Santa Monica",
+          "level": "Comfortable",
+          "estimated_cost": 255.0,
+          "location": "Santa Monica, Los Angeles",
+          "address": null,
+          "latitude": 34.0226,
+          "longitude": -118.4998
+        },
+        "transport": [
+          {
+            "mode": "bus",
+            "from_place": "Santa Monica",
+            "to_place": "Venice Canals",
+            "estimated_cost": 6.0,
+            "duration": "15 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Easy coastal day close to your hotel."
+        ]
+      },
+      {
+        "day_index": 9,
+        "date": "2026-12-18",
+        "city": "Los Angeles",
+        "theme": "The Broad & Downtown LA Culture",
+        "spots": [
+          {
+            "name": "The Broad Contemporary Art Museum",
+            "start_time": "11:00",
+            "end_time": "13:30",
+            "description": "Architectural honeycomb landmark featuring Yayoi Kusama Infinity Rooms and postwar art.",
+            "estimated_cost": 0.0,
+            "location": "Downtown Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 34.0545,
+            "longitude": -118.2506,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Bestia",
+            "meal_type": "dinner",
+            "estimated_cost": 110.0,
+            "notes": "Celebrated Arts District Italian restaurant for a memorable final dinner.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Palihouse Santa Monica",
+          "level": "Comfortable",
+          "estimated_cost": 255.0,
+          "location": "Santa Monica, Los Angeles",
+          "address": null,
+          "latitude": 34.0226,
+          "longitude": -118.4998
+        },
+        "transport": [
+          {
+            "mode": "metro",
+            "from_place": "Downtown Santa Monica Station",
+            "to_place": "Grand Ave Arts / Bunker Hill",
+            "estimated_cost": 7.0,
+            "duration": "45 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "E Line Metro avoids downtown LA highway traffic."
+        ]
+      },
+      {
+        "day_index": 10,
+        "date": "2026-12-19",
+        "city": "Los Angeles",
+        "theme": "Morning Coffee Walk & Return Flight to Warsaw",
+        "spots": [
+          {
+            "name": "Montana Avenue Boutique Stroll",
+            "start_time": "10:00",
+            "end_time": "12:00",
+            "description": "Relaxed final morning coffee and souvenir walk before heading to LAX.",
+            "estimated_cost": 0.0,
+            "location": "Santa Monica, Los Angeles",
+            "image_url": null,
+            "address": null,
+            "latitude": 34.0319,
+            "longitude": -118.4969,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Huckleberry Bakery & Cafe",
+            "meal_type": "lunch",
+            "estimated_cost": 46.0,
+            "notes": "Fresh organic pastries and sandwiches before your airport transfer.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": null,
+        "transport": [
+          {
+            "mode": "taxi",
+            "from_place": "Santa Monica",
+            "to_place": "LAX International Terminal",
+            "estimated_cost": 40.0,
+            "duration": "35 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Arrive at LAX 3 hours before your overnight flight back to Warsaw."
+        ]
+      }
+    ],
+    "estimated_budget": 5436.0,
+    "budget_breakdown": {
+      "transport": 2522.0,
+      "hotel": 2235.0,
+      "meals": 597.0,
+      "tickets": 82.0,
+      "other": 0.0,
+      "total": 5436.0
+    },
+    "tips": [
+      "Apply for US ESTA authorization at least 72 hours before departing Warsaw.",
+      "Book free timed tickets for The Getty Center and The Broad 2–3 weeks in advance.",
+      "In Miami and LA, rideshares (Uber/Lyft) and the LA E Line Metro save significant parking fees."
+    ],
+    "hero_image_url": null,
+    "packing_tips": [
+      "Multi-climate layering: wear a packable down jacket leaving snowy Warsaw (0°C) that folds neatly into carry-on upon landing in tropical Miami (26°C).",
+      "Bring swimwear, sunglasses, and SPF 50 sunscreen for Miami Beach + a light windbreaker for breezy Los Angeles evenings (14–19°C).",
+      "Pack a Type A/B US power adapter (120V) and a sleep mask for the 6–9 hour timezone shifts."
+    ],
+    "source_notes": [
+      "[Instant Demo] Pre-cached showcase itinerary (0 LLM tokens consumed).",
+      "[Agent Tool] plan_intercity_route(Warsaw → Miami → Los Angeles → Warsaw)",
+      "[Agent Tool] fetch_weather_forecast(Miami & Los Angeles) + fetch_wikivoyage_guide + search_places",
+      "[Agent Critic] PASSED (weather=5/5, budget=5/5, notes=5/5, grounding=5/5)."
+    ]
+  }
+}

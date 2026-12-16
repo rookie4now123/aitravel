@@ -2,6 +2,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 
+from sqlalchemy import inspect
+
 from app.core.config import Base, SessionLocal, engine
 from app.models.db_models import TripRecord
 from app.schemas.trip import Itinerary, TripDetailResponse, TripListResponse, TripSummaryItem
@@ -17,17 +19,15 @@ def init_db() -> None:
         )
     Base.metadata.create_all(bind=engine)
     # Safely migrate existing trip_records tables that predate the user_id column.
-    with engine.begin() as conn:
-        columns = {
-            row[1]
-            for row in conn.exec_driver_sql("PRAGMA table_info(trip_records)").fetchall()
-        }
-        if "user_id" not in columns:
+    inspector = inspect(engine)
+    columns = {col["name"] for col in inspector.get_columns("trip_records")}
+    if "user_id" not in columns:
+        with engine.begin() as conn:
             conn.exec_driver_sql("ALTER TABLE trip_records ADD COLUMN user_id VARCHAR(100)")
 
 
 @contextmanager
-def _session_scope():
+def session_scope():
     """Provide a clean SQLAlchemy session with guaranteed cleanup."""
     if SessionLocal is None:
         raise RuntimeError(
@@ -40,10 +40,11 @@ def _session_scope():
         session.close()
 
 
+_session_scope = session_scope
+
+
 def save_itinerary(itinerary: Itinerary, user_id: str | None = None) -> str:
     """Atomically save or update the complete itinerary and return the trip_id."""
-    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
     now = datetime.now(timezone.utc)
     clean_user_id = user_id.strip() if user_id and user_id.strip() else None
     itinerary_json = json.dumps(
@@ -51,30 +52,89 @@ def save_itinerary(itinerary: Itinerary, user_id: str | None = None) -> str:
         ensure_ascii=False,
     )
 
-    with _session_scope() as session:
-        stmt = sqlite_insert(TripRecord).values(
-            trip_id=itinerary.trip_id,
-            user_id=clean_user_id,
-            destination=itinerary.destination,
-            summary=itinerary.summary,
-            itinerary_json=itinerary_json,
-            created_at=now,
-            updated_at=now,
-        )
-        update_values = {
-            "destination": stmt.excluded.destination,
-            "summary": stmt.excluded.summary,
-            "itinerary_json": stmt.excluded.itinerary_json,
-            "updated_at": now,
-        }
-        if clean_user_id is not None:
-            update_values["user_id"] = stmt.excluded.user_id
+    with session_scope() as session:
+        dialect_name = session.bind.dialect.name if session.bind is not None else "sqlite"
 
-        upsert_stmt = stmt.on_conflict_do_update(
-            index_elements=[TripRecord.trip_id],
-            set_=update_values,
-        )
-        session.execute(upsert_stmt)
+        if dialect_name == "sqlite":
+            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+            stmt = sqlite_insert(TripRecord).values(
+                trip_id=itinerary.trip_id,
+                user_id=clean_user_id,
+                destination=itinerary.destination,
+                summary=itinerary.summary,
+                itinerary_json=itinerary_json,
+                created_at=now,
+                updated_at=now,
+            )
+            update_values = {
+                "destination": stmt.excluded.destination,
+                "summary": stmt.excluded.summary,
+                "itinerary_json": stmt.excluded.itinerary_json,
+                "updated_at": now,
+            }
+            if clean_user_id is not None:
+                update_values["user_id"] = stmt.excluded.user_id
+
+            session.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[TripRecord.trip_id],
+                    set_=update_values,
+                )
+            )
+        elif dialect_name == "postgresql":
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+            stmt = pg_insert(TripRecord).values(
+                trip_id=itinerary.trip_id,
+                user_id=clean_user_id,
+                destination=itinerary.destination,
+                summary=itinerary.summary,
+                itinerary_json=itinerary_json,
+                created_at=now,
+                updated_at=now,
+            )
+            update_values = {
+                "destination": stmt.excluded.destination,
+                "summary": stmt.excluded.summary,
+                "itinerary_json": stmt.excluded.itinerary_json,
+                "updated_at": now,
+            }
+            if clean_user_id is not None:
+                update_values["user_id"] = stmt.excluded.user_id
+
+            session.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=[TripRecord.trip_id],
+                    set_=update_values,
+                )
+            )
+        else:
+            existing = (
+                session.query(TripRecord)
+                .filter(TripRecord.trip_id == itinerary.trip_id)
+                .first()
+            )
+            if existing is None:
+                session.add(
+                    TripRecord(
+                        trip_id=itinerary.trip_id,
+                        user_id=clean_user_id,
+                        destination=itinerary.destination,
+                        summary=itinerary.summary,
+                        itinerary_json=itinerary_json,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            else:
+                existing.destination = itinerary.destination
+                existing.summary = itinerary.summary
+                existing.itinerary_json = itinerary_json
+                existing.updated_at = now
+                if clean_user_id is not None:
+                    existing.user_id = clean_user_id
+
         session.commit()
         return itinerary.trip_id
 

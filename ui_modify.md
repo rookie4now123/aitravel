@@ -1,46 +1,9 @@
-I have some ideas on Frontend & Performance Optimizations
-Lazy-load map engines and locales: The frontend includes both Google Maps (GoogleTripMap.tsx) and Leaflet (useLeafletMap.ts, TripRouteMap.tsx), plus 7 full locale JSON files (~14 KB each). Dynamically importing only the active map provider and selected language will reduce initial bundle size.
+Break up monolithic services and agents: Several core files are very large—trip_service.py (48 KB), demo_service.py (45 KB), travel_agent.py (43 KB), and map_service.py (27 KB). Splitting travel_agent.py into prompt templates, tool orchestration, and structured output parsing will make it much easier to test and iterate on prompts.
 
-Decompose heavy UI components: DailyItinerarySection.tsx (33 KB), MultiCityForm.tsx (31 KB), AiLandingScreen.tsx (29 KB), and App.tsx (25 KB) are prime candidates for splitting into smaller sub-components with memoized list items, especially for long multi-city itineraries.
+Dynamic RAG ingestion: backend/data/ currently relies on 5 static Markdown city guides (chengdu, dali, sanya, xiamen, xian). Adding an on-demand ingestion pipeline (fetching and chunking Wikivoyage/local guide data into the vector store on first request for any new city) will make RAG globally useful.
 
-Here is a step-by-step plan to optimize the frontend bundle size and runtime performance, ordered from highest impact to lowest effort.1. Lazy-Load the 7 Locale Files (frontend/src/i18n.ts)Currently, frontend/src/locales/ holds 7 JSON files (de, en, es, fr, ja, pl, pt) totaling ~100 KB. If they are statically imported in i18n.ts, every user downloads all 7 languages on initial load.   Switch to dynamic imports so only the active language is fetched:TypeScript// frontend/src/i18n.ts
-const localeLoaders: Record<string, () => Promise<{ default: Record<string, unknown> }>> = {
-  en: () => import('./locales/en.json'),
-  de: () => import('./locales/de.json'),
-  es: () => import('./locales/es.json'),
-  fr: () => import('./locales/fr.json'),
-  ja: () => import('./locales/ja.json'),
-  pl: () => import('./locales/pl.json'),
-  pt: () => import('./locales/pt.json'),
-};
+Productionize storage & caching: Moving from SQLite (sqlite_store.py) to PostgreSQL + pgvector will eliminate write-lock bottlenecks under concurrent users. Backing cache_service.py and quota_service.py with Redis will also cut latency and external API costs for repeated weather, places, and maps proxy requests.
 
-export async function loadLocale(lang: string) {
-  const loader = localeLoaders[lang] ?? localeLoaders.en;
-  const module = await loader();
-  // Register with i18next: i18n.addResourceBundle(lang, 'translation', module.default, true, true);
-  return module.default;
-}
-2. Code-Split Map Engines (GoogleTripMap.tsx & TripRouteMap.tsx)Map libraries (Leaflet + Google Maps SDK wrappers) are typically the heaviest dependencies in a travel app. Neither is needed on AiLandingScreen.tsx or MultiCityForm.tsx.   Wrap both map components in React.lazy inside RouteMapDrawer.tsx (or wherever they are rendered):TypeScriptimport { lazy, Suspense } from 'react';
+Complete authentication: backend/app/services/auth.py is currently 101 bytes. Implementing proper JWT/OAuth2 authentication is essential before scaling user-specific features like AccountMemoryPanel and saved trip history.
 
-const GoogleTripMap = lazy(() => import('../GoogleTripMap'));
-const TripRouteMap = lazy(() => import('../TripRouteMap'));
-
-// Inside render:
-<Suspense fallback={<div className="h-full w-full animate-pulse bg-muted rounded-lg" />}>
-  {useGoogleMaps ? <GoogleTripMap {...props} /> : <TripRouteMap {...props} />}
-</Suspense>
-3. Split Views & Configure Vendor Chunks (App.tsx & vite.config.ts)App.tsx (25 KB) likely imports all views (Home.tsx, GeneratingView.tsx, Result.tsx, History.tsx, MemoryMetrics.tsx) eagerly.   Lazy-load secondary views in App.tsx (or your TanStack Router route files in frontend/src/routes/):TypeScriptconst Result = lazy(() => import('./views/Result'));
-const History = lazy(() => import('./views/History'));
-const MemoryMetrics = lazy(() => import('./views/MemoryMetrics'));
-Add manualChunks in frontend/vite.config.ts so heavy third-party libraries are cached separately from your app code:TypeScriptbuild: {
-  rollupOptions: {
-    output: {
-      manualChunks: {
-        'vendor-react': ['react', 'react-dom'],
-        'vendor-leaflet': ['leaflet'],
-        // Add framer-motion / lucide-react / radix-ui if used heavily
-      },
-    },
-  },
-}
-4. Decompose & Memoize Heavy ComponentsThree components account for ~93 KB of UI code and are the most likely sources of unnecessary re-renders during typing, SSE streaming, or map playback:DailyItinerarySection.tsx (33 KB):Extract each day's card into DayCard.tsx and each stop into StopItem.tsx, wrapped in React.memo.Pass stable callbacks (useCallback) for stop selection/hovering so hovering a pin on TripRouteMap doesn't re-render the entire itinerary list.MultiCityForm.tsx (31 KB):Isolate individual city leg rows into a memoized CityLegRow.tsx so typing in one city input doesn't re-render all other legs and date pickers.Debounce any live validation or autocomplete calls.AiLandingScreen.tsx (29 KB):Separate static hero/template sections from interactive prompt input state so keystrokes in the prompt box don't re-render the entire landing page.
+1. Decompose Monolithic Services & AgentsSeveral core files have grown into large monoliths—trip_service.py (48 KB), demo_service.py (45 KB), travel_agent.py (43 KB), and map_service.py (27 KB). Splitting them by responsibility makes prompt tuning, unit testing, and debugging much easier:   travel_agent.py (43 KB): Separate into three modules—prompts/ (system prompts and few-shot templates), orchestrator.py (agent loop and tool dispatch), and parsers.py (Pydantic output validation and fallback repair).trip_service.py (48 KB): Extract SSE streaming/event formatting into a dedicated stream_service.py, itinerary post-processing (geofencing, route enrichment, budget math) into itinerary_enrichment.py, and CRUD persistence into a repository layer.demo_service.py (45 KB): Move hardcoded demo itinerary payloads out of Python code into JSON/YAML fixtures under backend/data/demos/ so the service only loads and serves them.2. Turn Static RAG into On-Demand Ingestionbackend/data/ currently contains only 5 static Markdown guides (chengdu, dali, sanya, xiamen, xian), while wikivoyage_service.py already fetches live city data.   Connect them into a lazy-loading RAG pipeline:When rag_tool.py queries a destination, check sqlite_store.py (or your vector DB) for existing chunks with a freshness timestamp (e.g., TTL of 30 days).On a cache miss, trigger a background task to fetch the city's Wikivoyage page via wikivoyage_service.py, chunk it by section (See, Do, Eat, Get around), embed it with embeddings.py, and upsert it into the vector store.Return the freshly indexed chunks immediately while persisting them for all future users requesting that city.3. Productionize Storage & CachingSQLite (app.db and sqlite_store.py) works well for local development, but concurrent SSE trip generations, chat history writes, and vector searches will hit write-lock contention in production.   Database & Vector Store: Migrate storage_service.py, chat_storage_service.py, memory_service.py, and sqlite_store.py to PostgreSQL + pgvector using SQLAlchemy (async) and Alembic migrations. This unifies relational data and vector embeddings in one transactional store.Distributed Cache & Rate Limiting: Back cache_service.py and quota_service.py with Redis (add a redis service to docker-compose.yml). Cache expensive third-party API calls—weather_service.py, map_service.py, places_tool.py, and media_service.py—with appropriate TTLs (e.g., 3 hours for weather, 7 days for place details/photos) to cut latency and API bills.4. Complete Authentication & User Isolationbackend/app/services/auth.py is currently a 101-byte stub, even though user.py routes/models, memory_service.py, and quota_service.py exist.   Implement JWT (access + refresh tokens) or OAuth2 (Google/GitHub) in auth.py, exposing a FastAPI dependency (get_current_user).Scope all trip history, chat sessions, memory_service.py preferences, and quota_service.py limits to user.id rather than client-supplied headers or anonymous IDs.5. Parallelize External Tool Calls & Clean Up StructureConcurrent Tool Execution: During trip generation, weather_tool.py, places_tool.py, intercity_tool.py, and rag_tool.py are independent. Run them concurrently with asyncio.gather(..., return_exceptions=True) and per-tool timeouts so a slow external API doesn't stall the entire SSE stream.Consolidate Duplicate Files: Remove or merge overlapping entrypoints (backend/app/config.py vs. backend/app/core/config.py, backend/app/api/main.py vs. backend/app/main.py, backend/app/api/v1/endpoints.py vs. backend/app/api/routes/*, and backend/app/tests/ vs. backend/tests/). 

@@ -120,6 +120,7 @@ class AgentRunTracker:
         self.destination = destination
         self.started_at = datetime.now(timezone.utc).isoformat()
         self._start_mono = time.monotonic()
+        self._lock = threading.Lock()
         self.llm_calls: list[LLMCallMetric] = []
         self.tool_calls: list[ToolCallMetric] = []
         self.critic_passed: bool | None = None
@@ -130,16 +131,17 @@ class AgentRunTracker:
 
     def record_llm_call(self, step: str, duration_ms: int, ai_message: object) -> None:
         prompt_t, comp_t, total_t = extract_token_usage(ai_message)
-        self.llm_calls.append(
-            LLMCallMetric(
-                step=step,
-                model=self.model,
-                duration_ms=duration_ms,
-                prompt_tokens=prompt_t,
-                completion_tokens=comp_t,
-                total_tokens=total_t,
+        with self._lock:
+            self.llm_calls.append(
+                LLMCallMetric(
+                    step=step,
+                    model=self.model,
+                    duration_ms=duration_ms,
+                    prompt_tokens=prompt_t,
+                    completion_tokens=comp_t,
+                    total_tokens=total_t,
+                )
             )
-        )
 
     def record_tool_call(
         self,
@@ -148,14 +150,21 @@ class AgentRunTracker:
         duration_ms: int,
         ok: bool = True,
     ) -> None:
-        self.tool_calls.append(
-            ToolCallMetric(tool=tool, args=args, duration_ms=duration_ms, ok=ok)
-        )
+        with self._lock:
+            self.tool_calls.append(
+                ToolCallMetric(tool=tool, args=args, duration_ms=duration_ms, ok=ok)
+            )
 
     def finalize(self) -> AgentRunMetrics:
-        prompt_tokens = sum(c.prompt_tokens for c in self.llm_calls)
-        completion_tokens = sum(c.completion_tokens for c in self.llm_calls)
-        total_tokens = sum(c.total_tokens for c in self.llm_calls)
+        with self._lock:
+            llm_calls_snapshot = list(self.llm_calls)
+            tool_calls_snapshot = list(self.tool_calls)
+            critic_passed = self.critic_passed
+            revision_triggered = self.revision_triggered
+
+        prompt_tokens = sum(c.prompt_tokens for c in llm_calls_snapshot)
+        completion_tokens = sum(c.completion_tokens for c in llm_calls_snapshot)
+        total_tokens = sum(c.total_tokens for c in llm_calls_snapshot)
         return AgentRunMetrics(
             run_id=self.run_id,
             endpoint=self.endpoint,
@@ -163,18 +172,18 @@ class AgentRunTracker:
             model=self.model,
             started_at=self.started_at,
             total_duration_ms=self.elapsed_ms(),
-            llm_call_count=len(self.llm_calls),
-            tool_call_count=len(self.tool_calls),
+            llm_call_count=len(llm_calls_snapshot),
+            tool_call_count=len(tool_calls_snapshot),
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
             estimated_cost_usd=estimate_llm_cost_usd(
                 self.model, prompt_tokens, completion_tokens
             ),
-            critic_passed=self.critic_passed,
-            revision_triggered=self.revision_triggered,
-            llm_calls=list(self.llm_calls),
-            tool_calls=list(self.tool_calls),
+            critic_passed=critic_passed,
+            revision_triggered=revision_triggered,
+            llm_calls=llm_calls_snapshot,
+            tool_calls=tool_calls_snapshot,
         )
 
 

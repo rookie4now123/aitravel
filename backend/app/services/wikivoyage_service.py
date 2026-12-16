@@ -238,10 +238,10 @@ def _select_sections_for_agent(
     return selected
 
 
-def get_wikivoyage_guide(city: str, focus: str = "") -> dict[str, Any]:
+def fetch_full_wikivoyage_guide(city: str) -> dict[str, Any] | None:
     """
-    Fetch a structured travel guide for `city` from Wikivoyage,
-    cached in Redis (L1) and SQLite (L2).
+    Fetch full parsed Wikivoyage guide for `city` using Redis (L1), SQLite (L2),
+    and the live MediaWiki API. Returns None if no article matches.
     """
     city_key = _fold_city_key(city)
     if not city_key:
@@ -266,13 +266,7 @@ def get_wikivoyage_guide(city: str, focus: str = "") -> dict[str, Any]:
                     fetched = _fetch_page_extract(client, resolved_title)
 
         if fetched is None:
-            return {
-                "city": city,
-                "found": False,
-                "source": "wikivoyage",
-                "message": f"No Wikivoyage article found for '{city}'.",
-                "sections": {},
-            }
+            return None
 
         canonical_title, extract_text = fetched
         sections = _parse_wikivoyage_sections(extract_text)
@@ -288,6 +282,30 @@ def get_wikivoyage_guide(city: str, focus: str = "") -> dict[str, Any]:
     elif cache_source == "sqlite":
         set_cached_json(redis_cache_key, full_guide, expire_seconds=REDIS_RAG_TTL_SECONDS)
 
+    return {
+        "page_title": full_guide["page_title"],
+        "page_url": full_guide["page_url"],
+        "sections": full_guide.get("sections", {}),
+        "cache": cache_source,
+    }
+
+
+def get_wikivoyage_guide(city: str, focus: str = "") -> dict[str, Any]:
+    """
+    Fetch a structured travel guide for `city` from Wikivoyage,
+    cached in Redis (L1) and SQLite (L2).
+    """
+    full_guide = fetch_full_wikivoyage_guide(city)
+    if full_guide is None:
+        return {
+            "city": city,
+            "found": False,
+            "source": "wikivoyage",
+            "message": f"No Wikivoyage article found for '{city}'.",
+            "sections": {},
+        }
+
+    cache_source = str(full_guide["cache"])
     logger.info("wikivoyage guide loaded: city=%s source=%s", city, cache_source)
 
     trimmed_sections = _select_sections_for_agent(

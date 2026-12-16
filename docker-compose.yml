@@ -77,5 +77,24 @@ services:
       - redis_data:/data
     command: ["redis-server", "--appendonly", "yes"]
 
+  postgres:
+    image: pgvector/pgvector:pg16
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aitravel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aitravel_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aitravel}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aitravel} -d ${POSTGRES_DB:-aitravel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   redis_data:
+  postgres_data:

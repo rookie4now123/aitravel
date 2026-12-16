@@ -1,4 +1,6 @@
+from app.core.config import RAG_DYNAMIC_INGESTION_ENABLED
 from app.rag.retriever import retrieve_travel_guide
+from app.rag.sqlite_store import has_fresh_city_chunks, ingest_wikivoyage_city_to_sqlite
 
 
 # rag_tool.py is responsible for building the retrieval query based on travel planning semantics.
@@ -99,6 +101,17 @@ def get_destination_guide_context(
     top_k: int = 5,
 ) -> list[str]:
     """Return relevant segments from local guides based on destination and preferences."""
+    if (
+        RAG_DYNAMIC_INGESTION_ENABLED
+        and destination
+        and destination.strip()
+        and not has_fresh_city_chunks(destination)
+    ):
+        try:
+            ingest_wikivoyage_city_to_sqlite(destination)
+        except Exception:
+            pass
+
     query = build_destination_query(
         destination=destination,
         preferences=preferences,

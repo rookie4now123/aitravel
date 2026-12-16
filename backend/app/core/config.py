@@ -25,8 +25,20 @@ load_dotenv(BACKEND_DIR / ".env")
 DB_DIR = BACKEND_DIR / "db"
 DB_DIR.mkdir(parents=True, exist_ok=True)
 
+def _normalize_database_url(raw_url: str) -> str:
+    cleaned = raw_url.strip()
+    if not cleaned:
+        return f"sqlite:///{SQLITE_DB_PATH.as_posix()}"
+    if cleaned.startswith("postgres://"):
+        return f"postgresql+psycopg://{cleaned[len('postgres://'):]}"
+    if cleaned.startswith("postgresql://"):
+        return f"postgresql+psycopg://{cleaned[len('postgresql://'):]}"
+    return cleaned
+
+
 SQLITE_DB_PATH = DB_DIR / "app.db"
-DATABASE_URL = f"sqlite:///{SQLITE_DB_PATH.as_posix()}"
+DATABASE_URL = _normalize_database_url(os.getenv("DATABASE_URL", ""))
+IS_SQLITE_DATABASE = DATABASE_URL.lower().startswith("sqlite")
 
 if (
     create_engine is not None
@@ -34,18 +46,21 @@ if (
     and sessionmaker is not None
     and declarative_base is not None
 ):
-    engine = create_engine(
-        DATABASE_URL,
-        connect_args={"check_same_thread": False, "timeout": 30},
-    )
+    if IS_SQLITE_DATABASE:
+        engine = create_engine(
+            DATABASE_URL,
+            connect_args={"check_same_thread": False, "timeout": 30},
+        )
 
-    @event.listens_for(engine, "connect")
-    def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode=WAL;")
-        cursor.execute("PRAGMA synchronous=NORMAL;")
-        cursor.execute("PRAGMA busy_timeout=30000;")
-        cursor.close()
+        @event.listens_for(engine, "connect")
+        def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode=WAL;")
+            cursor.execute("PRAGMA synchronous=NORMAL;")
+            cursor.execute("PRAGMA busy_timeout=30000;")
+            cursor.close()
+    else:
+        engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     Base = declarative_base()
@@ -116,6 +131,12 @@ RAG_SQLITE_DB_PATH = (
     if _rag_sqlite_db_path_raw.is_absolute()
     else BACKEND_DIR / _rag_sqlite_db_path_raw
 )
+RAG_DYNAMIC_INGESTION_ENABLED = os.getenv("RAG_DYNAMIC_INGESTION_ENABLED", "true").lower() == "true"
+RAG_DYNAMIC_TTL_SECONDS = int(os.getenv("RAG_DYNAMIC_TTL_SECONDS", str(30 * 24 * 3600)))
+
+# Agent parallel tool execution
+AGENT_TOOL_TIMEOUT_SECONDS = float(os.getenv("AGENT_TOOL_TIMEOUT_SECONDS", "25"))
+AGENT_TOOL_MAX_WORKERS = int(os.getenv("AGENT_TOOL_MAX_WORKERS", "5"))
 
 
 # Redis / cache configuration
@@ -123,9 +144,9 @@ REDIS_ENABLED = os.getenv("REDIS_ENABLED", "false").lower() == "true"
 REDIS_URL = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
 REDIS_KEY_PREFIX = os.getenv("REDIS_KEY_PREFIX", "trip_planner")
 REDIS_DEFAULT_TTL_SECONDS = int(os.getenv("REDIS_DEFAULT_TTL_SECONDS", "1800"))
-REDIS_WEATHER_TTL_SECONDS = int(os.getenv("REDIS_WEATHER_TTL_SECONDS", "1800"))
-REDIS_MAP_TTL_SECONDS = int(os.getenv("REDIS_MAP_TTL_SECONDS", "86400"))
-REDIS_RAG_TTL_SECONDS = int(os.getenv("REDIS_RAG_TTL_SECONDS", "21600"))
+REDIS_WEATHER_TTL_SECONDS = int(os.getenv("REDIS_WEATHER_TTL_SECONDS", "10800"))
+REDIS_MAP_TTL_SECONDS = int(os.getenv("REDIS_MAP_TTL_SECONDS", "604800"))
+REDIS_RAG_TTL_SECONDS = int(os.getenv("REDIS_RAG_TTL_SECONDS", "604800"))
 
 
 # Google Maps & Weather configuration
@@ -186,3 +207,12 @@ MAX_DAILY_GLOBAL_REQUESTS = int(os.getenv("MAX_DAILY_GLOBAL_REQUESTS", "100"))
 MAX_DAILY_GLOBAL_TOKENS = int(os.getenv("MAX_DAILY_GLOBAL_TOKENS", "200000"))
 MAX_DAILY_GLOBAL_COST_USD = float(os.getenv("MAX_DAILY_GLOBAL_COST_USD", "0.50"))
 TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "true").lower() == "true"
+
+# Authentication (Google OAuth 2.0 + JWT)
+AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "false").lower() == "true"
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CERTS_URL = os.getenv("GOOGLE_OAUTH_CERTS_URL", "").strip() or None
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip() or "dev-insecure-change-me-in-production"
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
+JWT_REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("JWT_REFRESH_TOKEN_EXPIRE_DAYS", "14"))

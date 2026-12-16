@@ -1,0 +1,223 @@
+{
+  "order": 2,
+  "meta": {
+    "demo_id": "demo_krakow_winter",
+    "title": "Krakow Winter Weekend",
+    "subtitle": "3-Day Snow-Adapted Old Town & Cuisine",
+    "route": "Krakow",
+    "mode": "local",
+    "days": 3,
+    "travelers": 2,
+    "estimated_budget": 790.0,
+    "tags": [
+      "Weather-Adapted",
+      "Hybrid RAG",
+      "Polish Food",
+      "Relaxed"
+    ]
+  },
+  "itinerary": {
+    "trip_id": "demo_krakow_winter",
+    "destination": "Krakow",
+    "origin": null,
+    "destinations": [
+      "Krakow"
+    ],
+    "summary": "A cozy 3-day winter weekend in Krakow for 2 travelers, adapted for snowfall with indoor royal chambers, atmospheric Kazimierz cafes, authentic Polish dishes, and a golden-hour hilltop sunset.",
+    "intercity_legs": [],
+    "language": "en",
+    "days": [
+      {
+        "day_index": 1,
+        "date": "2026-12-11",
+        "city": "Krakow",
+        "theme": "Old Town Arrival & Illuminated Market Square",
+        "spots": [
+          {
+            "name": "Main Market Square & Cloth Hall (Sukiennice)",
+            "start_time": "10:30",
+            "end_time": "13:00",
+            "description": "Explore Europe's largest medieval square, warm up inside the historic Cloth Hall gallery, and hear the hourly bugle call.",
+            "estimated_cost": 14.0,
+            "location": "Old Town, Krakow",
+            "image_url": null,
+            "address": null,
+            "latitude": 50.0619,
+            "longitude": 19.9368,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Wierzynek",
+            "meal_type": "lunch",
+            "estimated_cost": 95.0,
+            "notes": "Historic Polish dining right on the square — try żurek soup and roast duck.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Hotel Polski Pod Białym Orłem",
+          "level": "Comfortable",
+          "estimated_cost": 165.0,
+          "location": "Old Town, Krakow",
+          "address": null,
+          "latitude": 50.0642,
+          "longitude": 19.9412
+        },
+        "transport": [
+          {
+            "mode": "walking",
+            "from_place": "Hotel Polski Pod Białym Orłem",
+            "to_place": "Main Market Square",
+            "estimated_cost": 0.0,
+            "duration": "6 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Start late around 10:30 AM and enjoy winter lights at dusk (~3:45 PM)."
+        ]
+      },
+      {
+        "day_index": 2,
+        "date": "2026-12-12",
+        "city": "Krakow",
+        "theme": "Snow-Adapted Indoor Royal Castle & Underground Museum",
+        "spots": [
+          {
+            "name": "Wawel Royal Castle State Rooms & Cathedral",
+            "start_time": "10:30",
+            "end_time": "13:30",
+            "description": "Sheltered indoor royal Renaissance chambers and cathedral crypts chosen specifically for snowy weather.",
+            "estimated_cost": 36.0,
+            "location": "Wawel Hill, Krakow",
+            "image_url": null,
+            "address": null,
+            "latitude": 50.054,
+            "longitude": 19.9354,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Pod Wawelem Kompania Kuflowa",
+            "meal_type": "lunch",
+            "estimated_cost": 62.0,
+            "notes": "Hearty warm Polish comfort food directly below Wawel Hill.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Hotel Polski Pod Białym Orłem",
+          "level": "Comfortable",
+          "estimated_cost": 165.0,
+          "location": "Old Town, Krakow",
+          "address": null,
+          "latitude": 50.0642,
+          "longitude": 19.9412
+        },
+        "transport": [
+          {
+            "mode": "tram",
+            "from_place": "Old Town",
+            "to_place": "Wawel Hill",
+            "estimated_cost": 4.0,
+            "duration": "10 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Indoor-adapted for snowy conditions (0°C)."
+        ]
+      },
+      {
+        "day_index": 3,
+        "date": "2026-12-13",
+        "city": "Krakow",
+        "theme": "Kazimierz Quarter & Krakus Mound Sunset",
+        "spots": [
+          {
+            "name": "Kazimierz District & Krakus Mound Viewpoint",
+            "start_time": "11:00",
+            "end_time": "16:00",
+            "description": "Stroll atmospheric historic lanes and antique cafes, then catch a crisp 360-degree winter sunset over Krakow from Krakus Mound.",
+            "estimated_cost": 0.0,
+            "location": "Kazimierz & Podgórze, Krakow",
+            "image_url": null,
+            "address": null,
+            "latitude": 50.038,
+            "longitude": 19.9584,
+            "poi_id": null
+          }
+        ],
+        "meals": [
+          {
+            "name": "Starka Restaurant",
+            "meal_type": "dinner",
+            "estimated_cost": 78.0,
+            "notes": "Beloved Kazimierz kitchen for handmade pierogi and cozy ambiance.",
+            "address": null,
+            "latitude": null,
+            "longitude": null
+          }
+        ],
+        "hotel": {
+          "name": "Hotel Polski Pod Białym Orłem",
+          "level": "Comfortable",
+          "estimated_cost": 165.0,
+          "location": "Old Town, Krakow",
+          "address": null,
+          "latitude": 50.0642,
+          "longitude": 19.9412
+        },
+        "transport": [
+          {
+            "mode": "tram",
+            "from_place": "Old Town",
+            "to_place": "Kazimierz & Podgórze",
+            "estimated_cost": 6.0,
+            "duration": "15 minutes",
+            "distance_km": null,
+            "estimated_minutes": null
+          }
+        ],
+        "notes": [
+          "Current travel pace: relaxed",
+          "Head up to Krakus Mound by 3:15 PM for winter sunset photos."
+        ]
+      }
+    ],
+    "estimated_budget": 790.0,
+    "budget_breakdown": {
+      "transport": 10.0,
+      "hotel": 495.0,
+      "meals": 235.0,
+      "tickets": 50.0,
+      "other": 0.0,
+      "total": 790.0
+    },
+    "tips": [
+      "Sunset in December is around 3:40 PM — plan outdoor photography between 11:00 AM and 3:30 PM.",
+      "Wear waterproof, non-slip winter boots for icy Old Town cobblestones."
+    ],
+    "hero_image_url": null,
+    "packing_tips": [
+      "Thermal base layers, insulated winter coat, gloves, and scarf for sub-zero Krakow temperatures (-4°C to 2°C).",
+      "Bring a power bank — cold weather drains phone batteries quickly while taking photos."
+    ],
+    "source_notes": [
+      "[Instant Demo] Pre-cached showcase itinerary (0 LLM tokens consumed).",
+      "[Agent Tool] fetch_weather_forecast(Krakow) + search_local_guide(Hybrid Semantic RAG) + search_places",
+      "[Agent Critic] PASSED (weather=5/5, budget=5/5, notes=5/5, grounding=5/5)."
+    ]
+  }
+}
