@@ -678,7 +678,11 @@ function App({
 
           {currentView === 'history' && (
             <Suspense fallback={<ViewLoadingFallback />}>
-              <History active activeUserId={activeUserId} onOpenTrip={openTrip} />
+              <History
+                active
+                activeUserId={activeUserId}
+                onOpenTrip={openTrip}
+              />
             </Suspense>
           )}
 

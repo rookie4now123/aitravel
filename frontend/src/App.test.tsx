@@ -185,9 +185,7 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
 
     // 6. Automatically jumped to Trip Board (Result page)
     expect(screen.queryByRole('progressbar')).toBeNull()
-    expect(
-      await screen.findByText(/Ostrava → Lisbon, Portugal/i),
-    ).toBeTruthy()
+    expect(await screen.findByText(/Ostrava → Lisbon, Portugal/i)).toBeTruthy()
     expect(screen.getAllByText(/Alfama & Tram 28/i).length).toBeGreaterThan(0)
   })
 })

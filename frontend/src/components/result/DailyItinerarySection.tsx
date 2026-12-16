@@ -10,11 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type {
-  Itinerary,
-  TravelLeg,
-  WeatherForecastResponse,
-} from '../../types'
+import type { Itinerary, TravelLeg, WeatherForecastResponse } from '../../types'
 import {
   getAccordionTransitionTiming,
   prefersReducedMotion,
