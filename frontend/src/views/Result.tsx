@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -332,10 +332,14 @@ export default function Result({
     }
   }
 
-  function handleFocusDayOnMap(dayIndex: number) {
+  const handleFocusDayOnMap = useCallback((dayIndex: number) => {
     setSelectedMapDay((prev) => (prev === dayIndex ? 'all' : dayIndex))
     setMapDrawerOpen(true)
-  }
+  }, [])
+
+  const handleOpenFullMap = useCallback(() => {
+    setMapDrawerOpen(true)
+  }, [])
 
   if (!itinerary) {
     return (
@@ -402,7 +406,7 @@ export default function Result({
           highlightedDay={highlightedDay}
           intercityLegs={itinerary.intercity_legs}
           onFocusDayOnMap={handleFocusDayOnMap}
-          onOpenFullMap={() => setMapDrawerOpen(true)}
+          onOpenFullMap={handleOpenFullMap}
         />
 
         <RouteMapDrawer

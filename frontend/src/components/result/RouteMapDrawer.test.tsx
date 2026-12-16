@@ -51,7 +51,7 @@ const SAMPLE_POINTS: TripMapPoint[] = [
 ]
 
 describe('RouteMapDrawer', () => {
-  it('renders nothing when closed and mounts a solid centered modal with pin counts including meals & hotels', () => {
+  it('renders nothing when closed and mounts a solid centered modal with pin counts including meals & hotels', async () => {
     const onClose = vi.fn()
     const { rerender } = render(
       <RouteMapDrawer
@@ -79,7 +79,7 @@ describe('RouteMapDrawer', () => {
     expect(dialog).toBeTruthy()
     expect(screen.getByText(/Interactive Route Map/i)).toBeTruthy()
     expect(screen.getByText('3 pins visible')).toBeTruthy()
-    expect(screen.getByText('🟠 🍽 Restaurant')).toBeTruthy()
+    expect(await screen.findByText('🟠 🍽 Restaurant')).toBeTruthy()
 
     const panel = dialog.firstElementChild
     expect(panel?.className).toContain('bg-[var(--miro-canvas)]')

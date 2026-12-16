@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import '../../i18n'
 import type { TravelLeg } from '../../types'
-import TripRouteMap from '../TripRouteMap'
 import type { TripMapPoint } from '../TripRouteMap'
+
+const TripRouteMap = lazy(() => import('../TripRouteMap'))
 
 type Props = {
   isOpen: boolean
@@ -115,15 +116,24 @@ export function RouteMapDrawer({
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col p-5">
-          <TripRouteMap
-            points={points}
-            intercityLegs={intercityLegs}
-            origin={origin}
-            dayCities={dayCities}
-            selectedDay={selectedDay}
-            onSelectDay={onSelectDay}
-            height="100%"
-          />
+          <Suspense
+            fallback={
+              <div
+                aria-busy="true"
+                className="h-full min-h-[340px] w-full animate-pulse rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)]"
+              />
+            }
+          >
+            <TripRouteMap
+              points={points}
+              intercityLegs={intercityLegs}
+              origin={origin}
+              dayCities={dayCities}
+              selectedDay={selectedDay}
+              onSelectDay={onSelectDay}
+              height="100%"
+            />
+          </Suspense>
         </div>
       </div>
     </div>

@@ -11,7 +11,7 @@ import type {
   Itinerary,
   SseProgressEvent,
 } from '../types'
-import { isGenerationProgressStage } from './GeneratingView'
+import { isGenerationProgressStage } from '../utils/generationStages'
 
 type Props = {
   activeUserId: string | null

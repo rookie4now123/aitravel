@@ -17,7 +17,7 @@ import type { SseStepItem } from './SseProgressPanel'
 import { buildSlotChips } from './slotChips'
 import type { MiniBarExpansionOrigin } from '../../utils/motion'
 import { useCompactReflow } from '../../utils/useCompactReflow'
-import { isGenerationProgressStage } from '../../views/GeneratingView'
+import { isGenerationProgressStage } from '../../utils/generationStages'
 
 function offsetDate(daysFromToday: number): string {
   const d = new Date()

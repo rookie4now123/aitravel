@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import './i18n'
 import AppHeader from './components/layout/AppHeader'
@@ -21,12 +21,23 @@ import {
 import type { MiniBarExpansionOrigin } from './utils/motion'
 import { applyThemeMode, readStoredThemeMode } from './utils/theme'
 import type { ThemeMode } from './utils/theme'
-import History from './views/History'
 import type { OpenTripOptions } from './views/History'
-import GeneratingView from './views/GeneratingView'
 import Home from './views/Home'
-import MemoryMetrics from './views/MemoryMetrics'
-import Result from './views/Result'
+
+const History = lazy(() => import('./views/History'))
+const GeneratingView = lazy(() => import('./views/GeneratingView'))
+const MemoryMetrics = lazy(() => import('./views/MemoryMetrics'))
+const Result = lazy(() => import('./views/Result'))
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading view"
+      className="min-h-[320px] w-full animate-pulse rounded-2xl border border-[var(--miro-hairline)] bg-[var(--miro-surface)]"
+    />
+  )
+}
 
 type RouteState = {
   view: PageView
@@ -583,27 +594,29 @@ function App({
           className={isLandingOnly ? 'w-full' : 'miro-tab-pane'}
         >
           {currentView === 'home' && isGeneratingPage && (
-            <GeneratingView
-              steps={sseSteps}
-              statusText={sseStatusText}
-              metrics={lastMetrics}
-              completedItinerary={completedGeneration?.itinerary ?? null}
-              errorMessage={generationError}
-              onCancel={() => {
-                if (cancelGenerationRef.current) {
-                  cancelGenerationRef.current()
-                } else {
-                  handleBackToChatFromGenerating()
-                }
-              }}
-              onBackToChat={handleBackToChatFromGenerating}
-              onCompleteJump={(itinerary) => {
-                setIsGeneratingPage(false)
-                setCompletedGeneration(null)
-                setGenerationError(null)
-                showResult(itinerary)
-              }}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <GeneratingView
+                steps={sseSteps}
+                statusText={sseStatusText}
+                metrics={lastMetrics}
+                completedItinerary={completedGeneration?.itinerary ?? null}
+                errorMessage={generationError}
+                onCancel={() => {
+                  if (cancelGenerationRef.current) {
+                    cancelGenerationRef.current()
+                  } else {
+                    handleBackToChatFromGenerating()
+                  }
+                }}
+                onBackToChat={handleBackToChatFromGenerating}
+                onCompleteJump={(itinerary) => {
+                  setIsGeneratingPage(false)
+                  setCompletedGeneration(null)
+                  setGenerationError(null)
+                  showResult(itinerary)
+                }}
+              />
+            </Suspense>
           )}
 
           {currentView === 'home' && (
@@ -647,33 +660,39 @@ function App({
             </div>
           )}
           {currentView === 'result' && (
-            <Result
-              itinerary={latestItinerary}
-              activeUserId={activeUserId}
-              guestMemories={guestMemories}
-              latestRunMetrics={latestRunMetrics}
-              accentBarClass={resultAccentClass}
-              isDirty={isItineraryDirty}
-              onBackHome={showHome}
-              onViewHistory={showHistory}
-              onUpdated={updateCurrentItinerary}
-              onSaved={() => setIsItineraryDirty(false)}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <Result
+                itinerary={latestItinerary}
+                activeUserId={activeUserId}
+                guestMemories={guestMemories}
+                latestRunMetrics={latestRunMetrics}
+                accentBarClass={resultAccentClass}
+                isDirty={isItineraryDirty}
+                onBackHome={showHome}
+                onViewHistory={showHistory}
+                onUpdated={updateCurrentItinerary}
+                onSaved={() => setIsItineraryDirty(false)}
+              />
+            </Suspense>
           )}
 
           {currentView === 'history' && (
-            <History active activeUserId={activeUserId} onOpenTrip={openTrip} />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <History active activeUserId={activeUserId} onOpenTrip={openTrip} />
+            </Suspense>
           )}
 
           {currentView === 'memory' && (
-            <MemoryMetrics
-              active
-              activeUserId={activeUserId}
-              guestMemories={guestMemories}
-              onSwitchAccount={handleSwitchAccount}
-              onUpdateGuestMemories={handleUpdateGuestMemories}
-              onMemberMemoryCountChange={setMemberMemoryCount}
-            />
+            <Suspense fallback={<ViewLoadingFallback />}>
+              <MemoryMetrics
+                active
+                activeUserId={activeUserId}
+                guestMemories={guestMemories}
+                onSwitchAccount={handleSwitchAccount}
+                onUpdateGuestMemories={handleUpdateGuestMemories}
+                onMemberMemoryCountChange={setMemberMemoryCount}
+              />
+            </Suspense>
           )}
         </div>
       </main>

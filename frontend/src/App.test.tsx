@@ -124,7 +124,7 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
     })
 
     expect(
-      screen.getByRole('progressbar', {
+      await screen.findByRole('progressbar', {
         name: 'Itinerary generation progress',
       }),
     ).toBeTruthy()
@@ -181,9 +181,13 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
       await Promise.resolve()
     })
 
+    vi.useRealTimers()
+
     // 6. Automatically jumped to Trip Board (Result page)
     expect(screen.queryByRole('progressbar')).toBeNull()
-    expect(screen.getByText(/Ostrava → Lisbon, Portugal/i)).toBeTruthy()
+    expect(
+      await screen.findByText(/Ostrava → Lisbon, Portugal/i),
+    ).toBeTruthy()
     expect(screen.getAllByText(/Alfama & Tram 28/i).length).toBeGreaterThan(0)
   })
 })

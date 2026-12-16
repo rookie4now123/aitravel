@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ChangeEvent } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -28,6 +35,8 @@ import type {
   TripRequestPayload,
   TripSlots,
 } from '../../types'
+import CityLegRow from './CityLegRow'
+import type { StopDraft } from './CityLegRow'
 
 const PREFERENCE_OPTIONS = [
   'Scenic Spot',
@@ -45,12 +54,6 @@ const DIETARY_OPTIONS = [
   'No Seafood',
   'Gluten-Free',
 ]
-
-type StopDraft = {
-  id: string
-  city: string
-  days: string
-}
 
 function makeStopId(): string {
   return `stop_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
@@ -141,6 +144,8 @@ export default function MultiCityForm({
 
   const abortControllerRef = useRef<AbortController | null>(null)
   const stopRowRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+  const stopsRef = useRef(stops)
+  stopsRef.current = stops
   const addButtonRef = useRef<HTMLButtonElement | null>(null)
   const rowAnimationsRef = useRef<Map<string, Animation>>(new Map())
   const pendingReflowRef = useRef<{
@@ -214,7 +219,7 @@ export default function MultiCityForm({
   const hasDaysMismatch = dayCount > 0 && specifiedDaysSum > dayCount
   const hasInvalidDates = dayCount <= 0
 
-  function captureStopPositions(addedId?: string) {
+  const captureStopPositions = useCallback((addedId?: string) => {
     const prevTops = new Map<string, number>()
     for (const [id, el] of stopRowRefs.current.entries()) {
       if (el.isConnected) {
@@ -225,7 +230,34 @@ export default function MultiCityForm({
       ? addButtonRef.current.getBoundingClientRect().bottom
       : undefined
     pendingReflowRef.current = { prevTops, addedId, addControlBottom }
-  }
+  }, [])
+
+  const registerStopRowRef = useCallback(
+    (stopId: string, el: HTMLDivElement | null) => {
+      if (el) {
+        stopRowRefs.current.set(stopId, el)
+      } else {
+        stopRowRefs.current.delete(stopId)
+      }
+    },
+    [],
+  )
+
+  const handleCityChange = useCallback((stopId: string, value: string) => {
+    setStops((prev) =>
+      prev.map((item) =>
+        item.id === stopId ? { ...item, city: value } : item,
+      ),
+    )
+  }, [])
+
+  const handleDaysChange = useCallback((stopId: string, value: string) => {
+    setStops((prev) =>
+      prev.map((item) =>
+        item.id === stopId ? { ...item, days: value } : item,
+      ),
+    )
+  }, [])
 
   function addStop() {
     const nextStop: StopDraft = { id: makeStopId(), city: '', days: '' }
@@ -233,27 +265,33 @@ export default function MultiCityForm({
     setStops((prev) => [...prev, nextStop])
   }
 
-  function removeStop(stopId: string) {
-    if (stops.length <= 1) {
-      return
-    }
-    captureStopPositions()
-    setStops((prev) => prev.filter((item) => item.id !== stopId))
-  }
+  const removeStop = useCallback(
+    (stopId: string) => {
+      if (stopsRef.current.length <= 1) {
+        return
+      }
+      captureStopPositions()
+      setStops((prev) => prev.filter((item) => item.id !== stopId))
+    },
+    [captureStopPositions],
+  )
 
-  function moveStop(idx: number, direction: -1 | 1) {
-    const target = idx + direction
-    if (target < 0 || target >= stops.length) {
-      return
-    }
-    captureStopPositions()
-    setStops((prev) => {
-      const copy = [...prev]
-      const [item] = copy.splice(idx, 1)
-      copy.splice(target, 0, item)
-      return copy
-    })
-  }
+  const moveStop = useCallback(
+    (idx: number, direction: -1 | 1) => {
+      const target = idx + direction
+      if (target < 0 || target >= stopsRef.current.length) {
+        return
+      }
+      captureStopPositions()
+      setStops((prev) => {
+        const copy = [...prev]
+        const [item] = copy.splice(idx, 1)
+        copy.splice(target, 0, item)
+        return copy
+      })
+    },
+    [captureStopPositions],
+  )
 
   useLayoutEffect(() => {
     const pending = pendingReflowRef.current
@@ -559,82 +597,19 @@ export default function MultiCityForm({
 
             <div className="space-y-2.5">
               {stops.map((stop, idx) => (
-                <div
+                <CityLegRow
                   key={stop.id}
-                  ref={(el) => {
-                    if (el) {
-                      stopRowRefs.current.set(stop.id, el)
-                    } else {
-                      stopRowRefs.current.delete(stop.id)
-                    }
-                  }}
-                  data-stop-id={stop.id}
-                  className="grid grid-cols-1 md:grid-cols-[1fr_140px_auto] gap-2.5 items-center"
-                >
-                  <Input
-                    value={stop.city}
-                    placeholder={`Stop ${idx + 1} city (e.g., Miami, Tokyo, Krakow)`}
-                    onChange={(e) =>
-                      setStops((prev) =>
-                        prev.map((item) =>
-                          item.id === stop.id
-                            ? { ...item, city: e.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                  <Input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={stop.days}
-                    placeholder="Days (auto)"
-                    onChange={(e) =>
-                      setStops((prev) =>
-                        prev.map((item) =>
-                          item.id === stop.id
-                            ? { ...item, days: e.target.value }
-                            : item,
-                        ),
-                      )
-                    }
-                  />
-                  <div className="flex items-center gap-1.5">
-                    {stops.length > 1 && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={idx === 0}
-                          title="Move stop up"
-                          onClick={() => moveStop(idx, -1)}
-                        >
-                          ↑
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={idx === stops.length - 1}
-                          title="Move stop down"
-                          onClick={() => moveStop(idx, 1)}
-                        >
-                          ↓
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => removeStop(stop.id)}
-                        >
-                          Remove
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                </div>
+                  stop={stop}
+                  index={idx}
+                  isFirst={idx === 0}
+                  isLast={idx === stops.length - 1}
+                  canReorder={stops.length > 1}
+                  onCityChange={handleCityChange}
+                  onDaysChange={handleDaysChange}
+                  onMove={moveStop}
+                  onRemove={removeStop}
+                  onRowRef={registerStopRowRef}
+                />
               ))}
             </div>
           </div>

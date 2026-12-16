@@ -26,6 +26,10 @@ afterEach(async () => {
 
 describe('Frontend i18n configuration & language switcher', () => {
   it('normalizes regional codes and switches across all 7 languages', async () => {
+    expect(i18n.hasResourceBundle('en', 'translation')).toBe(true)
+    expect(i18n.hasResourceBundle('ja', 'translation')).toBe(false)
+    expect(i18n.hasResourceBundle('de', 'translation')).toBe(false)
+
     expect(normalizeLanguageCode('pl-PL')).toBe('pl')
     expect(normalizeLanguageCode('pt_BR')).toBe('pt')
     expect(normalizeLanguageCode('ja-JP')).toBe('ja')
@@ -36,6 +40,8 @@ describe('Frontend i18n configuration & language switcher', () => {
       expect(getCurrentLanguage()).toBe(lang.code)
       expect(document.documentElement.lang).toBe(lang.code)
     }
+
+    expect(i18n.hasResourceBundle('ja', 'translation')).toBe(true)
   })
 
   it('updates active language from LanguageSwitcher pill dropdown including icon clicks', async () => {
