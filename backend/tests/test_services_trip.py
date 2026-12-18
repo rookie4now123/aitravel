@@ -646,16 +646,16 @@ def test_free_map_enrichment_populates_restaurant_meal_coordinates(
     assert meal.address == "93 Rue de Rivoli, 75001 Paris, France"
 
 
-def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
+def test_plan_intercity_route_with_departure_date_and_serpapi_cache(
     monkeypatch,
 ) -> None:
     import json
 
+    import app.services.flight_schedule_service as flight_schedule_service
     import app.services.intercity_service as intercity_service
     from app.agents.tools.intercity_tool import plan_intercity_route
 
-    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_ID", "")
-    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_SECRET", "")
+    monkeypatch.setattr(flight_schedule_service, "SERPAPI_API_KEY", "")
     monkeypatch.setattr(
         intercity_service,
         "geocode_city_global",
@@ -681,17 +681,17 @@ def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
     assert fallback_res["suggested_departure_window"] == "09:00-11:00"
     assert "2026-12-18" in fallback_res["booking_url"]
 
+    flight_schedule_service.clear_local_flight_cache()
     mem_cache: dict[str, object] = {}
-    monkeypatch.setattr(intercity_service, "get_cached_json", lambda k: mem_cache.get(k))
+    monkeypatch.setattr(flight_schedule_service, "get_cached_json", lambda k: mem_cache.get(k))
     monkeypatch.setattr(
-        intercity_service,
+        flight_schedule_service,
         "set_cached_json",
         lambda k, v, expire_seconds=0: mem_cache.__setitem__(k, v),
     )
-    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_ID", "demo-id")
-    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_SECRET", "demo-secret")
+    monkeypatch.setattr(flight_schedule_service, "SERPAPI_API_KEY", "demo-serpapi-key")
 
-    http_calls: list[str] = []
+    http_calls: list[dict[str, object]] = []
 
     class FakeResp:
         def __init__(self, payload: dict):
@@ -713,39 +713,38 @@ def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
         def __exit__(self, *args):
             return False
 
-        def post(self, url: str, data: dict | None = None):
-            http_calls.append(url)
-            return FakeResp({"access_token": "tok-123", "expires_in": 1800})
-
         def get(self, url: str, params: dict | None = None, headers: dict | None = None):
-            http_calls.append(url)
-            if "locations" in url:
-                kw = str((params or {}).get("keyword") or "").lower()
-                return FakeResp({"data": [{"iataCode": "WAW" if "warsaw" in kw else "PEK"}]})
+            req_params = dict(params or {})
+            http_calls.append({"url": url, "params": req_params})
+            assert req_params.get("engine") == "google_flights"
+            assert req_params["departure_id"] == "WAW"
+            assert req_params["arrival_id"] == "PEK,PKX"
+            assert req_params["outbound_date"] == "2026-12-18"
+            assert req_params["type"] == "2"
             return FakeResp(
                 {
-                    "data": [
+                    "search_metadata": {
+                        "google_flights_url": "https://www.google.com/travel/flights?hl=en&gl=us&curr=USD&tfs=CA998",
+                    },
+                    "best_flights": [
                         {
-                            "price": {"grandTotal": "680.00"},
-                            "itineraries": [
+                            "total_duration": 600,
+                            "price": 680,
+                            "booking_token": "tok-ca998",
+                            "flights": [
                                 {
-                                    "duration": "PT10H0M",
-                                    "segments": [
-                                        {
-                                            "carrierCode": "CA",
-                                            "number": "998",
-                                            "departure": {"iataCode": "WAW", "at": "2026-12-18T19:00:00"},
-                                            "arrival": {"iataCode": "PEK", "at": "2026-12-19T01:00:00"},
-                                        }
-                                    ],
+                                    "airline": "Air China",
+                                    "flight_number": "CA 998",
+                                    "departure_airport": {"id": "WAW", "time": "2026-12-18 19:00"},
+                                    "arrival_airport": {"id": "PEK", "time": "2026-12-19 01:00"},
                                 }
                             ],
                         }
-                    ]
+                    ],
                 }
             )
 
-    monkeypatch.setattr(intercity_service.httpx, "Client", FakeHttpxClient)
+    monkeypatch.setattr(flight_schedule_service.httpx, "Client", FakeHttpxClient)
 
     live_res = intercity_service.estimate_intercity_route(
         "Warsaw",
@@ -754,15 +753,21 @@ def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
         travelers=2,
         departure_date="2026-12-18",
     )
+    assert len(http_calls) == 1
     assert live_res["is_estimated"] is False
     assert len(live_res["scheduled_options"]) == 1
     opt = live_res["scheduled_options"][0]
-    assert opt["service_number"] == "CA998"
+    assert opt["carrier"] == "Air China"
+    assert opt["service_number"] == "CA 998"
+    assert opt["flight_numbers"] == ["CA 998"]
+    assert opt["stops"] == 0
     assert opt["departure_hub"] == "WAW"
     assert opt["arrival_hub"] == "PEK"
     assert opt["departure_time"] == "19:00"
     assert opt["arrival_time"] == "01:00"
     assert opt["arrival_day_offset"] == 1
+    assert opt["booking_token"] == "tok-ca998"
+    assert live_res["booking_url"] == "https://www.google.com/travel/flights?hl=en&gl=us&curr=USD&tfs=CA998"
     assert live_res["estimated_cost_per_person_usd"] == 680.0
     assert live_res["estimated_group_cost_usd"] == 1360.0
 
@@ -776,7 +781,7 @@ def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
         departure_date="2026-12-18",
     )
     assert len(http_calls) == calls_before_repeat
-    assert cached_res["scheduled_options"][0]["service_number"] == "CA998"
+    assert cached_res["scheduled_options"][0]["service_number"] == "CA 998"
 
 
 def test_overnight_arrival_hotel_rule_empty_meals_and_local_transport_endpoints(

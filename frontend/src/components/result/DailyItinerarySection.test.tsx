@@ -407,17 +407,21 @@ describe('DailyItinerarySection overnight flight & transit rendering', () => {
           mode: 'flight',
           departure_day: 1,
           departure_date: '2026-12-18',
-          carrier: 'CA',
+          carrier: 'Air China',
           service_number: 'CA998',
+          flight_numbers: ['CA998'],
           departure_hub: 'WAW',
           arrival_hub: 'PEK',
           departure_time: '19:00',
           arrival_time: '01:00',
           arrival_day_offset: 1,
+          stops: 0,
           is_estimated: false,
           estimated_distance_km: 6950,
           estimated_duration_hours: 10.0,
           estimated_cost: 1300,
+          booking_url:
+            'https://www.google.com/travel/flights?hl=en#flt=WAW.PEK.2026-12-18',
         },
       ],
       days: [
@@ -504,9 +508,17 @@ describe('DailyItinerarySection overnight flight & transit rendering', () => {
       />,
     )
 
+    expect(screen.getByText('Air China')).toBeTruthy()
     expect(screen.getByText('CA998')).toBeTruthy()
+    expect(screen.getByText('Direct')).toBeTruthy()
     expect(screen.getByText('19:00–01:00 (+1)')).toBeTruthy()
     expect(screen.getByText('Verified schedule')).toBeTruthy()
+    const bookingLink = screen.getByRole('link', {
+      name: 'Book / Buy Ticket ↗',
+    })
+    expect(bookingLink.getAttribute('href')).toBe(
+      'https://www.google.com/travel/flights?hl=en#flt=WAW.PEK.2026-12-18',
+    )
     expect(screen.getByText(/Arrives 01:00/)).toBeTruthy()
     expect(screen.getByText('Rest')).toBeTruthy()
     expect(screen.getByText('Estimated window')).toBeTruthy()

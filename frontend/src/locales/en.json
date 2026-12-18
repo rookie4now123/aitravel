@@ -196,7 +196,10 @@
     "checkinBlock": "Check-in",
     "restBlock": "Rest",
     "estimatedSchedule": "Estimated window",
-    "verifiedSchedule": "Verified schedule"
+    "verifiedSchedule": "Verified schedule",
+    "bookTicket": "Book / Buy Ticket ↗",
+    "directFlight": "Direct",
+    "stopsCount": "{{count}} stop(s)"
   },
   "history": {
     "title": "Saved Trips",

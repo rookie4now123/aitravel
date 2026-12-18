@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 
+from app.agents.leg_hydration import hydrate_intercity_legs, record_verified_route
 from app.agents.parsers import (
     AgentDayDraft,
     AgentIntercityLegDraft,
@@ -409,6 +410,7 @@ def _record_tool_observation(
     tool_output: str,
     tool_observations: dict[str, list[str]],
     verified_places_by_city: dict[str, list[dict[str, Any]]],
+    verified_routes_by_leg: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> None:
     if tool_name == "fetch_weather_forecast":
         tool_observations["weather"].append(tool_output)
@@ -430,6 +432,8 @@ def _record_tool_observation(
             pass
     elif tool_name == "plan_intercity_route":
         tool_observations["routes"].append(tool_output)
+        if verified_routes_by_leg is not None:
+            record_verified_route(verified_routes_by_leg, tool_args, tool_output)
 
 
 def run_travel_planner_agent(
@@ -499,6 +503,7 @@ def run_travel_planner_agent(
         "routes": [],
     }
     verified_places_by_city: dict[str, list[dict[str, Any]]] = {}
+    verified_routes_by_leg: dict[tuple[str, str], dict[str, Any]] = {}
 
     backend_mode = (
         f"vertexai(project={GOOGLE_CLOUD_PROJECT}, location={GOOGLE_CLOUD_LOCATION or 'global'})"
@@ -542,6 +547,7 @@ def run_travel_planner_agent(
                     tool_output,
                     tool_observations,
                     verified_places_by_city,
+                    verified_routes_by_leg,
                 )
                 messages.append(ToolMessage(content=tool_output, tool_call_id=tool_id))
     except Exception as exc:
@@ -591,6 +597,7 @@ def run_travel_planner_agent(
         tracker=tracker,
         structured_invoker=structured_invoker,
     )
+    draft = hydrate_intercity_legs(draft, verified_routes_by_leg, request=request)
 
     evaluate_critic = critic_evaluator or (
         lambda _llm, _req, _draft, _obs, tracker=None: critique_planner_draft(
@@ -711,6 +718,7 @@ def run_travel_planner_agent(
             agent_notes.append("[Agent Revision] Revision failed validation; kept initial draft.")
             break
 
+    draft = hydrate_intercity_legs(draft, verified_routes_by_leg, request=request)
     draft._verified_places_by_city = verified_places_by_city
     agent_notes.insert(0, f"[Agent] Generated worldwide door-to-door itinerary ({route_str}) via 5-tool + critic agent.")
     return draft, agent_notes

@@ -27,7 +27,11 @@ class AgentIntercityLegDraft(BaseModel):
     )
     service_number: str | None = Field(
         default=None,
-        description="Flight or train number (e.g., 'CA998') ONLY from scheduled_options or user input; null when estimated",
+        description="Flight or train number (e.g., 'CA 998') ONLY from scheduled_options or user input; null when estimated",
+    )
+    flight_numbers: list[str] = Field(
+        default_factory=list,
+        description="All flight segment numbers for this leg from scheduled_options or user input",
     )
     departure_hub: str | None = Field(
         default=None,
@@ -50,9 +54,22 @@ class AgentIntercityLegDraft(BaseModel):
         ge=0,
         description="Day offset at arrival: 0 = same day, 1 = next day (+1), 2 = +2 days",
     )
+    stops: int | None = Field(
+        default=None,
+        ge=0,
+        description="Number of layovers (0 = direct flight)",
+    )
     is_estimated: bool = Field(
         default=True,
         description="False only when backed by scheduled_options or explicit user transit details; otherwise True",
+    )
+    booking_url: str | None = Field(
+        default=None,
+        description="Verified booking URL (hydrated deterministically from Python)",
+    )
+    booking_token: str | None = Field(
+        default=None,
+        description="Verified SerpApi booking_token (hydrated deterministically from Python)",
     )
     estimated_distance_km: float | None = Field(default=None, ge=0)
     estimated_duration_hours: float | None = Field(default=None, ge=0)
@@ -175,6 +192,7 @@ class AgentPlannerDraft(BaseModel):
     )
     days: list[AgentDayDraft] = Field(default_factory=list)
     _verified_places_by_city: dict[str, list[dict[str, Any]]] = PrivateAttr(default_factory=dict)
+    _verified_routes_by_leg: dict[tuple[str, str], dict[str, Any]] = PrivateAttr(default_factory=dict)
 
 
 class ItineraryCritique(BaseModel):

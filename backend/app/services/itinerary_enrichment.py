@@ -299,11 +299,13 @@ def build_intercity_legs(
                     departure_date=dep_date,
                     carrier=getattr(leg, "carrier", None),
                     service_number=getattr(leg, "service_number", None),
+                    flight_numbers=list(getattr(leg, "flight_numbers", None) or []),
                     departure_hub=getattr(leg, "departure_hub", None),
                     arrival_hub=getattr(leg, "arrival_hub", None),
                     departure_time=getattr(leg, "departure_time", None),
                     arrival_time=getattr(leg, "arrival_time", None),
                     arrival_day_offset=int(getattr(leg, "arrival_day_offset", 0) or 0),
+                    stops=getattr(leg, "stops", None),
                     is_estimated=bool(getattr(leg, "is_estimated", True)),
                     estimated_distance_km=leg.estimated_distance_km,
                     estimated_duration_hours=leg.estimated_duration_hours,
@@ -312,12 +314,16 @@ def build_intercity_legs(
                     from_longitude=g_from["longitude"] if g_from else None,
                     to_latitude=g_to["latitude"] if g_to else None,
                     to_longitude=g_to["longitude"] if g_to else None,
-                    booking_url=build_intercity_booking_url(
-                        leg.from_city,
-                        leg.to_city,
-                        leg.mode,
-                        departure_date=dep_date_str,
+                    booking_url=(
+                        getattr(leg, "booking_url", None)
+                        or build_intercity_booking_url(
+                            leg.from_city,
+                            leg.to_city,
+                            leg.mode,
+                            departure_date=dep_date_str,
+                        )
                     ),
+                    booking_token=getattr(leg, "booking_token", None),
                     notes=leg.notes or None,
                 )
             )
@@ -391,11 +397,13 @@ def build_intercity_legs(
                 departure_date=dep_date,
                 carrier=top_opt.get("carrier") if top_opt else None,
                 service_number=top_opt.get("service_number") if top_opt else None,
+                flight_numbers=list(top_opt.get("flight_numbers") or []) if top_opt else [],
                 departure_hub=top_opt.get("departure_hub") if top_opt else None,
                 arrival_hub=top_opt.get("arrival_hub") if top_opt else None,
                 departure_time=top_opt.get("departure_time") if top_opt else None,
                 arrival_time=top_opt.get("arrival_time") if top_opt else None,
                 arrival_day_offset=int(top_opt.get("arrival_day_offset") or 0) if top_opt else 0,
+                stops=top_opt.get("stops") if top_opt else None,
                 is_estimated=bool(est.get("is_estimated", top_opt is None)),
                 estimated_distance_km=est["estimated_distance_km"],
                 estimated_duration_hours=est["estimated_duration_hours"],
@@ -405,6 +413,7 @@ def build_intercity_legs(
                 to_latitude=est["to_latitude"],
                 to_longitude=est["to_longitude"],
                 booking_url=est["booking_url"],
+                booking_token=top_opt.get("booking_token") if top_opt else None,
                 notes="; ".join(est["warnings"]) if est["warnings"] else f"Estimated {est['recommended_mode']} leg",
             )
         )

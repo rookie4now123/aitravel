@@ -220,12 +220,17 @@ class TravelLeg(BaseModel):
     departure_day: int | None = Field(default=None, ge=1, description="Day index when this leg takes place")
     departure_date: DateType | None = Field(default=None, description="Calendar departure date YYYY-MM-DD")
     carrier: str | None = Field(default=None, description="Airline or operator name/code, e.g. 'Air China' or 'CA'")
-    service_number: str | None = Field(default=None, description="Verified flight/train number, e.g. 'CA998' (null if estimated)")
+    service_number: str | None = Field(default=None, description="Verified flight/train number, e.g. 'LO 29' or 'CA 998' (null if estimated)")
+    flight_numbers: list[str] = Field(
+        default_factory=list,
+        description="All flight segment numbers for this leg, e.g. ['LO 29'] or ['LO 3', 'UA 120']",
+    )
     departure_hub: str | None = Field(default=None, description="Departure airport IATA code or station name")
     arrival_hub: str | None = Field(default=None, description="Arrival airport IATA code or station name")
     departure_time: str | None = Field(default=None, description="Local 24h departure time HH:MM")
     arrival_time: str | None = Field(default=None, description="Local 24h arrival time HH:MM")
     arrival_day_offset: int = Field(default=0, ge=0, description="0 = same day, 1 = next day (+1), etc.")
+    stops: int | None = Field(default=None, ge=0, description="Number of layovers (0 = direct)")
     is_estimated: bool = Field(default=True, description="False only when backed by live schedule API or user input")
     estimated_distance_km: float | None = Field(default=None, ge=0, description="Estimated distance in km")
     estimated_duration_hours: float | None = Field(default=None, ge=0, description="Estimated travel duration in hours")
@@ -235,6 +240,7 @@ class TravelLeg(BaseModel):
     to_latitude: float | None = Field(default=None, description="Destination city latitude for map arc")
     to_longitude: float | None = Field(default=None, description="Destination city longitude for map arc")
     booking_url: str | None = Field(default=None, description="Free deep link to check live flights/routes")
+    booking_token: str | None = Field(default=None, description="SerpApi booking_token for optional airline checkout lookup")
     notes: str | None = Field(default=None, description="Route notes (airports, hubs, jet lag, scenic stops)")
 
 

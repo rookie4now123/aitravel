@@ -104,11 +104,13 @@ export interface TravelLeg {
   departure_date?: string | null
   carrier?: string | null
   service_number?: string | null
+  flight_numbers?: string[]
   departure_hub?: string | null
   arrival_hub?: string | null
   departure_time?: string | null
   arrival_time?: string | null
   arrival_day_offset?: number
+  stops?: number | null
   is_estimated?: boolean
   estimated_distance_km?: number | null
   estimated_duration_hours?: number | null
@@ -118,6 +120,7 @@ export interface TravelLeg {
   to_latitude?: number | null
   to_longitude?: number | null
   booking_url?: string | null
+  booking_token?: string | null
   notes?: string | null
 }
 

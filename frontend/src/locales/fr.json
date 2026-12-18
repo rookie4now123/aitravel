@@ -196,7 +196,10 @@
     "checkinBlock": "Arrivée hôtel",
     "restBlock": "Repos",
     "estimatedSchedule": "Créneau estimé",
-    "verifiedSchedule": "Horaire vérifié"
+    "verifiedSchedule": "Horaire vérifié",
+    "bookTicket": "Réserver / Acheter un billet ↗",
+    "directFlight": "Direct",
+    "stopsCount": "{{count}} escale(s)"
   },
   "history": {
     "title": "Voyages enregistrés",

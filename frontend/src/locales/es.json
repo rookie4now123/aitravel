@@ -196,7 +196,10 @@
     "checkinBlock": "Check-in",
     "restBlock": "Descanso",
     "estimatedSchedule": "Horario estimado",
-    "verifiedSchedule": "Horario verificado"
+    "verifiedSchedule": "Horario verificado",
+    "bookTicket": "Reservar / Comprar billete ↗",
+    "directFlight": "Directo",
+    "stopsCount": "{{count}} escala(s)"
   },
   "history": {
     "title": "Viajes guardados",

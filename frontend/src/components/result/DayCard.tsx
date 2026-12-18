@@ -8,6 +8,11 @@ import {
   googleMapsLink,
 } from '../../utils/tripFormatters'
 import { getWeatherVisual } from '../../utils/weatherVisuals'
+import {
+  LegBookingLink,
+  LegScheduleBadges,
+  formatLegFlightCodes,
+} from './LegScheduleBadges'
 import SpotCard, { cleanDisplayAddress } from './SpotCard'
 
 function extractMealBadges(name: string, notes?: string | null): string[] {
@@ -225,6 +230,7 @@ const DayCard = memo(function DayCard({
             const modeMeta =
               (leg.mode ? MODE_BADGE[leg.mode.toLowerCase()] : undefined) ??
               MODE_BADGE.flight
+            const flightCodes = formatLegFlightCodes(leg)
             const routeText =
               leg.departure_hub && leg.arrival_hub
                 ? `${leg.departure_hub} → ${leg.arrival_hub}`
@@ -246,8 +252,8 @@ const DayCard = memo(function DayCard({
                     })}
                   </span>
                   <span className="font-semibold text-[var(--miro-ink-deep)]">
-                    {leg.service_number
-                      ? `${modeMeta.emoji} ${leg.service_number} · ${routeText}`
+                    {flightCodes
+                      ? `${modeMeta.emoji} ${flightCodes} · ${routeText}`
                       : routeText}
                   </span>
                   {leg.departure_date && (
@@ -265,81 +271,40 @@ const DayCard = memo(function DayCard({
             )
           })}
 
-          {departingLegs.map((leg, legIdx) => {
-            const modeMeta =
-              (leg.mode ? MODE_BADGE[leg.mode.toLowerCase()] : undefined) ??
-              MODE_BADGE.flight
-            const routeText =
-              leg.departure_hub && leg.arrival_hub
-                ? `${leg.departure_hub} → ${leg.arrival_hub}`
-                : `${leg.from_city} → ${leg.to_city}`
-            const offsetText =
-              (leg.arrival_day_offset ?? 0) > 0
-                ? ` (+${leg.arrival_day_offset})`
-                : ''
-            return (
-              <div
-                key={`${day.day_index}-leg-${legIdx}`}
-                data-itinerary-block="true"
-                className="rounded-xl border border-[var(--miro-blue)]/25 bg-[var(--miro-surface-featured)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${modeMeta.style}`}
-                  >
-                    {modeMeta.emoji} {modeMeta.label}
+          {departingLegs.map((leg, legIdx) => (
+            <div
+              key={`${day.day_index}-leg-${legIdx}`}
+              data-itinerary-block="true"
+              className="rounded-xl border border-[var(--miro-blue)]/25 bg-[var(--miro-surface-featured)] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <LegScheduleBadges leg={leg} compact />
+                {leg.estimated_distance_km != null && (
+                  <span className="text-[var(--miro-slate)] tabular-nums">
+                    · ~{leg.estimated_distance_km.toFixed(0)} km
                   </span>
-                  {leg.service_number && (
-                    <span className="rounded-md bg-[var(--miro-canvas)] px-2 py-0.5 text-[11px] font-bold text-[var(--miro-ink-deep)] border border-[var(--miro-hairline)]">
-                      {leg.service_number}
-                    </span>
-                  )}
-                  <span className="font-semibold text-[var(--miro-ink-deep)]">
-                    {routeText}
+                )}
+                {leg.estimated_duration_hours != null && (
+                  <span className="text-[var(--miro-slate)] tabular-nums">
+                    · ~{leg.estimated_duration_hours.toFixed(1)}h
                   </span>
-                  {leg.departure_time && leg.arrival_time && (
-                    <span className="rounded-md bg-[var(--miro-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-blue)] tabular-nums">
-                      {leg.departure_time}–{leg.arrival_time}
-                      {offsetText}
-                    </span>
-                  )}
-                  {leg.estimated_distance_km != null && (
-                    <span className="text-[var(--miro-slate)] tabular-nums">
-                      · ~{leg.estimated_distance_km.toFixed(0)} km
-                    </span>
-                  )}
-                  {leg.estimated_duration_hours != null && (
-                    <span className="text-[var(--miro-slate)] tabular-nums">
-                      · ~{leg.estimated_duration_hours.toFixed(1)}h
-                    </span>
-                  )}
-                  {leg.is_estimated === false ? (
-                    <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                      {t('result.verifiedSchedule', 'Verified schedule')}
-                    </span>
-                  ) : (
-                    leg.is_estimated === true && (
-                      <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[10px] font-semibold text-[var(--miro-yellow-dark)]">
-                        {t('result.estimatedSchedule', 'Estimated window')}
-                      </span>
-                    )
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {leg.estimated_cost > 0 && (
-                    <span className="rounded-full bg-[var(--miro-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-ink)] tabular-nums">
-                      ${leg.estimated_cost.toFixed(0)}
-                    </span>
-                  )}
-                  {leg.notes && (
-                    <span className="text-[11px] text-[var(--miro-slate)]">
-                      {leg.notes}
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
-            )
-          })}
+              <div className="flex flex-wrap items-center gap-2">
+                {leg.estimated_cost > 0 && (
+                  <span className="rounded-full bg-[var(--miro-canvas)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-ink)] tabular-nums">
+                    ${leg.estimated_cost.toFixed(0)}
+                  </span>
+                )}
+                <LegBookingLink leg={leg} compact />
+                {leg.notes && (
+                  <span className="text-[11px] text-[var(--miro-slate)]">
+                    {leg.notes}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
 
           {day.spots.map((spot, idx) => (
             <SpotCard

@@ -196,7 +196,10 @@
     "checkinBlock": "Check-in",
     "restBlock": "Erholung",
     "estimatedSchedule": "Geschätztes Zeitfenster",
-    "verifiedSchedule": "Verifizierter Flugplan"
+    "verifiedSchedule": "Verifizierter Flugplan",
+    "bookTicket": "Ticket buchen / kaufen ↗",
+    "directFlight": "Direktflug",
+    "stopsCount": "{{count}} Zwischenstopp(s)"
   },
   "history": {
     "title": "Gespeicherte Reisen",

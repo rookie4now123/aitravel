@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape
 import httpx
 
 from app.core.i18n import contains_cjk, get_export_labels, resolve_language
-from app.schemas.trip import Itinerary, TripDetailResponse
+from app.schemas.trip import Itinerary, TravelLeg, TripDetailResponse
 
 
 TECHNICAL_EXPORT_PHRASES = (
@@ -28,6 +28,44 @@ TECHNICAL_EXPORT_PHRASES = (
 def _safe_text(value: object) -> str:
     """Escape special XML characters in ReportLab Paragraph text."""
     return escape(str(value or ""))
+
+
+def _format_leg_schedule_suffix(leg: TravelLeg) -> str:
+    """Format carrier, flight numbers, hubs, times, stops, duration, and fare into a compact detail string."""
+    parts: list[str] = [leg.mode]
+    codes = " / ".join(code for code in leg.flight_numbers if code) or (leg.service_number or "")
+    if leg.carrier and codes:
+        if leg.carrier.strip().lower() == codes.strip().lower():
+            parts.append(codes)
+        else:
+            parts.append(f"{leg.carrier} ({codes})")
+    elif codes:
+        parts.append(codes)
+    elif leg.carrier:
+        parts.append(leg.carrier)
+
+    if leg.departure_hub and leg.arrival_hub:
+        parts.append(f"[{leg.departure_hub}->{leg.arrival_hub}]")
+
+    if leg.departure_time and leg.arrival_time:
+        offset = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
+        parts.append(f"{leg.departure_time}-{leg.arrival_time}{offset}")
+
+    if leg.stops is not None:
+        if leg.stops == 0:
+            parts.append("Direct")
+        elif leg.stops == 1:
+            parts.append("1 stop")
+        else:
+            parts.append(f"{leg.stops} stops")
+
+    if leg.estimated_duration_hours:
+        parts.append(f"~{leg.estimated_duration_hours}h")
+
+    if leg.is_estimated and not leg.service_number and not leg.flight_numbers:
+        parts.append("estimated window")
+
+    return f"({' · '.join(parts)}, ${leg.estimated_cost:.2f})"
 
 
 def _clean_export_tips(tips: list[str]) -> list[str]:
@@ -93,22 +131,9 @@ def itinerary_to_markdown(trip_detail: TripDetailResponse, lang: str | None = No
         for leg in itinerary.intercity_legs:
             day_tag = labels["day_label"].format(n=leg.departure_day) if leg.departure_day else ""
             date_tag = f" ({leg.departure_date.isoformat()})" if leg.departure_date else ""
-            code_tag = f" · {leg.service_number}" if leg.service_number else ""
-            hubs_tag = (
-                f" [{leg.departure_hub}->{leg.arrival_hub}]"
-                if leg.departure_hub and leg.arrival_hub
-                else ""
-            )
-            offset_tag = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
-            time_tag = (
-                f" · {leg.departure_time}-{leg.arrival_time}{offset_tag}"
-                if leg.departure_time and leg.arrival_time
-                else ""
-            )
-            dur = f" · ~{leg.estimated_duration_hours}h" if leg.estimated_duration_hours else ""
-            est_tag = " · estimated window" if leg.is_estimated and not leg.service_number else ""
+            suffix = _format_leg_schedule_suffix(leg)
             lines.append(
-                f"- {day_tag}{date_tag}: {leg.from_city} → {leg.to_city} ({leg.mode}{code_tag}{hubs_tag}{time_tag}{dur}{est_tag}, ${leg.estimated_cost:.2f})"
+                f"- {day_tag}{date_tag}: {leg.from_city} → {leg.to_city} {suffix}"
             )
             if leg.notes:
                 lines.append(f"  - {leg.notes}")
@@ -503,18 +528,10 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse, lang: str | None = N
                 else ""
             )
             date_part = f" ({leg.departure_date.isoformat()})" if leg.departure_date else ""
-            code_part = f" {leg.service_number}" if leg.service_number else ""
-            offset_part = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
-            time_part = (
-                f" {leg.departure_time}-{leg.arrival_time}{offset_part}"
-                if leg.departure_time and leg.arrival_time
-                else ""
-            )
-            dur = f" (~{leg.estimated_duration_hours}h)" if leg.estimated_duration_hours else ""
+            suffix = _format_leg_schedule_suffix(leg)
             story.append(
                 Paragraph(
-                    f"- {_safe_text(day_tag)}{_safe_text(leg.from_city)} → {_safe_text(leg.to_city)}{_safe_text(date_part)} "
-                    f"({_safe_text(leg.mode)}{_safe_text(code_part)}{_safe_text(time_part)}{_safe_text(dur)}, ${leg.estimated_cost:.2f})",
+                    f"- {_safe_text(day_tag)}{_safe_text(leg.from_city)} → {_safe_text(leg.to_city)}{_safe_text(date_part)} {_safe_text(suffix)}",
                     body_style,
                 )
             )

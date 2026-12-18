@@ -196,7 +196,10 @@
     "checkinBlock": "Zameldowanie",
     "restBlock": "Odpoczynek",
     "estimatedSchedule": "Szacowane okno",
-    "verifiedSchedule": "Zweryfikowany rozkład"
+    "verifiedSchedule": "Zweryfikowany rozkład",
+    "bookTicket": "Zarezerwuj / Kup bilet ↗",
+    "directFlight": "Bezpośredni",
+    "stopsCount": "Przesiadki: {{count}}"
   },
   "history": {
     "title": "Zapisane podróże",

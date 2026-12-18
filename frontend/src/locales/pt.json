@@ -196,7 +196,10 @@
     "checkinBlock": "Check-in",
     "restBlock": "Descanso",
     "estimatedSchedule": "Janela estimada",
-    "verifiedSchedule": "Horário verificado"
+    "verifiedSchedule": "Horário verificado",
+    "bookTicket": "Reservar / Comprar bilhete ↗",
+    "directFlight": "Direto",
+    "stopsCount": "{{count}} escala(s)"
   },
   "history": {
     "title": "Viagens salvas",

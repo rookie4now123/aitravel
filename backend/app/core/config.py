@@ -147,6 +147,7 @@ REDIS_DEFAULT_TTL_SECONDS = int(os.getenv("REDIS_DEFAULT_TTL_SECONDS", "1800"))
 REDIS_WEATHER_TTL_SECONDS = int(os.getenv("REDIS_WEATHER_TTL_SECONDS", "10800"))
 REDIS_MAP_TTL_SECONDS = int(os.getenv("REDIS_MAP_TTL_SECONDS", "604800"))
 REDIS_RAG_TTL_SECONDS = int(os.getenv("REDIS_RAG_TTL_SECONDS", "604800"))
+REDIS_FLIGHT_TTL_SECONDS = int(os.getenv("REDIS_FLIGHT_TTL_SECONDS", "28800"))
 
 
 # Google Maps & Weather configuration
@@ -161,11 +162,11 @@ ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT = (
     os.getenv("ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT", "true").lower() == "true"
 )
 
-# Live inter-city flight schedule configuration (optional Amadeus Self-Service)
-AMADEUS_CLIENT_ID = os.getenv("AMADEUS_CLIENT_ID", "").strip()
-AMADEUS_CLIENT_SECRET = os.getenv("AMADEUS_CLIENT_SECRET", "").strip()
-AMADEUS_BASE_URL = os.getenv("AMADEUS_BASE_URL", "https://test.api.amadeus.com").strip().rstrip("/")
-AMADEUS_TIMEOUT_SECONDS = float(os.getenv("AMADEUS_TIMEOUT_SECONDS", "12"))
+# Live inter-city flight schedule configuration (optional SerpApi Google Flights)
+SERPAPI_API_KEY = os.getenv("SERPAPI_API_KEY", "").strip()
+SERPAPI_BASE_URL = os.getenv("SERPAPI_BASE_URL", "https://serpapi.com/search.json").strip()
+SERPAPI_TIMEOUT_SECONDS = float(os.getenv("SERPAPI_TIMEOUT_SECONDS", "15"))
+FLIGHT_LOCAL_CACHE_ENABLED = os.getenv("FLIGHT_LOCAL_CACHE_ENABLED", "true").lower() == "true"
 CARTO_API_KEY = os.getenv("CARTO_API_KEY", "").strip()
 CARTO_TILE_BASE_URL = os.getenv(
     "CARTO_TILE_BASE_URL",

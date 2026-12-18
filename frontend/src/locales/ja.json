@@ -196,7 +196,10 @@
     "checkinBlock": "チェックイン",
     "restBlock": "休息",
     "estimatedSchedule": "推定時間帯",
-    "verifiedSchedule": "確定スケジュール"
+    "verifiedSchedule": "確定スケジュール",
+    "bookTicket": "チケットを予約・購入 ↗",
+    "directFlight": "直行便",
+    "stopsCount": "乗継 {{count}}回"
   },
   "history": {
     "title": "保存済みの旅行",
