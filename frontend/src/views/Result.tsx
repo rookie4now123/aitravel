@@ -159,6 +159,9 @@ export default function Result({
     const pts: TripMapPoint[] = []
     for (const day of itinerary.days) {
       for (const spot of day.spots) {
+        if (spot.kind && spot.kind !== 'sightseeing') {
+          continue
+        }
         pts.push({
           key: `spot-${day.day_index}-${spot.name}`,
           dayIndex: day.day_index,

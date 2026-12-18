@@ -552,7 +552,7 @@ def enrich_itinerary_with_free_media_and_pins(itinerary: Itinerary) -> Itinerary
             day_city_geo = get_city_geo(day_city) if day_city else None
 
             for spot in day.spots:
-                if _is_placeholder_spot(spot.name):
+                if getattr(spot, "kind", "sightseeing") != "sightseeing" or _is_placeholder_spot(spot.name):
                     continue
 
                 if not spot.image_url and uncached_wiki_spots < _MAX_UNCACHED_WIKI_SPOTS_PER_TRIP:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 import math
 import re
@@ -8,7 +9,14 @@ from urllib.parse import quote_plus
 
 import httpx
 
-from app.core.config import GOOGLE_MAPS_API_KEY, REDIS_MAP_TTL_SECONDS
+from app.core.config import (
+    AMADEUS_BASE_URL,
+    AMADEUS_CLIENT_ID,
+    AMADEUS_CLIENT_SECRET,
+    AMADEUS_TIMEOUT_SECONDS,
+    GOOGLE_MAPS_API_KEY,
+    REDIS_MAP_TTL_SECONDS,
+)
 from app.services.cache_service import get_cached_json, set_cached_json
 
 
@@ -218,11 +226,17 @@ def _is_transoceanic(
     return False
 
 
-def build_intercity_booking_url(from_city: str, to_city: str, mode: str) -> str:
+def build_intercity_booking_url(
+    from_city: str,
+    to_city: str,
+    mode: str,
+    departure_date: str | None = None,
+) -> str:
     """Build a free clickable deep link for Google Flights or Google Maps directions."""
     mode_l = (mode or "flight").strip().lower()
     if any(k in mode_l for k in ("flight", "fly", "air", "plane")):
-        q = quote_plus(f"Flights from {from_city} to {to_city}")
+        date_suffix = f" on {departure_date}" if departure_date else ""
+        q = quote_plus(f"Flights from {from_city} to {to_city}{date_suffix}")
         return f"https://www.google.com/travel/flights?q={q}"
     if any(k in mode_l for k in ("car", "driv", "auto", "road")):
         return (
@@ -235,11 +249,171 @@ def build_intercity_booking_url(from_city: str, to_city: str, mode: str) -> str:
     )
 
 
+def _parse_iso_duration_hours(raw_duration: str | None) -> float | None:
+    if not raw_duration:
+        return None
+    match = re.match(r"^PT(?:(\d+)H)?(?:(\d+)M)?", raw_duration.strip().upper())
+    if not match:
+        return None
+    hours = int(match.group(1) or 0)
+    mins = int(match.group(2) or 0)
+    if hours == 0 and mins == 0:
+        return None
+    return round(hours + (mins / 60.0), 1)
+
+
+def _get_amadeus_token(client_id: str, client_secret: str) -> str | None:
+    cached = get_cached_json("amadeus:oauth_token")
+    if isinstance(cached, dict) and cached.get("access_token"):
+        return str(cached["access_token"])
+
+    with httpx.Client(timeout=AMADEUS_TIMEOUT_SECONDS) as client:
+        resp = client.post(
+            f"{AMADEUS_BASE_URL}/v1/security/oauth2/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": client_secret,
+            },
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        token = data.get("access_token")
+        if not token:
+            return None
+        ttl = max(int(data.get("expires_in", 1700)) - 60, 60)
+        set_cached_json("amadeus:oauth_token", {"access_token": token}, expire_seconds=ttl)
+        return str(token)
+
+
+def _resolve_city_iata(city: str, token: str) -> str | None:
+    clean_city = extract_primary_city(city)
+    if not clean_city:
+        return None
+    cache_key = f"amadeus:iata:{_normalize_city(clean_city)}"
+    cached = get_cached_json(cache_key)
+    if isinstance(cached, dict) and "iata" in cached:
+        return cached.get("iata")
+
+    with httpx.Client(timeout=AMADEUS_TIMEOUT_SECONDS) as client:
+        resp = client.get(
+            f"{AMADEUS_BASE_URL}/v1/reference-data/locations",
+            params={"keyword": clean_city, "subType": "CITY,AIRPORT", "page[limit]": 1},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+        items = resp.json().get("data", [])
+        iata = items[0].get("iataCode") if items else None
+        set_cached_json(cache_key, {"iata": iata}, expire_seconds=86400 * 30)
+        return str(iata) if iata else None
+
+
+def fetch_flight_schedules(
+    from_city: str,
+    to_city: str,
+    departure_date: str,
+    client_id: str,
+    client_secret: str,
+    limit: int = 3,
+) -> list[dict[str, Any]]:
+    """Query live scheduled flights via Amadeus Self-Service API with Redis caching."""
+    cache_key = f"flights:v1:{_normalize_city(from_city)}:{_normalize_city(to_city)}:{departure_date}"
+    cached = get_cached_json(cache_key)
+    if isinstance(cached, list):
+        return cached
+
+    token = _get_amadeus_token(client_id, client_secret)
+    if not token:
+        return []
+
+    origin_iata = _resolve_city_iata(from_city, token)
+    dest_iata = _resolve_city_iata(to_city, token)
+    if not origin_iata or not dest_iata:
+        return []
+
+    with httpx.Client(timeout=AMADEUS_TIMEOUT_SECONDS) as client:
+        resp = client.get(
+            f"{AMADEUS_BASE_URL}/v2/shopping/flight-offers",
+            params={
+                "originLocationCode": origin_iata,
+                "destinationLocationCode": dest_iata,
+                "departureDate": departure_date,
+                "adults": 1,
+                "currencyCode": "USD",
+                "max": limit,
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+        offers = resp.json().get("data", [])
+
+    schedules: list[dict[str, Any]] = []
+    for offer in offers:
+        itineraries = offer.get("itineraries") or []
+        if not itineraries:
+            continue
+        itinerary = itineraries[0]
+        segments = itinerary.get("segments") or []
+        if not segments:
+            continue
+        first_seg, last_seg = segments[0], segments[-1]
+        dep_at = first_seg.get("departure", {}).get("at")
+        arr_at = last_seg.get("arrival", {}).get("at")
+        if not dep_at or not arr_at:
+            continue
+        dep_dt = datetime.fromisoformat(dep_at)
+        arr_dt = datetime.fromisoformat(arr_at)
+        day_offset = max((arr_dt.date() - dep_dt.date()).days, 0)
+        carrier_code = str(first_seg.get("carrierCode") or "").strip()
+        number = str(first_seg.get("number") or "").strip()
+        service_number = f"{carrier_code}{number}" if carrier_code and number else None
+        grand_total = (offer.get("price") or {}).get("grandTotal")
+
+        schedules.append(
+            {
+                "carrier": carrier_code or None,
+                "service_number": service_number,
+                "departure_hub": first_seg.get("departure", {}).get("iataCode"),
+                "arrival_hub": last_seg.get("arrival", {}).get("iataCode"),
+                "departure_time": dep_dt.strftime("%H:%M"),
+                "arrival_time": arr_dt.strftime("%H:%M"),
+                "arrival_day_offset": day_offset,
+                "stops": max(len(segments) - 1, 0),
+                "estimated_duration_hours": _parse_iso_duration_hours(itinerary.get("duration")),
+                "cost_per_person_usd": float(grand_total) if grand_total is not None else None,
+                "is_estimated": False,
+            }
+        )
+
+    set_cached_json(cache_key, schedules, expire_seconds=21600)
+    return schedules
+
+
+def _suggest_estimated_window(mode: str, duration_hours: float) -> dict[str, Any]:
+    """Compute a deterministic departure/arrival estimate without inventing a flight number."""
+    dep_minutes = 9 * 60 + 30
+    total_arr_minutes = dep_minutes + max(int(round(duration_hours * 60)), 60)
+    day_offset = total_arr_minutes // 1440
+    arr_mod = total_arr_minutes % 1440
+    arr_h, arr_m = divmod(arr_mod, 60)
+    arr_str = f"{arr_h:02d}:{arr_m:02d}"
+    return {
+        "suggested_departure_window": "09:00-11:00",
+        "departure_time": "09:30",
+        "arrival_time": arr_str,
+        "arrival_day_offset": day_offset,
+        "service_number": None,
+        "carrier": None,
+        "is_estimated": True,
+    }
+
+
 def estimate_intercity_route(
     from_city: str,
     to_city: str,
     preferred_mode: str = "auto",
     travelers: int = 2,
+    departure_date: str | None = None,
 ) -> dict[str, Any]:
     """
     Estimate distance, feasibility, duration, and realistic USD fare range between two cities globally.
@@ -371,6 +545,44 @@ def estimate_intercity_route(
         rec_group_cost = round(rec_cost_pp * safe_travelers, 2)
         rec_dist = round(air_km * 1.15, 1)
 
+    scheduled_options: list[dict[str, Any]] = []
+    if (
+        recommended_mode == "flight"
+        and departure_date
+        and AMADEUS_CLIENT_ID
+        and AMADEUS_CLIENT_SECRET
+    ):
+        try:
+            scheduled_options = fetch_flight_schedules(
+                from_city=g_from["city"] if g_from else from_city,
+                to_city=g_to["city"] if g_to else to_city,
+                departure_date=departure_date,
+                client_id=AMADEUS_CLIENT_ID,
+                client_secret=AMADEUS_CLIENT_SECRET,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Live flight schedule lookup failed (%s -> %s on %s): %s",
+                from_city,
+                to_city,
+                departure_date,
+                exc,
+            )
+
+    if scheduled_options:
+        top_option = scheduled_options[0]
+        if top_option.get("cost_per_person_usd") is not None:
+            rec_cost_pp = float(top_option["cost_per_person_usd"])
+            rec_group_cost = round(rec_cost_pp * safe_travelers, 2)
+        if top_option.get("estimated_duration_hours") is not None:
+            rec_duration = float(top_option["estimated_duration_hours"])
+        is_estimated = False
+        suggested_window = None
+    else:
+        fallback_win = _suggest_estimated_window(recommended_mode, rec_duration)
+        is_estimated = True
+        suggested_window = fallback_win["suggested_departure_window"]
+
     return {
         "from_city": g_from["city"] if g_from else from_city,
         "to_city": g_to["city"] if g_to else to_city,
@@ -384,11 +596,20 @@ def estimate_intercity_route(
         "transoceanic": transoceanic,
         "requested_mode": pref,
         "recommended_mode": recommended_mode,
+        "departure_date": departure_date,
+        "is_estimated": is_estimated,
+        "suggested_departure_window": suggested_window,
+        "scheduled_options": scheduled_options,
         "estimated_distance_km": rec_dist,
         "estimated_duration_hours": rec_duration,
         "estimated_cost_per_person_usd": rec_cost_pp,
         "estimated_group_cost_usd": rec_group_cost,
-        "booking_url": build_intercity_booking_url(from_city, to_city, recommended_mode),
+        "booking_url": build_intercity_booking_url(
+            from_city,
+            to_city,
+            recommended_mode,
+            departure_date=departure_date,
+        ),
         "warnings": warnings,
         "mode_comparison": {
             "flight": {"feasible": True, "hours": flight_hours, "est_usd_per_person": flight_fare_pp},

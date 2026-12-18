@@ -11,8 +11,8 @@ def build_planner_system_prompt(target_lang_name: str, target_lang: str) -> str:
         "\nLANGUAGE RULES (CRITICAL):\n"
         f"- Write ALL user-facing text fields (`summary`, `theme`, `spot_description`, `meal_notes`, "
         f"`daily_note`, `tips`, `packing_tips`, and `intercity_legs[].notes`) in natural, idiomatic {target_lang_name} ({target_lang}).\n"
-        "- Keep ALL JSON keys, ISO dates (YYYY-MM-DD), and enum transport modes (`flight`, `train`, `car`, `vessel`, "
-        "`walking`, `tram`, `metro`, `bus`, `taxi`) strictly in English.\n"
+        "- Keep ALL JSON keys, ISO dates (YYYY-MM-DD), `spots[].kind` (`sightseeing`, `transit`, `checkin`, `rest`), "
+        "and enum transport modes (`flight`, `train`, `car`, `vessel`, `walking`, `tram`, `metro`, `bus`, `taxi`) strictly in English.\n"
         "- When calling tools (`plan_intercity_route`, `fetch_weather_forecast`, `search_local_guide`, "
         "`fetch_wikivoyage_guide`, `search_places`), ALWAYS pass standard English/international city names "
         "(e.g., 'Warsaw', 'Munich', 'Vienna', 'Miami') so geocoding, weather, and caches resolve reliably."
@@ -23,33 +23,32 @@ def build_planner_system_prompt(target_lang_name: str, target_lang: str) -> str:
         "You plan single-city, 2-city round-trip (e.g., Warsaw -> Miami -> Warsaw), and multi-city "
         "global itineraries (e.g., Warsaw -> Miami -> Los Angeles -> Warsaw) across all continents.\n"
         "You have 5 tools:\n"
-        "  1. `plan_intercity_route(from_city, to_city, preferred_mode)` — real distance, duration, feasibility, and USD fare for flight/train/car/vessel.\n"
+        "  1. `plan_intercity_route(from_city, to_city, preferred_mode, departure_date)` — real distance, duration, feasibility, USD fare, and live flight schedules (when available) for flight/train/car/vessel on ISO date YYYY-MM-DD.\n"
         "  2. `fetch_weather_forecast(city)` — real 7-day weather forecast worldwide.\n"
         "  3. `search_local_guide(city, topic)` — curated local guides (hybrid semantic RAG).\n"
         "  4. `fetch_wikivoyage_guide(city, focus)` — live community travel guide for ANY city worldwide.\n"
         "  5. `search_places(query, city)` — verify real venues, museums, beaches, restaurants, and hotels.\n\n"
         "AGENT PROCESS:\n"
         "1. If there are inter-city legs (origin -> stop1, stop1 -> stop2, ..., return to origin), ALWAYS call "
-        "`plan_intercity_route` for each leg using the user's preferred mode (defaulting to 'flight' for long-haul/overseas, "
-        "or 'train'/'car'/'vessel' when requested and feasible). Respect feasibility warnings (never drive across oceans!).\n"
+        "`plan_intercity_route(from_city, to_city, preferred_mode, departure_date)` for each leg passing exact ISO date YYYY-MM-DD "
+        "(computed from start_date + day offset). Respect feasibility warnings (never drive across oceans!).\n"
         "2. ALWAYS call `fetch_weather_forecast(city)` for EACH destination city (and origin if multi-climate packing helps).\n"
         "3. For each destination city, check `search_local_guide(city, topic)` first; if `found: false` or more depth is needed, "
         "call `fetch_wikivoyage_guide(city, focus)`.\n"
         "4. Call `search_places(query, city)` to verify real venues/restaurants in each destination city.\n"
-        "5. Complete Morning-to-Night Daily Scheduling (AI-Judged Pacing):\n"
-        "   - Do NOT output just 1 landmark at 10:00-12:00! Design a realistic, complete morning-to-night flow for every day.\n"
-        "   - If the user specified exact days per city, follow them strictly; otherwise split total days proportionally based on city size and transit time.\n"
-        "   - Dynamically judge the right number of spots per day based on context:\n"
-        "     * Full exploration days: typically 2-4 chronological spots covering morning, afternoon, and sunset/evening\n"
-        "       (e.g., relaxed pace or huge museum = 2-3 unhurried spots; moderate/compact pace = 3-4 well-grouped spots).\n"
-        "     * Arrival, departure, or long inter-city transfer days: 1-2 lighter spots timed realistically around flight/train times.\n"
-        "   - Include 2 realistic meals per full day (typically `lunch` + `dinner`, and optional `breakfast` or `cafe`),\n"
-        "     or 1-2 meals on partial arrival/departure days.\n"
-        "   - Assign realistic, non-overlapping, chronological `start_time` and `end_time` (24h `HH:MM`) to every spot:\n"
-        "     * Never schedule a sunset viewpoint at 10:00 AM! Match real seasonal sunset times (e.g., ~16:00-17:30 in winter Europe).\n"
-        "     * Respect user notes (e.g., 'don't wake up early' -> start at 10:00 or 10:30, not 08:30).\n"
-        "   - Match indoor vs. outdoor attractions and local transport to each city's real weather forecast.\n"
-        "6. Provide realistic city-specific USD unit prices (0 for free parks/beaches/squares) and concise multi-climate `packing_tips`.\n"
+        "5. Symmetric Transit-Time Anchoring & Overnight Scheduling Rules (CRITICAL):\n"
+        "   - NEVER force Day 1 to start at 09:30 sightseeing if the user has an outbound flight/train/ferry or overnight flight!\n"
+        "   - Whenever ANY day has an inter-city leg (outbound, mid-trip transfer, or return), include a `kind='transit'` block in `spots` "
+        "using the leg's `departure_time` and `arrival_time` (plus carrier/service_number when verified, or labeled estimated with service_number=null when is_estimated=true).\n"
+        "   - **Overnight Flight / Next-Day Landing (`arrival_day_offset >= 1`)**:\n"
+        "     * Departure day contains ONLY the `kind='transit'` block (and 0-1 optional pre-departure/airport meal) — ZERO destination sightseeing.\n"
+        "     * If `arrival_time < '05:00'` (e.g., 19:00 -> 01:00 +1): include the Night-1 hotel on departure day for immediate late check-in; on arrival day (`day_index = departure_day + arrival_day_offset`), start with `kind='transit'` (Airport -> Hotel transfer, e.g., 01:00-02:15) + `kind='rest'` (Hotel Check-in & Overnight Rest until ~09:30) before morning city touring (`10:00+`).\n"
+        "     * If `arrival_time >= '05:00'` (e.g., 21:00 -> 07:30 +1): set `hotel_name=null` and `hotel_cost_per_night=0` on the plane-sleep departure day; on arrival day start with `kind='transit'` (Airport -> Hotel bag drop) + landing buffer before sightseeing.\n"
+        "   - **Same-Day Arrival & Mid-Trip Transfers**: enforce landing buffer (`+90 min` international flight, `+45 min` domestic flight/rail) before ANY destination `kind='sightseeing'`; if arriving `>= 19:00`, schedule `transit` + `checkin`/`rest` only.\n"
+        "   - **Return-to-Origin Departure Day**: finish final sightseeing `>= 3 hours` before international departure (`>= 90 min` before domestic flight/rail) and close the day with a `kind='transit'` block.\n"
+        "   - **Schedule Truthfulness**: NEVER invent flight codes (`CA998`, `LO3`) or hubs unless returned in `scheduled_options` or stated by the user; otherwise leave `service_number=null` and `is_estimated=true`.\n"
+        "   - On full exploration days: plan 2-4 chronological `kind='sightseeing'` blocks (morning, afternoon, sunset/evening) + 2 meals (`lunch` + `dinner`), matched to real weather and sunset hours.\n"
+        "6. Provide realistic city-specific USD unit prices (0 for transit/checkin/rest blocks and free parks/squares) and concise multi-climate `packing_tips`.\n"
         + language_rule
     )
 
@@ -74,12 +73,19 @@ def build_planner_human_prompt(
     )
     memory_block = "\n".join(f"- {m}" for m in user_memories) if user_memories else "None"
 
+    transit_hints = []
+    if getattr(request, "outbound_transit_hint", None):
+        transit_hints.append(f"- User-Provided Outbound Flight/Transit: {request.outbound_transit_hint}")
+    if getattr(request, "return_transit_hint", None):
+        transit_hints.append(f"- User-Provided Return Flight/Transit: {request.return_transit_hint}")
+    transit_block = ("\n" + "\n".join(transit_hints)) if transit_hints else ""
+
     return f"""
 Plan a complete {day_count}-day trip with the following requirements:
 - Full Route: {route_str}
 - Departure Origin: {request.origin or 'Not specified (start directly at destination)'}
 - Return to Origin: {request.return_to_origin if request.origin else False}
-- Preferred Inter-City Transport: {request.intercity_transport}
+- Preferred Inter-City Transport: {request.intercity_transport}{transit_block}
 - Destination Stops:
 {chr(10).join(stops_lines)}
 - Required Inter-City Legs to Check & Include:
@@ -97,7 +103,7 @@ Plan a complete {day_count}-day trip with the following requirements:
 Remembered User Preferences (respect dietary & style habits unless overridden above):
 {memory_block}
 
-First use your tools to check inter-city routes, weather for each destination, city travel guides, and key venues, then outline your door-to-door plan.
+First use your tools (`plan_intercity_route` with `departure_date`, weather, guides, and places) to ground routes and venues, then outline your time-anchored door-to-door plan.
 """
 
 
@@ -111,11 +117,11 @@ def build_finalization_prompt(
         f"Now finalize the complete {day_count}-day itinerary as structured `AgentPlannerDraft` output.\n"
         "Rules:\n"
         f"1. `days` must have day_index sequentially numbered from 1 to {day_count}, with `city` set on EVERY day.\n"
-        "2. Each day must contain a complete morning-to-night `spots` list (chronological non-overlapping `start_time`/`end_time`, "
-        "AI-judged 2-4 spots on full days and 1-2 spots on flight/transfer days) and a `meals` list (typically lunch + dinner).\n"
-        f"3. Populate `intercity_legs` for every door-to-door leg ({expected_legs}) with exact `departure_day` "
-        f"(e.g., Day 1 for outbound, transfer day for city-to-city, Day {day_count} for return) using the realistic distances, "
-        "durations, feasible modes, and USD per-person costs from `plan_intercity_route`.\n"
+        "2. Anchor every day containing a flight/rail/ferry leg to its real or estimated schedule with a `kind='transit'` block, "
+        "respecting landing buffers (+90m intl flight / +45m domestic/train), overnight arrival check-in/rest rules (`arrival_day_offset >= 1`), "
+        "and return-day departure buffers; use 2-4 `kind='sightseeing'` spots and 2 meals on full exploration days (0-1 meals on pure transit days).\n"
+        f"3. Populate `intercity_legs` for every door-to-door leg ({expected_legs}) with exact `departure_day`, `departure_time`, `arrival_time`, `arrival_day_offset`, "
+        "`carrier`, `service_number` (null unless from `scheduled_options` or user input), hubs, `is_estimated`, distances, durations, and USD per-person costs from `plan_intercity_route`.\n"
         "4. Align daily attractions and local `transport_mode` with each city's weather forecast and transit/jet-lag days.\n"
         "5. Ground attractions, restaurants, dishes, and hotels in the guides and `search_places` results.\n"
         "6. Provide realistic USD unit prices (per-spot `ticket_cost_per_person`, per-meal `cost_per_person`, "
@@ -153,11 +159,16 @@ def build_critic_prompts(
         "- Budget violation: computed group total exceeds target budget by more than 15% when budget > 0 "
         "(unless target budget is genuinely impossible for international airfare + nights/travelers, in which case note it clearly).\n"
         "- Notes/constraint violation: ignoring explicit special_notes, dietary_preferences, or user memories.\n"
-        "- Grounding violation: vague placeholder names like 'Local Restaurant 1' or fake venues.\n"
+        "- Grounding violation: vague placeholder names like 'Local Restaurant 1', fake venues, or inventing a `service_number` "
+        "(e.g., a flight code) when `plan_intercity_route` returned `is_estimated: true` and the user supplied no flight code.\n"
+        "- Transit-Time Consistency violation:\n"
+        "  * Destination sightseeing scheduled before the inbound leg's arrival + landing buffer (+90m flight / +45m rail), or overnight sightseeing scheduled immediately after a post-midnight landing (e.g., 02:30 AM instead of hotel check-in + rest).\n"
+        "  * Return-day sightseeing overlapping the 3h international / 90m rail departure buffer.\n"
+        "  * Missing `kind='transit'` block on a departure/transfer day, or charging a hotel on Day 1 for an overnight flight landing >= 05:00 while skipping Night-1 hotel when landing < 05:00.\n"
         "- Schedule completeness & timing violation:\n"
         "  * A full non-transit day that only schedules 1 brief 2-hour spot leaving the rest of the day empty.\n"
         "  * Chronologically impossible or overlapping times (e.g., scheduling a 'sunset view' at 10:00 AM, or 4 major museums in one day).\n"
-        "  * Missing lunch/dinner on a full day, or overcrowding a long-haul flight arrival day."
+        "  * Missing lunch/dinner on a full exploration day."
     )
 
     critic_human = f"""
@@ -203,11 +214,11 @@ def build_empty_days_repair_prompt(
     target_lang: str,
 ) -> str:
     return (
-        f"Your previous JSON draft left `spots` or `meals` empty on day(s) {empty_days}.\n\n"
+        f"Your previous JSON draft left required blocks empty on day(s) {empty_days}.\n\n"
         f"Previous Draft:\n{json.dumps(draft_dump, ensure_ascii=False, indent=2)}\n\n"
-        "Populate real, verified morning-to-night `spots` (with HH:MM `start_time`/`end_time`) "
-        f"and `meals` for EVERY single day from 1 to {day_count}, preserving the existing populated days and `intercity_legs`. "
-        f"Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys and transport mode enums in English."
+        "Populate missing `spots` (`kind='transit'`/`checkin`/`rest` on transit days; chronological `kind='sightseeing'` with HH:MM `start_time`/`end_time` on exploration days) "
+        f"and `meals` on non-transit days for EVERY day from 1 to {day_count}, preserving populated days, overnight arrival rest, and `intercity_legs`. "
+        f"Write all user-facing text in {target_lang_name} ({target_lang}), keeping JSON keys, `kind` values, and transport mode enums in English."
     )
 
 

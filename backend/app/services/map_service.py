@@ -539,6 +539,8 @@ def enrich_itinerary_with_map_data(itinerary: Itinerary, city: str | None = None
         for day in itinerary.days:
             day_city = day.city or city or itinerary.destination
             for spot in day.spots:
+                if getattr(spot, "kind", "sightseeing") != "sightseeing":
+                    continue
                 try:
                     if _enrich_spot(spot, city=day_city, client=client):
                         enriched_count += 1
@@ -712,6 +714,8 @@ def enrich_itinerary_with_free_map_data(
             continue
 
         for spot in day.spots:
+            if getattr(spot, "kind", "sightseeing") != "sightseeing":
+                continue
             if spot.latitude is not None and spot.longitude is not None:
                 continue
             spot_l = (spot.name or "").lower()

@@ -190,7 +190,13 @@
     "transitLabel": "Transporte:",
     "notesLabel": "Notas:",
     "updatedBadge": "Atualizado",
-    "perNight": "/noite"
+    "perNight": "/noite",
+    "arrivingLeg": "Chegada {{time}}",
+    "transitBlock": "Trânsito",
+    "checkinBlock": "Check-in",
+    "restBlock": "Descanso",
+    "estimatedSchedule": "Janela estimada",
+    "verifiedSchedule": "Horário verificado"
   },
   "history": {
     "title": "Viagens salvas",

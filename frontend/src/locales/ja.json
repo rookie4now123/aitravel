@@ -190,7 +190,13 @@
     "transitLabel": "移動:",
     "notesLabel": "メモ:",
     "updatedBadge": "更新済み",
-    "perNight": "/泊"
+    "perNight": "/泊",
+    "arrivingLeg": "{{time}} 到着",
+    "transitBlock": "移動",
+    "checkinBlock": "チェックイン",
+    "restBlock": "休息",
+    "estimatedSchedule": "推定時間帯",
+    "verifiedSchedule": "確定スケジュール"
   },
   "history": {
     "title": "保存済みの旅行",

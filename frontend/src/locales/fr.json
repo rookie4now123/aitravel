@@ -190,7 +190,13 @@
     "transitLabel": "Transports :",
     "notesLabel": "Notes :",
     "updatedBadge": "Mis à jour",
-    "perNight": "/nuit"
+    "perNight": "/nuit",
+    "arrivingLeg": "Arrivée {{time}}",
+    "transitBlock": "Trajet",
+    "checkinBlock": "Arrivée hôtel",
+    "restBlock": "Repos",
+    "estimatedSchedule": "Créneau estimé",
+    "verifiedSchedule": "Horaire vérifié"
   },
   "history": {
     "title": "Voyages enregistrés",

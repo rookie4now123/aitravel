@@ -287,12 +287,24 @@ def build_intercity_legs(
             g_from = geocode_city_global(leg.from_city)
             g_to = geocode_city_global(leg.to_city)
             group_cost = round(float(leg.cost_per_person or 0.0) * travelers, 2)
+            dep_day = max(1, min(day_count, int(leg.departure_day)))
+            dep_date = request.start_date + timedelta(days=dep_day - 1)
+            dep_date_str = dep_date.isoformat()
             legs.append(
                 TravelLeg(
                     from_city=leg.from_city,
                     to_city=leg.to_city,
                     mode=(leg.mode or "flight").strip().lower(),
-                    departure_day=leg.departure_day,
+                    departure_day=dep_day,
+                    departure_date=dep_date,
+                    carrier=getattr(leg, "carrier", None),
+                    service_number=getattr(leg, "service_number", None),
+                    departure_hub=getattr(leg, "departure_hub", None),
+                    arrival_hub=getattr(leg, "arrival_hub", None),
+                    departure_time=getattr(leg, "departure_time", None),
+                    arrival_time=getattr(leg, "arrival_time", None),
+                    arrival_day_offset=int(getattr(leg, "arrival_day_offset", 0) or 0),
+                    is_estimated=bool(getattr(leg, "is_estimated", True)),
                     estimated_distance_km=leg.estimated_distance_km,
                     estimated_duration_hours=leg.estimated_duration_hours,
                     estimated_cost=group_cost,
@@ -300,7 +312,12 @@ def build_intercity_legs(
                     from_longitude=g_from["longitude"] if g_from else None,
                     to_latitude=g_to["latitude"] if g_to else None,
                     to_longitude=g_to["longitude"] if g_to else None,
-                    booking_url=build_intercity_booking_url(leg.from_city, leg.to_city, leg.mode),
+                    booking_url=build_intercity_booking_url(
+                        leg.from_city,
+                        leg.to_city,
+                        leg.mode,
+                        departure_date=dep_date_str,
+                    ),
                     notes=leg.notes or None,
                 )
             )
@@ -337,12 +354,6 @@ def build_intercity_legs(
         a, b = chain[i], chain[i + 1]
         if a.strip().lower() == b.strip().lower():
             continue
-        est = estimate_intercity_route(
-            a,
-            b,
-            preferred_mode=request.intercity_transport,
-            travelers=travelers,
-        )
         if has_origin:
             if i == 0:
                 dep_day = 1
@@ -359,12 +370,33 @@ def build_intercity_legs(
             else:
                 dep_day = max(1, min(day_count, round(((i + 1) / leg_count) * day_count)))
 
+        dep_date = request.start_date + timedelta(days=max(dep_day - 1, 0))
+        dep_date_str = dep_date.isoformat()
+        est = estimate_intercity_route(
+            a,
+            b,
+            preferred_mode=request.intercity_transport,
+            travelers=travelers,
+            departure_date=dep_date_str,
+        )
+        scheduled_options = est.get("scheduled_options") or []
+        top_opt = scheduled_options[0] if scheduled_options else None
+
         legs.append(
             TravelLeg(
                 from_city=est["from_city"],
                 to_city=est["to_city"],
                 mode=est["recommended_mode"],
                 departure_day=dep_day,
+                departure_date=dep_date,
+                carrier=top_opt.get("carrier") if top_opt else None,
+                service_number=top_opt.get("service_number") if top_opt else None,
+                departure_hub=top_opt.get("departure_hub") if top_opt else None,
+                arrival_hub=top_opt.get("arrival_hub") if top_opt else None,
+                departure_time=top_opt.get("departure_time") if top_opt else None,
+                arrival_time=top_opt.get("arrival_time") if top_opt else None,
+                arrival_day_offset=int(top_opt.get("arrival_day_offset") or 0) if top_opt else 0,
+                is_estimated=bool(est.get("is_estimated", top_opt is None)),
                 estimated_distance_km=est["estimated_distance_km"],
                 estimated_duration_hours=est["estimated_duration_hours"],
                 estimated_cost=round(float(est["estimated_group_cost_usd"]), 2),

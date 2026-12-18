@@ -866,3 +866,13 @@ def test_resolve_vertex_credentials_rejects_missing_file(monkeypatch, tmp_path) 
     assert config.resolve_vertex_credentials() is True
     assert config.os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") == str(key_file)
 
+
+
+def test_fallback_intake_extracts_flight_code_and_times() -> None:
+    parsed = _fallback_parse_chat_turn(
+        "Plan a trip from Warsaw to Beijing Dec 18 to Dec 22 on CA998 19:00 to 01:00+1",
+        has_itinerary=False,
+    )
+    assert parsed.origin == "Warsaw"
+    assert parsed.destination == "Beijing"
+    assert parsed.outbound_transit_hint == "CA998 19:00 -> 01:00+1"

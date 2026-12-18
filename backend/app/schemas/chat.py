@@ -39,6 +39,14 @@ class TripSlots(BaseModel):
     dietary_preferences: list[str] = Field(default_factory=list, description="Dietary preferences or restrictions")
     hotel_level: str | None = Field(default=None, description="Economy, Comfort, Premium, or Luxury")
     special_notes: str | None = Field(default=None, description="Additional notes (e.g., sunset views, no early wake up)")
+    outbound_transit_hint: str | None = Field(
+        default=None,
+        description="Optional user-provided outbound flight/train code & times, e.g. 'CA998 19:00->01:00+1'",
+    )
+    return_transit_hint: str | None = Field(
+        default=None,
+        description="Optional user-provided return flight/train code & times",
+    )
 
 
 class AgentChatRequest(BaseModel):

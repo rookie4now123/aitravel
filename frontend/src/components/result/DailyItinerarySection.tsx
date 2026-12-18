@@ -110,20 +110,31 @@ export default function DailyItinerarySection({
     return map
   }, [itinerary])
 
-  const legsByDepartureDay = useMemo(() => {
-    const map = new Map<number, TravelLeg[]>()
+  const { departingLegsByDay, arrivingLegsByDay } = useMemo(() => {
+    const depMap = new Map<number, TravelLeg[]>()
+    const arrMap = new Map<number, TravelLeg[]>()
     for (const leg of intercityLegs) {
       if (leg.departure_day == null) {
         continue
       }
-      const existing = map.get(leg.departure_day)
-      if (existing) {
-        existing.push(leg)
+      const existingDep = depMap.get(leg.departure_day)
+      if (existingDep) {
+        existingDep.push(leg)
       } else {
-        map.set(leg.departure_day, [leg])
+        depMap.set(leg.departure_day, [leg])
+      }
+      const offset = leg.arrival_day_offset ?? 0
+      if (offset > 0) {
+        const arrivalDay = leg.departure_day + offset
+        const existingArr = arrMap.get(arrivalDay)
+        if (existingArr) {
+          existingArr.push(leg)
+        } else {
+          arrMap.set(arrivalDay, [leg])
+        }
       }
     }
-    return map
+    return { departingLegsByDay: depMap, arrivingLegsByDay: arrMap }
   }, [intercityLegs])
 
   const allExpanded =
@@ -389,8 +400,9 @@ export default function DailyItinerarySection({
               isRecentlyEdited={recentEditedDay === day.day_index}
               isFocusable={focusableDays.has(day.day_index)}
               departingLegs={
-                legsByDepartureDay.get(day.day_index) ?? EMPTY_LEGS
+                departingLegsByDay.get(day.day_index) ?? EMPTY_LEGS
               }
+              arrivingLegs={arrivingLegsByDay.get(day.day_index) ?? EMPTY_LEGS}
               freeLabel={freeLabel}
               clickToViewLabel={clickToViewLabel}
               onToggleDay={toggleDay}

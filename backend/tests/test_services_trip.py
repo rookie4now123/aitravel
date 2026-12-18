@@ -644,3 +644,380 @@ def test_free_map_enrichment_populates_restaurant_meal_coordinates(
     assert meal.latitude == 48.8622
     assert meal.longitude == 2.3361
     assert meal.address == "93 Rue de Rivoli, 75001 Paris, France"
+
+
+def test_plan_intercity_route_with_departure_date_and_amadeus_cache(
+    monkeypatch,
+) -> None:
+    import json
+
+    import app.services.intercity_service as intercity_service
+    from app.agents.tools.intercity_tool import plan_intercity_route
+
+    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_ID", "")
+    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_SECRET", "")
+    monkeypatch.setattr(
+        intercity_service,
+        "geocode_city_global",
+        lambda city: (
+            {"city": "Warsaw", "country": "Poland", "country_code": "pl", "latitude": 52.23, "longitude": 21.01}
+            if "warsaw" in city.lower()
+            else {"city": "Beijing", "country": "China", "country_code": "cn", "latitude": 39.90, "longitude": 116.40}
+        ),
+    )
+
+    fallback_raw = plan_intercity_route.invoke(
+        {
+            "from_city": "Warsaw",
+            "to_city": "Beijing",
+            "preferred_mode": "flight",
+            "departure_date": "2026-12-18",
+        }
+    )
+    fallback_res = json.loads(fallback_raw)
+    assert fallback_res["departure_date"] == "2026-12-18"
+    assert fallback_res["is_estimated"] is True
+    assert fallback_res["scheduled_options"] == []
+    assert fallback_res["suggested_departure_window"] == "09:00-11:00"
+    assert "2026-12-18" in fallback_res["booking_url"]
+
+    mem_cache: dict[str, object] = {}
+    monkeypatch.setattr(intercity_service, "get_cached_json", lambda k: mem_cache.get(k))
+    monkeypatch.setattr(
+        intercity_service,
+        "set_cached_json",
+        lambda k, v, expire_seconds=0: mem_cache.__setitem__(k, v),
+    )
+    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_ID", "demo-id")
+    monkeypatch.setattr(intercity_service, "AMADEUS_CLIENT_SECRET", "demo-secret")
+
+    http_calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, payload: dict):
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url: str, data: dict | None = None):
+            http_calls.append(url)
+            return FakeResp({"access_token": "tok-123", "expires_in": 1800})
+
+        def get(self, url: str, params: dict | None = None, headers: dict | None = None):
+            http_calls.append(url)
+            if "locations" in url:
+                kw = str((params or {}).get("keyword") or "").lower()
+                return FakeResp({"data": [{"iataCode": "WAW" if "warsaw" in kw else "PEK"}]})
+            return FakeResp(
+                {
+                    "data": [
+                        {
+                            "price": {"grandTotal": "680.00"},
+                            "itineraries": [
+                                {
+                                    "duration": "PT10H0M",
+                                    "segments": [
+                                        {
+                                            "carrierCode": "CA",
+                                            "number": "998",
+                                            "departure": {"iataCode": "WAW", "at": "2026-12-18T19:00:00"},
+                                            "arrival": {"iataCode": "PEK", "at": "2026-12-19T01:00:00"},
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ]
+                }
+            )
+
+    monkeypatch.setattr(intercity_service.httpx, "Client", FakeHttpxClient)
+
+    live_res = intercity_service.estimate_intercity_route(
+        "Warsaw",
+        "Beijing",
+        preferred_mode="flight",
+        travelers=2,
+        departure_date="2026-12-18",
+    )
+    assert live_res["is_estimated"] is False
+    assert len(live_res["scheduled_options"]) == 1
+    opt = live_res["scheduled_options"][0]
+    assert opt["service_number"] == "CA998"
+    assert opt["departure_hub"] == "WAW"
+    assert opt["arrival_hub"] == "PEK"
+    assert opt["departure_time"] == "19:00"
+    assert opt["arrival_time"] == "01:00"
+    assert opt["arrival_day_offset"] == 1
+    assert live_res["estimated_cost_per_person_usd"] == 680.0
+    assert live_res["estimated_group_cost_usd"] == 1360.0
+
+    # Repeat lookup hits cache with 0 new HTTP requests
+    calls_before_repeat = len(http_calls)
+    cached_res = intercity_service.estimate_intercity_route(
+        "Warsaw",
+        "Beijing",
+        preferred_mode="flight",
+        travelers=2,
+        departure_date="2026-12-18",
+    )
+    assert len(http_calls) == calls_before_repeat
+    assert cached_res["scheduled_options"][0]["service_number"] == "CA998"
+
+
+def test_overnight_arrival_hotel_rule_empty_meals_and_local_transport_endpoints(
+    monkeypatch,
+) -> None:
+    from app.agents.travel_agent import (
+        AgentDayDraft,
+        AgentIntercityLegDraft,
+        AgentMealDraft,
+        AgentPlannerDraft,
+        AgentSpotDraft,
+        _repair_empty_days_if_needed,
+    )
+    import app.services.intercity_service as intercity_service
+    import app.services.map_service as map_service
+    import app.services.media_service as media_service
+
+    monkeypatch.setattr(trip_service, "ENABLE_FREE_MAP_ENRICHMENT", False)
+    monkeypatch.setattr(trip_service, "ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT", False)
+    monkeypatch.setattr(intercity_service, "geocode_city_global", lambda city: None)
+
+    draft = AgentPlannerDraft(
+        summary="Warsaw to Beijing overnight CA998 trip.",
+        intercity_legs=[
+            AgentIntercityLegDraft(
+                from_city="Warsaw",
+                to_city="Beijing",
+                mode="flight",
+                departure_day=1,
+                carrier="CA",
+                service_number="CA998",
+                departure_hub="WAW",
+                arrival_hub="PEK",
+                departure_time="19:00",
+                arrival_time="01:00",
+                arrival_day_offset=1,
+                is_estimated=False,
+                cost_per_person=650.0,
+            ),
+            AgentIntercityLegDraft(
+                from_city="Beijing",
+                to_city="Warsaw",
+                mode="flight",
+                departure_day=3,
+                carrier="CA",
+                service_number="CA997",
+                departure_hub="PEK",
+                arrival_hub="WAW",
+                departure_time="15:00",
+                arrival_time="19:30",
+                arrival_day_offset=0,
+                is_estimated=False,
+                cost_per_person=650.0,
+            ),
+        ],
+        days=[
+            AgentDayDraft(
+                day_index=1,
+                city="Beijing",
+                theme="Overnight Flight Departure",
+                spots=[
+                    AgentSpotDraft(
+                        name="Flight CA998: WAW → PEK (+1)",
+                        kind="transit",
+                        is_estimated=False,
+                        start_time="19:00",
+                        end_time="01:00",
+                        description="Overnight direct flight to Beijing Capital Airport.",
+                        ticket_cost_per_person=0.0,
+                    )
+                ],
+                meals=[],
+                hotel_name="NUO Hotel Beijing",
+                hotel_cost_per_night=180.0,
+                transport_mode="taxi",
+                daily_note="Pre-booked Night 1 hotel for 01:00+1 late check-in.",
+            ),
+            AgentDayDraft(
+                day_index=2,
+                city="Beijing",
+                theme="Landing, Rest & Forbidden City",
+                spots=[
+                    AgentSpotDraft(
+                        name="PEK Airport → NUO Hotel Transfer",
+                        kind="transit",
+                        start_time="01:00",
+                        end_time="02:15",
+                        description="Taxi from Terminal 3 to hotel.",
+                        ticket_cost_per_person=0.0,
+                    ),
+                    AgentSpotDraft(
+                        name="Hotel Check-in & Overnight Rest",
+                        kind="rest",
+                        start_time="02:15",
+                        end_time="09:30",
+                        description="Rest until morning.",
+                        ticket_cost_per_person=0.0,
+                    ),
+                    AgentSpotDraft(
+                        name="Forbidden City",
+                        kind="sightseeing",
+                        start_time="10:00",
+                        end_time="13:00",
+                        description="Explore the Imperial Palace.",
+                        ticket_cost_per_person=10.0,
+                    ),
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="Siji Minfu Roast Duck",
+                        meal_type="lunch",
+                        notes="Peking duck near the Palace.",
+                        cost_per_person=35.0,
+                    )
+                ],
+                hotel_name="NUO Hotel Beijing",
+                hotel_cost_per_night=180.0,
+                transport_mode="metro",
+                daily_note="Rest after overnight landing.",
+            ),
+            AgentDayDraft(
+                day_index=3,
+                city="Beijing",
+                theme="Morning Park & Flight Home",
+                spots=[
+                    AgentSpotDraft(
+                        name="Temple of Heaven",
+                        kind="sightseeing",
+                        start_time="09:00",
+                        end_time="11:30",
+                        description="Morning walk before airport transfer.",
+                        ticket_cost_per_person=5.0,
+                    ),
+                    AgentSpotDraft(
+                        name="Flight CA997: PEK → WAW",
+                        kind="transit",
+                        is_estimated=False,
+                        start_time="15:00",
+                        end_time="19:30",
+                        description="Return flight home.",
+                        ticket_cost_per_person=0.0,
+                    ),
+                ],
+                meals=[
+                    AgentMealDraft(
+                        name="King's Joy",
+                        meal_type="lunch",
+                        notes="Early lunch before PEK.",
+                        cost_per_person=40.0,
+                    )
+                ],
+                hotel_name=None,
+                hotel_cost_per_night=0.0,
+                transport_mode="taxi",
+                daily_note="Head to PEK 3 hours early.",
+            ),
+        ],
+    )
+
+    # Transit day with spots=[transit] and meals=[] must NOT trigger empty-day repair
+    class NoOpRepairLLM:
+        def with_structured_output(self, *_args, **_kwargs):
+            raise AssertionError("repair_empty_days should not invoke LLM on valid transit days")
+
+        def invoke(self, _messages):
+            raise AssertionError("repair_empty_days should not invoke fallback LLM")
+
+    repaired = _repair_empty_days_if_needed(
+        NoOpRepairLLM(),
+        draft,
+        [],
+        day_count=3,
+        target_lang_name="English",
+        target_lang="en",
+    )
+    assert len(repaired.days[0].meals) == 0
+
+    req = TripRequest(
+        origin="Warsaw",
+        destination="Beijing",
+        return_to_origin=True,
+        start_date="2026-12-18",
+        end_date="2026-12-20",
+        travelers=2,
+        budget=4000,
+    )
+    itinerary = trip_service._assemble_itinerary_from_draft(
+        request=req,
+        rag_contexts=[],
+        llm_draft=draft,
+        day_count=3,
+    )
+
+    assert itinerary.intercity_legs[0].departure_date.isoformat() == "2026-12-18"
+    assert itinerary.intercity_legs[0].service_number == "CA998"
+    assert itinerary.intercity_legs[0].arrival_day_offset == 1
+    # Day 1 keeps empty meals and Night-1 hotel (arrival 01:00 < 05:00)
+    assert itinerary.days[0].meals == []
+    assert itinerary.days[0].hotel is not None
+    assert itinerary.days[0].spots[0].kind == "transit"
+    # Day 2 local transport goes Airport -> Hotel; Day 3 goes Hotel -> Airport
+    assert itinerary.days[1].transport[0].from_place == "PEK"
+    assert itinerary.days[1].transport[0].to_place == "NUO Hotel Beijing"
+    assert itinerary.days[2].transport[0].from_place == "Beijing downtown"
+    assert itinerary.days[2].transport[0].to_place == "PEK"
+
+    # Morning overnight landing (>= 05:00) with hotel_name=None omits Day 1 hotel
+    draft_morning = draft.model_copy(deep=True)
+    draft_morning.intercity_legs[0].arrival_time = "07:30"
+    draft_morning.days[0].hotel_name = None
+    draft_morning.days[0].hotel_cost_per_night = 0.0
+    itinerary_morning = trip_service._assemble_itinerary_from_draft(
+        request=req,
+        rag_contexts=[],
+        llm_draft=draft_morning,
+        day_count=3,
+    )
+    assert itinerary_morning.days[0].hotel is None
+
+    # Enrichment skips kind="transit" and kind="rest" blocks
+    queried: list[str] = []
+    monkeypatch.setattr(
+        map_service,
+        "_nominatim_lookup_first",
+        lambda q, c: queried.append(q) or None,
+    )
+    monkeypatch.setattr(
+        media_service,
+        "fetch_wikipedia_image_url",
+        lambda q, width=1280, client=None: (None, True),
+    )
+    monkeypatch.setattr(
+        media_service,
+        "fetch_verified_spot_photo",
+        lambda name, city, **kw: queried.append(f"wiki:{name}") or (None, True),
+    )
+    monkeypatch.setattr(
+        media_service,
+        "_nominatim_geocode_place",
+        lambda name, city, client=None: queried.append(f"media:{name}") or (None, True),
+    )
+    map_service.enrich_itinerary_with_free_map_data(itinerary)
+    media_service.enrich_itinerary_with_free_media_and_pins(itinerary)
+    assert all("CA998" not in q and "Check-in" not in q and "Transfer" not in q for q in queried)

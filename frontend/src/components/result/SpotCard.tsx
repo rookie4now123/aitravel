@@ -1,4 +1,6 @@
 import { memo, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import '../../i18n'
 import type { SpotItem } from '../../types'
 import { googleMapsLink } from '../../utils/tripFormatters'
 
@@ -62,19 +64,47 @@ const SpotCard = memo(function SpotCard({
   destination,
   freeLabel,
 }: Props) {
+  const { t } = useTranslation()
   const [imageFailed, setImageFailed] = useState(false)
 
   useEffect(() => {
     setImageFailed(false)
   }, [spot.image_url])
 
-  const hasPhoto = Boolean(spot.image_url && !imageFailed)
+  const kind = spot.kind ?? 'sightseeing'
+  const isSightseeing = kind === 'sightseeing'
+  const hasPhoto = isSightseeing && Boolean(spot.image_url && !imageFailed)
   const cleanedAddress = cleanDisplayAddress(spot.address, spot.name)
+
+  const blockIcon =
+    kind === 'transit'
+      ? '✈️'
+      : kind === 'checkin'
+        ? '🏨'
+        : kind === 'rest'
+          ? '🌙'
+          : '📍'
+
+  const kindLabel =
+    kind === 'transit'
+      ? t('result.transitBlock', 'Transit')
+      : kind === 'checkin'
+        ? t('result.checkinBlock', 'Check-in')
+        : kind === 'rest'
+          ? t('result.restBlock', 'Rest')
+          : null
+
+  const cardSurfaceClass =
+    kind === 'transit'
+      ? 'border-[var(--miro-blue)]/25 bg-[var(--miro-surface-featured)]/65'
+      : kind === 'checkin' || kind === 'rest'
+        ? 'border-[var(--miro-hairline)] bg-[var(--miro-surface-soft)]'
+        : 'border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)]'
 
   return (
     <div
       data-itinerary-block="true"
-      className={`rounded-xl border border-[var(--miro-hairline-soft)] bg-[var(--miro-surface)] p-3.5 ${
+      className={`rounded-xl border p-3.5 ${cardSurfaceClass} ${
         hasPhoto
           ? 'grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4 items-center'
           : 'space-y-2'
@@ -100,29 +130,42 @@ const SpotCard = memo(function SpotCard({
                 {spot.start_time} – {spot.end_time}
               </span>
             )}
+            {kindLabel && (
+              <span className="rounded-full border border-[var(--miro-hairline-strong)] bg-[var(--miro-canvas)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--miro-slate)]">
+                {kindLabel}
+              </span>
+            )}
             <strong className="font-medium text-[var(--miro-ink-deep)]">
-              📍 {spot.name}
+              {blockIcon} {spot.name}
             </strong>
-            {(spot.estimated_cost ?? 0) > 0 ? (
-              <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums">
-                ${spot.estimated_cost?.toFixed(0)}
-              </span>
-            ) : (
-              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                {freeLabel}
+            {kind === 'transit' && spot.is_estimated === true && (
+              <span className="rounded-full border border-[var(--miro-yellow-deep)]/40 bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[10px] font-semibold text-[var(--miro-yellow-dark)]">
+                {t('result.estimatedSchedule', 'Estimated window')}
               </span>
             )}
+            {isSightseeing &&
+              ((spot.estimated_cost ?? 0) > 0 ? (
+                <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)] tabular-nums">
+                  ${spot.estimated_cost?.toFixed(0)}
+                </span>
+              ) : (
+                <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {freeLabel}
+                </span>
+              ))}
           </div>
-          <a
-            href={googleMapsLink(
-              `${spot.name} ${cleanedAddress || city || destination}`,
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-medium text-[var(--miro-blue)] hover:underline"
-          >
-            Google Maps ↗
-          </a>
+          {isSightseeing && (
+            <a
+              href={googleMapsLink(
+                `${spot.name} ${cleanedAddress || city || destination}`,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-medium text-[var(--miro-blue)] hover:underline"
+            >
+              Google Maps ↗
+            </a>
+          )}
         </div>
 
         {cleanedAddress && (

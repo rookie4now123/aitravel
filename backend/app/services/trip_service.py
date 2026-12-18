@@ -101,6 +101,30 @@ def _normalize_time_str(value: str | None, fallback: str) -> str:
     return cleaned if len(cleaned) == 5 and cleaned[2] == ":" else fallback
 
 
+def _parse_hhmm_minutes(value: str | None) -> int | None:
+    if not value:
+        return None
+    parts = value.strip().split(":", 1)
+    if len(parts) != 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        return None
+    hours, mins = int(parts[0]), int(parts[1])
+    if not (0 <= hours <= 23 and 0 <= mins <= 59):
+        return None
+    return hours * 60 + mins
+
+
+def _format_leg_transit_name(leg: TravelLeg) -> str:
+    mode_label = (leg.mode or "flight").strip().capitalize()
+    code_part = f" {leg.service_number}" if leg.service_number else ""
+    route_part = (
+        f"{leg.departure_hub} → {leg.arrival_hub}"
+        if leg.departure_hub and leg.arrival_hub
+        else f"{leg.from_city} → {leg.to_city}"
+    )
+    offset_part = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
+    return f"{mode_label}{code_part}: {route_part}{offset_part}"
+
+
 def _assemble_itinerary_from_draft(
     request: TripRequest,
     rag_contexts: list[str],
@@ -123,6 +147,15 @@ def _assemble_itinerary_from_draft(
         fallback_day_cities=fallback_day_cities,
     )
     intercity_sum = round(sum(leg.estimated_cost for leg in intercity_legs), 2)
+
+    departing_legs_by_day: dict[int, list[TravelLeg]] = {}
+    arriving_legs_by_day: dict[int, list[TravelLeg]] = {}
+    for leg in intercity_legs:
+        if leg.departure_day is None:
+            continue
+        departing_legs_by_day.setdefault(leg.departure_day, []).append(leg)
+        arrival_day = leg.departure_day + max(int(leg.arrival_day_offset or 0), 0)
+        arriving_legs_by_day.setdefault(arrival_day, []).append(leg)
 
     pace_val = (request.pace or "").strip().lower()
     if pace_val in ("relax", "relaxed", "leisure", "leisurely"):
@@ -168,6 +201,8 @@ def _assemble_itinerary_from_draft(
                 day_spots.append(
                     SpotItem(
                         name=s.name.strip(),
+                        kind=getattr(s, "kind", None) or "sightseeing",
+                        is_estimated=getattr(s, "is_estimated", None),
                         start_time=_normalize_time_str(getattr(s, "start_time", None), default_start),
                         end_time=_normalize_time_str(getattr(s, "end_time", None), default_end),
                         description=(s.description or "").strip(),
@@ -192,34 +227,89 @@ def _assemble_itinerary_from_draft(
                 )
             )
         else:
-            fb_name = (
-                f"{day_city} recommended attractions {day_number}"
-                if len(stop_cities) > 1
-                else fallback_spot_names[index]
-            )
-            day_spots = [
-                SpotItem(
-                    name=fb_name,
-                    start_time="10:00",
-                    end_time="12:30",
-                    description="Morning historic exploration tailored to local guides and weather.",
-                    estimated_cost=round(_estimate_ticket_cost_per_person(fb_name) * travelers, 2),
-                    location=day_city,
-                ),
-                SpotItem(
-                    name=f"{day_city} Evening Promenade & Sunset Viewpoint",
-                    start_time="15:30",
-                    end_time="17:30",
-                    description="Relaxed afternoon stroll and golden-hour views before dinner.",
-                    estimated_cost=0.0,
-                    location=day_city,
-                ),
+            day_dep_legs = departing_legs_by_day.get(day_number, [])
+            day_arr_legs = [
+                leg for leg in arriving_legs_by_day.get(day_number, []) if leg.arrival_day_offset > 0
             ]
+            if day_dep_legs:
+                leg0 = day_dep_legs[0]
+                day_spots.append(
+                    SpotItem(
+                        name=_format_leg_transit_name(leg0),
+                        kind="transit",
+                        is_estimated=leg0.is_estimated,
+                        start_time=leg0.departure_time or "19:00" if leg0.arrival_day_offset > 0 else "09:30",
+                        end_time=leg0.arrival_time or ("01:00" if leg0.arrival_day_offset > 0 else "12:00"),
+                        description=leg0.notes or f"Inter-city {leg0.mode} transfer from {leg0.from_city} to {leg0.to_city}.",
+                        estimated_cost=0.0,
+                        location=leg0.from_city,
+                    )
+                )
+            elif day_arr_legs:
+                arr_leg = day_arr_legs[0]
+                arr_hub = arr_leg.arrival_hub or f"{day_city} {'Airport' if arr_leg.mode == 'flight' else 'Station'}"
+                day_spots.extend(
+                    [
+                        SpotItem(
+                            name=f"{arr_hub} → {day_city} Hotel Transfer",
+                            kind="transit",
+                            is_estimated=arr_leg.is_estimated,
+                            start_time=arr_leg.arrival_time or "01:00",
+                            end_time="02:15",
+                            description="Clear arrivals and transfer directly to hotel.",
+                            estimated_cost=0.0,
+                            location=day_city,
+                        ),
+                        SpotItem(
+                            name="Hotel Check-in & Overnight Rest",
+                            kind="rest",
+                            start_time="02:15",
+                            end_time="09:30",
+                            description="Check in cleanly and rest before daytime exploration.",
+                            estimated_cost=0.0,
+                            location=day_city,
+                        ),
+                    ]
+                )
+
+            has_overnight_departure = any(l.arrival_day_offset > 0 for l in day_dep_legs)
+            if not has_overnight_departure:
+                fb_name = (
+                    f"{day_city} recommended attractions {day_number}"
+                    if len(stop_cities) > 1
+                    else fallback_spot_names[index]
+                )
+                day_spots.extend(
+                    [
+                        SpotItem(
+                            name=fb_name,
+                            start_time="13:30" if day_dep_legs else "10:00",
+                            end_time="16:00" if day_dep_legs else "12:30",
+                            description="Morning historic exploration tailored to local guides and weather.",
+                            estimated_cost=round(_estimate_ticket_cost_per_person(fb_name) * travelers, 2),
+                            location=day_city,
+                        ),
+                        SpotItem(
+                            name=f"{day_city} Evening Promenade & Sunset Viewpoint",
+                            start_time="16:30",
+                            end_time="18:30",
+                            description="Relaxed afternoon stroll and golden-hour views before dinner.",
+                            estimated_cost=0.0,
+                            location=day_city,
+                        ),
+                    ]
+                )
 
         llm_meals = getattr(llm_day, "meals", None) if llm_day is not None else None
         resolved_meals: list[MealItem] = []
         missing_meal_cost_indices: list[int] = []
         has_any_llm_meal_cost = False
+        is_explicit_empty_transit_meals = (
+            llm_day is not None
+            and isinstance(llm_meals, list)
+            and len(llm_meals) == 0
+            and day_number in departing_legs_by_day
+        )
         if llm_meals:
             for m_idx, m in enumerate(llm_meals):
                 raw_cost_pp = getattr(m, "cost_per_person", None)
@@ -251,6 +341,8 @@ def _assemble_itinerary_from_draft(
                     notes=llm_day.meal_notes,
                 )
             )
+        elif is_explicit_empty_transit_meals:
+            resolved_meals = []
         else:
             missing_meal_cost_indices = [0, 1]
             resolved_meals = [
@@ -366,9 +458,20 @@ def _assemble_itinerary_from_draft(
             and raw_day["hotel_name"] is None
             and (raw_day["llm_hotel_cost"] is None or float(raw_day["llm_hotel_cost"]) <= 0)
         )
+        day_num = int(raw_day["day_index"])
+        day_dep_legs = departing_legs_by_day.get(day_num, [])
+        is_overnight_plane_sleep_day = (
+            any(
+                leg.arrival_day_offset >= 1
+                and (_parse_hhmm_minutes(leg.arrival_time) is None or (_parse_hhmm_minutes(leg.arrival_time) or 0) >= 300)
+                for leg in day_dep_legs
+            )
+            and raw_day["hotel_name"] is None
+            and (raw_day["llm_hotel_cost"] is None or float(raw_day["llm_hotel_cost"]) <= 0)
+        )
         hotel_item: HotelItem | None = None
         hotel_name_for_transport = f"{day_city} downtown"
-        if not is_return_departure_day:
+        if not is_return_departure_day and not is_overnight_plane_sleep_day:
             hotel_name = str(raw_day["hotel_name"] or f"{day_city} {hotel_level} accommodation {index + 1}")
             hotel_cost = (
                 float(raw_day["llm_hotel_cost"])
@@ -395,9 +498,30 @@ def _assemble_itinerary_from_draft(
         ):
             used_llm_pricing = True
 
-        first_spot_name = day_spots[0].name if day_spots else day_city
+        first_sight_spot = next((s for s in day_spots if getattr(s, "kind", "sightseeing") == "sightseeing"), None)
+        first_spot_name = first_sight_spot.name if first_sight_spot else (day_spots[0].name if day_spots else day_city)
+
+        arriving_for_day = [
+            leg
+            for leg in arriving_legs_by_day.get(day_num, [])
+            if leg.to_city.strip().lower() == day_city.strip().lower()
+        ]
+        if arriving_for_day:
+            arr_leg = arriving_for_day[0]
+            hub_suffix = "Airport" if arr_leg.mode == "flight" else "Station"
+            from_place_val = arr_leg.arrival_hub or f"{day_city} {hub_suffix}"
+            to_place_val = hotel_name_for_transport
+        elif is_return_departure_day and day_dep_legs:
+            dep_leg = day_dep_legs[0]
+            hub_suffix = "Airport" if dep_leg.mode == "flight" else "Station"
+            from_place_val = hotel_name_for_transport
+            to_place_val = dep_leg.departure_hub or f"{day_city} {hub_suffix}"
+        else:
+            from_place_val = hotel_name_for_transport
+            to_place_val = first_spot_name
+
         day_plan = DayPlan(
-            day_index=int(raw_day["day_index"]),
+            day_index=day_num,
             date=raw_day["date"],
             city=day_city,
             theme=str(raw_day["theme"]),
@@ -407,8 +531,8 @@ def _assemble_itinerary_from_draft(
             transport=[
                 TransportItem(
                     mode=transport_mode,
-                    from_place=hotel_name_for_transport,
-                    to_place=first_spot_name,
+                    from_place=from_place_val,
+                    to_place=to_place_val,
                     estimated_cost=transport_cost,
                     duration=_default_duration_for_mode(transport_mode),
                 )

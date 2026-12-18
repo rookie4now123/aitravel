@@ -109,6 +109,14 @@ class ChatTurnAnalysis(BaseModel):
         default=None,
         description="Preferred inter-city transport mode ('auto', 'flight', 'train', 'car', 'vessel') if mentioned, else null",
     )
+    outbound_transit_hint: str | None = Field(
+        default=None,
+        description="Explicit outbound flight/train number and/or times stated by the user (e.g., 'CA998 19:00->01:00+1'), else null",
+    )
+    return_transit_hint: str | None = Field(
+        default=None,
+        description="Explicit return flight/train number and/or times stated by the user, else null",
+    )
 
 
 _MONTH_MAP: dict[str, int] = {
@@ -392,6 +400,26 @@ def _fallback_parse_chat_turn(
     elif re.search(r"\bround[- ]?trip\b", msg_l):
         return_to_origin = True
 
+    outbound_transit_hint: str | None = None
+    return_transit_hint: str | None = None
+    flight_code_match = re.search(r"\b([A-Z]{2}\s?\d{2,4})\b", msg)
+    time_matches = re.findall(r"\b\d{1,2}:\d{2}(?:\s*\+\s*\d)?\b", msg)
+    if flight_code_match or time_matches:
+        parts = []
+        if flight_code_match:
+            parts.append(flight_code_match.group(1).replace(" ", ""))
+        if time_matches:
+            parts.append(" -> ".join(t.replace(" ", "") for t in time_matches[:2]))
+        extracted_hint = " ".join(parts).strip()
+        if extracted_hint:
+            if re.search(r"\b(?:return|returning|back)\b", msg_l) and not re.search(
+                r"\b(?:outbound|depart|leaving|going)\b",
+                msg_l,
+            ):
+                return_transit_hint = extracted_hint
+            else:
+                outbound_transit_hint = extracted_hint
+
     return ChatTurnAnalysis(
         intent="plan_trip",
         origin=origin,
@@ -405,6 +433,8 @@ def _fallback_parse_chat_turn(
         hotel_level=hotel_level,
         return_to_origin=return_to_origin,
         intercity_transport=intercity_transport,
+        outbound_transit_hint=outbound_transit_hint,
+        return_transit_hint=return_transit_hint,
         user_declined_optional_preferences=declined,
     )
 
@@ -479,6 +509,7 @@ def analyze_chat_turn(
         "   - If user asks a question about the current itinerary -> intent='question' and write a helpful `direct_reply`.\n"
         "   - If NO itinerary exists yet -> intent='plan_trip'.\n"
         "   - Support worldwide single-city, 2-city round-trip (e.g. 'from Warsaw to Miami and back'), and multi-city routes (e.g. 'from Warsaw to Miami and LA'). Extract `origin`, ordered `destinations` (with optional `days` per city if stated), `return_to_origin`, and `intercity_transport` ('flight', 'train', 'car', or 'vessel').\n"
+        "   - If the user states explicit flight/train codes or departure/arrival times (e.g. 'CA998 19:00 to 01:00+1'), capture them in `outbound_transit_hint` or `return_transit_hint`.\n"
     )
 
     human_prompt = f"""

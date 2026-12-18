@@ -190,7 +190,13 @@
     "transitLabel": "Nahverkehr:",
     "notesLabel": "Hinweise:",
     "updatedBadge": "Aktualisiert",
-    "perNight": "/Nacht"
+    "perNight": "/Nacht",
+    "arrivingLeg": "Ankunft {{time}}",
+    "transitBlock": "Transfer",
+    "checkinBlock": "Check-in",
+    "restBlock": "Erholung",
+    "estimatedSchedule": "Geschätztes Zeitfenster",
+    "verifiedSchedule": "Verifizierter Flugplan"
   },
   "history": {
     "title": "Gespeicherte Reisen",

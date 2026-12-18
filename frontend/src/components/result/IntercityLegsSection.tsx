@@ -41,13 +41,40 @@ export default function IntercityLegsSection({ legs }: Props) {
                   >
                     {meta.emoji} {meta.label}
                   </span>
+                  {leg.service_number && (
+                    <span className="rounded-md border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] px-2 py-0.5 text-xs font-bold text-[var(--miro-ink-deep)]">
+                      {leg.service_number}
+                    </span>
+                  )}
                   <span className="font-medium text-base text-[var(--miro-ink-deep)]">
-                    {leg.from_city} → {leg.to_city}
+                    {leg.departure_hub && leg.arrival_hub
+                      ? `${leg.from_city} (${leg.departure_hub}) → ${leg.to_city} (${leg.arrival_hub})`
+                      : `${leg.from_city} → ${leg.to_city}`}
                   </span>
                   {leg.departure_day != null && (
                     <span className="rounded-full bg-[var(--miro-primary)] text-[var(--miro-on-primary)] px-2.5 py-0.5 text-[11px] font-semibold">
                       Day {leg.departure_day}
+                      {leg.departure_date ? ` · ${leg.departure_date}` : ''}
                     </span>
+                  )}
+                  {leg.departure_time && leg.arrival_time && (
+                    <span className="rounded-md bg-[var(--miro-surface-featured)] px-2 py-0.5 text-xs font-semibold text-[var(--miro-blue)] tabular-nums">
+                      {leg.departure_time} – {leg.arrival_time}
+                      {(leg.arrival_day_offset ?? 0) > 0
+                        ? ` (+${leg.arrival_day_offset})`
+                        : ''}
+                    </span>
+                  )}
+                  {leg.is_estimated === false ? (
+                    <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {t('result.verifiedSchedule', 'Verified schedule')}
+                    </span>
+                  ) : (
+                    leg.is_estimated === true && (
+                      <span className="rounded-full bg-[var(--miro-surface-yellow)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
+                        {t('result.estimatedSchedule', 'Estimated window')}
+                      </span>
+                    )
                   )}
                 </div>
                 <div className="text-sm font-semibold text-[var(--miro-blue)]">

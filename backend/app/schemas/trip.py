@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 MAX_TRIP_DAYS = 30
 IntercityTransportMode = Literal["auto", "flight", "train", "car", "vessel"]
+SpotBlockKind = Literal["sightseeing", "transit", "checkin", "rest"]
 
 
 class DestinationStop(BaseModel):
@@ -69,6 +70,14 @@ class TripRequest(BaseModel):
         default_factory=list,
         max_length=15,
         description="Optional browser-localStyle preferences for unregistered visitors (never stored in DB)",
+    )
+    outbound_transit_hint: str | None = Field(
+        default=None,
+        description="Optional user-provided outbound flight/train code & times, e.g. 'CA998 19:00->01:00+1'",
+    )
+    return_transit_hint: str | None = Field(
+        default=None,
+        description="Optional user-provided return flight/train code & times",
     )
 
     @model_validator(mode="after")
@@ -156,6 +165,14 @@ class SpotItem(BaseModel):
     latitude: float | None = Field(default=None, description="Spot latitude")
     longitude: float | None = Field(default=None, description="Spot longitude")
     poi_id: str | None = Field(default=None, description="POI ID returned by the map service")
+    kind: SpotBlockKind = Field(
+        default="sightseeing",
+        description="Schedule block kind: sightseeing, transit, checkin, or rest",
+    )
+    is_estimated: bool | None = Field(
+        default=None,
+        description="True when a transit block uses an estimated window rather than live/user-verified schedule",
+    )
 
 
 class MealItem(BaseModel):
@@ -201,6 +218,15 @@ class TravelLeg(BaseModel):
     to_city: str = Field(..., description="Arrival city")
     mode: str = Field(default="flight", description="flight, train, car, or vessel")
     departure_day: int | None = Field(default=None, ge=1, description="Day index when this leg takes place")
+    departure_date: DateType | None = Field(default=None, description="Calendar departure date YYYY-MM-DD")
+    carrier: str | None = Field(default=None, description="Airline or operator name/code, e.g. 'Air China' or 'CA'")
+    service_number: str | None = Field(default=None, description="Verified flight/train number, e.g. 'CA998' (null if estimated)")
+    departure_hub: str | None = Field(default=None, description="Departure airport IATA code or station name")
+    arrival_hub: str | None = Field(default=None, description="Arrival airport IATA code or station name")
+    departure_time: str | None = Field(default=None, description="Local 24h departure time HH:MM")
+    arrival_time: str | None = Field(default=None, description="Local 24h arrival time HH:MM")
+    arrival_day_offset: int = Field(default=0, ge=0, description="0 = same day, 1 = next day (+1), etc.")
+    is_estimated: bool = Field(default=True, description="False only when backed by live schedule API or user input")
     estimated_distance_km: float | None = Field(default=None, ge=0, description="Estimated distance in km")
     estimated_duration_hours: float | None = Field(default=None, ge=0, description="Estimated travel duration in hours")
     estimated_cost: float = Field(default=0.0, ge=0, description="Total estimated group cost in USD")

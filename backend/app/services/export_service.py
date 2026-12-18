@@ -92,9 +92,23 @@ def itinerary_to_markdown(trip_detail: TripDetailResponse, lang: str | None = No
         lines.extend(["", f"## {labels['intercity_legs']}"])
         for leg in itinerary.intercity_legs:
             day_tag = labels["day_label"].format(n=leg.departure_day) if leg.departure_day else ""
+            date_tag = f" ({leg.departure_date.isoformat()})" if leg.departure_date else ""
+            code_tag = f" · {leg.service_number}" if leg.service_number else ""
+            hubs_tag = (
+                f" [{leg.departure_hub}->{leg.arrival_hub}]"
+                if leg.departure_hub and leg.arrival_hub
+                else ""
+            )
+            offset_tag = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
+            time_tag = (
+                f" · {leg.departure_time}-{leg.arrival_time}{offset_tag}"
+                if leg.departure_time and leg.arrival_time
+                else ""
+            )
             dur = f" · ~{leg.estimated_duration_hours}h" if leg.estimated_duration_hours else ""
+            est_tag = " · estimated window" if leg.is_estimated and not leg.service_number else ""
             lines.append(
-                f"- {day_tag}: {leg.from_city} → {leg.to_city} ({leg.mode}{dur}, ${leg.estimated_cost:.2f})"
+                f"- {day_tag}{date_tag}: {leg.from_city} → {leg.to_city} ({leg.mode}{code_tag}{hubs_tag}{time_tag}{dur}{est_tag}, ${leg.estimated_cost:.2f})"
             )
             if leg.notes:
                 lines.append(f"  - {leg.notes}")
@@ -488,11 +502,19 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse, lang: str | None = N
                 if leg.departure_day
                 else ""
             )
+            date_part = f" ({leg.departure_date.isoformat()})" if leg.departure_date else ""
+            code_part = f" {leg.service_number}" if leg.service_number else ""
+            offset_part = f" (+{leg.arrival_day_offset})" if leg.arrival_day_offset > 0 else ""
+            time_part = (
+                f" {leg.departure_time}-{leg.arrival_time}{offset_part}"
+                if leg.departure_time and leg.arrival_time
+                else ""
+            )
             dur = f" (~{leg.estimated_duration_hours}h)" if leg.estimated_duration_hours else ""
             story.append(
                 Paragraph(
-                    f"- {_safe_text(day_tag)}{_safe_text(leg.from_city)} → {_safe_text(leg.to_city)} "
-                    f"({_safe_text(leg.mode)}{_safe_text(dur)}, ${leg.estimated_cost:.2f})",
+                    f"- {_safe_text(day_tag)}{_safe_text(leg.from_city)} → {_safe_text(leg.to_city)}{_safe_text(date_part)} "
+                    f"({_safe_text(leg.mode)}{_safe_text(code_part)}{_safe_text(time_part)}{_safe_text(dur)}, ${leg.estimated_cost:.2f})",
                     body_style,
                 )
             )

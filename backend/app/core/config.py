@@ -160,6 +160,12 @@ ENABLE_FREE_MAP_ENRICHMENT = os.getenv("ENABLE_FREE_MAP_ENRICHMENT", "true").low
 ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT = (
     os.getenv("ENABLE_FREE_MEDIA_AND_PIN_ENRICHMENT", "true").lower() == "true"
 )
+
+# Live inter-city flight schedule configuration (optional Amadeus Self-Service)
+AMADEUS_CLIENT_ID = os.getenv("AMADEUS_CLIENT_ID", "").strip()
+AMADEUS_CLIENT_SECRET = os.getenv("AMADEUS_CLIENT_SECRET", "").strip()
+AMADEUS_BASE_URL = os.getenv("AMADEUS_BASE_URL", "https://test.api.amadeus.com").strip().rstrip("/")
+AMADEUS_TIMEOUT_SECONDS = float(os.getenv("AMADEUS_TIMEOUT_SECONDS", "12"))
 CARTO_API_KEY = os.getenv("CARTO_API_KEY", "").strip()
 CARTO_TILE_BASE_URL = os.getenv(
     "CARTO_TILE_BASE_URL",

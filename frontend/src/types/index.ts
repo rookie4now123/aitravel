@@ -34,6 +34,8 @@ export interface TripRequestPayload {
   special_notes?: string | null
   user_id?: string | null
   guest_memories?: string[]
+  outbound_transit_hint?: string | null
+  return_transit_hint?: string | null
   language?: string | null
 }
 
@@ -45,6 +47,8 @@ export interface TripEditPayload {
   preserve_constraints: string[]
   language?: string | null
 }
+
+export type SpotBlockKind = 'sightseeing' | 'transit' | 'checkin' | 'rest'
 
 export interface SpotItem {
   name: string
@@ -58,6 +62,8 @@ export interface SpotItem {
   latitude?: number | null
   longitude?: number | null
   poi_id?: string | null
+  kind?: SpotBlockKind
+  is_estimated?: boolean | null
 }
 
 export interface MealItem {
@@ -95,6 +101,15 @@ export interface TravelLeg {
   to_city: string
   mode: string
   departure_day?: number | null
+  departure_date?: string | null
+  carrier?: string | null
+  service_number?: string | null
+  departure_hub?: string | null
+  arrival_hub?: string | null
+  departure_time?: string | null
+  arrival_time?: string | null
+  arrival_day_offset?: number
+  is_estimated?: boolean
   estimated_distance_km?: number | null
   estimated_duration_hours?: number | null
   estimated_cost: number
@@ -212,6 +227,8 @@ export interface TripSlots {
   dietary_preferences: string[]
   hotel_level?: string | null
   special_notes?: string | null
+  outbound_transit_hint?: string | null
+  return_transit_hint?: string | null
 }
 
 export interface AgentChatRequestPayload {

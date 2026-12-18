@@ -395,3 +395,124 @@ describe('DailyItinerarySection header hover affordance & click targets', () => 
     expect(day3Toggle.getAttribute('aria-expanded')).toBe('true')
   })
 })
+
+describe('DailyItinerarySection overnight flight & transit rendering', () => {
+  it('displays verified schedule details, Day 2 arriving banner, Airport -> Hotel local transit, and non-sightseeing SpotCards', () => {
+    const overnightItinerary = {
+      ...SAMPLE_ITINERARY,
+      intercity_legs: [
+        {
+          from_city: 'Warsaw',
+          to_city: 'Beijing',
+          mode: 'flight',
+          departure_day: 1,
+          departure_date: '2026-12-18',
+          carrier: 'CA',
+          service_number: 'CA998',
+          departure_hub: 'WAW',
+          arrival_hub: 'PEK',
+          departure_time: '19:00',
+          arrival_time: '01:00',
+          arrival_day_offset: 1,
+          is_estimated: false,
+          estimated_distance_km: 6950,
+          estimated_duration_hours: 10.0,
+          estimated_cost: 1300,
+        },
+      ],
+      days: [
+        {
+          day_index: 1,
+          date: '2026-12-18',
+          city: 'Beijing',
+          theme: 'Overnight Flight',
+          spots: [
+            {
+              name: 'Flight CA998: WAW → PEK (+1)',
+              kind: 'transit' as const,
+              is_estimated: false,
+              start_time: '19:00',
+              end_time: '01:00',
+              description: 'Overnight direct flight.',
+              estimated_cost: 0,
+            },
+          ],
+          meals: [],
+          hotel: {
+            name: 'NUO Hotel Beijing',
+            level: 'Comfort',
+            estimated_cost: 180,
+          },
+          transport: [],
+          notes: ['Night 1 hotel held for 01:00+1 arrival.'],
+        },
+        {
+          day_index: 2,
+          date: '2026-12-19',
+          city: 'Beijing',
+          theme: 'Landing & Forbidden City',
+          spots: [
+            {
+              name: 'PEK Airport → NUO Hotel',
+              kind: 'transit' as const,
+              is_estimated: true,
+              start_time: '01:00',
+              end_time: '02:15',
+              description: 'Transfer to hotel.',
+              estimated_cost: 0,
+            },
+            {
+              name: 'Hotel Check-in & Rest',
+              kind: 'rest' as const,
+              start_time: '02:15',
+              end_time: '09:30',
+              description: 'Overnight sleep before touring.',
+              estimated_cost: 0,
+            },
+            {
+              name: 'Forbidden City',
+              kind: 'sightseeing' as const,
+              start_time: '10:00',
+              end_time: '13:00',
+              description: 'Tour the palace.',
+              estimated_cost: 20,
+            },
+          ],
+          meals: [],
+          hotel: null,
+          transport: [
+            {
+              mode: 'taxi',
+              from_place: 'PEK',
+              to_place: 'NUO Hotel Beijing',
+              duration: '45 minutes',
+            },
+          ],
+          notes: [],
+        },
+      ],
+    }
+
+    render(
+      <DailyItinerarySection
+        itinerary={overnightItinerary}
+        weatherByCity={{}}
+        selectedMapDay="all"
+        focusableDays={new Set([1, 2])}
+        intercityLegs={overnightItinerary.intercity_legs}
+        onFocusDayOnMap={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText('CA998')).toBeTruthy()
+    expect(screen.getByText('19:00–01:00 (+1)')).toBeTruthy()
+    expect(screen.getByText('Verified schedule')).toBeTruthy()
+    expect(screen.getByText(/Arrives 01:00/)).toBeTruthy()
+    expect(screen.getByText('Rest')).toBeTruthy()
+    expect(screen.getByText('Estimated window')).toBeTruthy()
+    expect(screen.getByText(/PEK → NUO Hotel Beijing/)).toBeTruthy()
+    // Non-sightseeing blocks must not render sightseeing 'Free' pill or Google Maps links
+    expect(screen.queryByText('Free')).toBeNull()
+    expect(screen.getAllByText('Google Maps ↗')).toHaveLength(1)
+  })
+})

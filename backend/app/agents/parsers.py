@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from langchain_core.messages import BaseMessage, HumanMessage
 from pydantic import BaseModel, Field, PrivateAttr
@@ -21,6 +21,39 @@ class AgentIntercityLegDraft(BaseModel):
     to_city: str = Field(..., description="Arrival city")
     mode: str = Field(default="flight", description="'flight', 'train', 'car', or 'vessel'")
     departure_day: int = Field(..., ge=1, description="Day index (1..day_count) when this leg occurs")
+    carrier: str | None = Field(
+        default=None,
+        description="Airline or rail/ferry operator (e.g., 'Air China' or 'CA'), only if live-verified or user-provided",
+    )
+    service_number: str | None = Field(
+        default=None,
+        description="Flight or train number (e.g., 'CA998') ONLY from scheduled_options or user input; null when estimated",
+    )
+    departure_hub: str | None = Field(
+        default=None,
+        description="Origin airport IATA code or rail station when known (e.g., 'WAW')",
+    )
+    arrival_hub: str | None = Field(
+        default=None,
+        description="Destination airport IATA code or rail station when known (e.g., 'PEK')",
+    )
+    departure_time: str | None = Field(
+        default=None,
+        description="Local 24-hour departure time HH:MM (e.g., '19:00')",
+    )
+    arrival_time: str | None = Field(
+        default=None,
+        description="Local 24-hour arrival time HH:MM (e.g., '01:00')",
+    )
+    arrival_day_offset: int = Field(
+        default=0,
+        ge=0,
+        description="Day offset at arrival: 0 = same day, 1 = next day (+1), 2 = +2 days",
+    )
+    is_estimated: bool = Field(
+        default=True,
+        description="False only when backed by scheduled_options or explicit user transit details; otherwise True",
+    )
     estimated_distance_km: float | None = Field(default=None, ge=0)
     estimated_duration_hours: float | None = Field(default=None, ge=0)
     cost_per_person: float = Field(
@@ -35,20 +68,28 @@ class AgentIntercityLegDraft(BaseModel):
 
 
 class AgentSpotDraft(BaseModel):
-    """Single chronological activity/spot in a morning-to-night daily plan."""
+    """Single chronological activity, transit, check-in, or rest block in a daily plan."""
 
-    name: str = Field(..., description="Verified name of the attraction, neighborhood walk, museum, or viewpoint")
+    name: str = Field(..., description="Verified attraction name, transit summary, hotel check-in, or rest block")
+    kind: Literal["sightseeing", "transit", "checkin", "rest"] = Field(
+        default="sightseeing",
+        description="Use 'transit' for flights/trains/ferries/airport transfers, 'checkin' for hotel check-in, 'rest' for overnight/recovery rest, and 'sightseeing' for attractions",
+    )
+    is_estimated: bool | None = Field(
+        default=None,
+        description="Set True when a 'transit' block uses an estimated schedule window instead of verified times",
+    )
     start_time: str = Field(
         ...,
-        description="Realistic 24-hour start time HH:MM (e.g., '09:30', '14:00', '16:15', '19:30')",
+        description="Realistic 24-hour start time HH:MM anchored to flights/transits when present (e.g., '19:00', '10:00', '14:30')",
     )
     end_time: str = Field(
         ...,
-        description="Realistic 24-hour end time HH:MM chronologically after start_time",
+        description="Realistic 24-hour end time HH:MM",
     )
     description: str = Field(
         ...,
-        description="Concrete plan of what the traveler will do and see during this time block",
+        description="Concrete plan of what the traveler does during this time block",
     )
     ticket_cost_per_person: float | None = Field(
         default=None,
@@ -85,15 +126,14 @@ class AgentDayDraft(BaseModel):
     spots: list[AgentSpotDraft] = Field(
         ...,
         description=(
-            "REQUIRED non-empty chronological morning-to-night spots/activities. AI dynamically decides the right count per day: "
-            "typically 2-4 spots on full exploration days (morning, afternoon, sunset/evening) and 1-2 lighter "
-            "spots on flight/train arrival or departure days."
+            "Chronological blocks anchored to inter-city transit: 'transit'/'checkin'/'rest' blocks on departure/arrival "
+            "days plus 2-4 'sightseeing' attractions on full exploration days."
         ),
     )
     meals: list[AgentMealDraft] = Field(
         ...,
         description=(
-            "REQUIRED non-empty realistic daily meals (typically 2 meals: lunch + dinner on full days, or 1-2 meals on arrival/departure days)."
+            "Realistic daily meals (typically 2 meals on full days; 0-1 optional airport/en-route meal on pure transit days, [] if none)."
         ),
     )
     hotel_name: str | None = Field(
@@ -309,6 +349,15 @@ def invoke_structured(
     return None
 
 
+def _find_empty_days(draft: AgentPlannerDraft) -> list[int]:
+    transit_days = {leg.departure_day for leg in draft.intercity_legs if leg.departure_day}
+    return [
+        d.day_index
+        for d in draft.days
+        if not d.spots or (not d.meals and d.day_index not in transit_days)
+    ]
+
+
 def repair_empty_days_if_needed(
     llm,
     draft: AgentPlannerDraft,
@@ -319,8 +368,8 @@ def repair_empty_days_if_needed(
     tracker: AgentRunTracker | None = None,
     structured_invoker: Callable[..., Any] = invoke_structured,
 ) -> AgentPlannerDraft:
-    """Repair any draft days whose spots or meals lists came back empty."""
-    empty_days = [d.day_index for d in draft.days if not d.spots or not d.meals]
+    """Repair days missing spots altogether or missing meals on non-transit days."""
+    empty_days = _find_empty_days(draft)
     if not empty_days:
         return draft
 
@@ -343,7 +392,7 @@ def repair_empty_days_if_needed(
     )
     if repaired is None or len(repaired.days) != day_count:
         return draft
-    repaired_empty_days = [d.day_index for d in repaired.days if not d.spots or not d.meals]
+    repaired_empty_days = _find_empty_days(repaired)
     if len(repaired_empty_days) < len(empty_days):
         return repaired
     return draft

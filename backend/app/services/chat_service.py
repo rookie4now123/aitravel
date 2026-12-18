@@ -132,6 +132,10 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
             updated.special_notes = note
         elif note.lower() not in updated.special_notes.lower():
             updated.special_notes = f"{updated.special_notes}; {note}"
+    if analysis.outbound_transit_hint and analysis.outbound_transit_hint.strip():
+        updated.outbound_transit_hint = analysis.outbound_transit_hint.strip()
+    if analysis.return_transit_hint and analysis.return_transit_hint.strip():
+        updated.return_transit_hint = analysis.return_transit_hint.strip()
 
     return updated
 
@@ -269,6 +273,8 @@ def _slots_to_trip_request(
         special_notes=slots.special_notes,
         user_id=user_id,
         guest_memories=list(guest_memories or []),
+        outbound_transit_hint=slots.outbound_transit_hint,
+        return_transit_hint=slots.return_transit_hint,
         language=language,
     )
 
