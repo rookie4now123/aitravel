@@ -224,7 +224,30 @@
     "verifiedSchedule": "Verified schedule",
     "bookTicket": "Book / Buy Ticket ↗",
     "directFlight": "Direct",
-    "stopsCount": "{{count}} stop(s)"
+    "stopsCount": "{{count}} stop(s)",
+    "weatherReplan": {
+      "rainAlert": "Rain expected ({{prob}}%)",
+      "stormAlert": "Storm expected",
+      "heatAlert": "Extreme heat expected ({{temp}}°C)",
+      "coldAlert": "Freezing temperatures expected ({{temp}}°C)",
+      "affectedStopsOne": "1 outdoor stop affected",
+      "affectedStopsMany": "{{count}} outdoor stops affected",
+      "previewSwaps": "Preview Indoor Swaps",
+      "findingSwaps": "Finding indoor spots...",
+      "aiBannerTitle": "Weather alert for Day {{day}}",
+      "previewHeading": "Indoor Swap Suggestions — Day {{day}}",
+      "accepted": "Accepted",
+      "rejected": "Rejected",
+      "transitMinutes": "~{{minutes}} min transit",
+      "applySwapsOne": "Apply 1 Selected Swap",
+      "applySwapsMany": "Apply {{count}} Selected Swaps",
+      "applyingSwaps": "Applying swaps...",
+      "dismiss": "Dismiss",
+      "noSwapsNeeded": "No indoor swaps are needed for this day.",
+      "swapsAppliedToast": "Applied indoor weather swaps to Day {{day}}.",
+      "swapsPreviewError": "Failed to generate indoor swap suggestions.",
+      "swapsApplyError": "Failed to apply weather swaps."
+    }
   },
   "history": {
     "title": "Saved Trips",

@@ -17,17 +17,24 @@ import ResultSidebar from '../components/result/ResultSidebar'
 import { RouteMapDrawer } from '../components/result/RouteMapDrawer'
 import WeatherForecastCard from '../components/result/WeatherForecastCard'
 import {
+  applyWeatherSwaps,
+  detectWeatherConflicts,
+  extractApiErrorMessage,
   fetchWeatherForecast,
   getIcsExportUrl,
   getMarkdownExportUrl,
   getPdfExportUrl,
+  replanDayForWeather,
   saveTrip,
 } from '../services/api'
 import type {
   AgentRunMetrics,
   GuestMemoryItem,
   Itinerary,
+  WeatherConflictDay,
   WeatherForecastResponse,
+  WeatherReplanResponse,
+  WeatherSwapSuggestion,
 } from '../types'
 
 type Props = {
@@ -69,6 +76,15 @@ export default function Result({
   const [selectedWeatherCity, setSelectedWeatherCity] = useState('')
   const [weatherLoading, setWeatherLoading] = useState(false)
   const [weatherError, setWeatherError] = useState('')
+  const [weatherConflicts, setWeatherConflicts] = useState<
+    WeatherConflictDay[]
+  >([])
+  const [replanPreview, setReplanPreview] =
+    useState<WeatherReplanResponse | null>(null)
+  const [loadingSwapDayIndex, setLoadingSwapDayIndex] = useState<number | null>(
+    null,
+  )
+  const [applyingSwaps, setApplyingSwaps] = useState(false)
 
   const [highlightedDay, setHighlightedDay] = useState<{
     dayIndex: number
@@ -79,6 +95,7 @@ export default function Result({
     if (itinerary?.trip_id) {
       setSelectedMapDay('all')
       setMapDrawerOpen(false)
+      setReplanPreview(null)
     }
   }, [itinerary?.trip_id])
 
@@ -153,6 +170,118 @@ export default function Result({
       cancelled = true
     }
   }, [weatherKey, i18n.language, t])
+
+  useEffect(() => {
+    if (!itinerary) {
+      setWeatherConflicts([])
+      return
+    }
+    const hasForecastDays = Object.values(weatherByCity).some(
+      (forecast) => forecast.days.length > 0,
+    )
+    if (!hasForecastDays) {
+      setWeatherConflicts([])
+      return
+    }
+
+    let cancelled = false
+    async function loadConflicts() {
+      try {
+        const resp = await detectWeatherConflicts(itinerary!, weatherByCity)
+        if (!cancelled) {
+          setWeatherConflicts(resp.conflicts)
+        }
+      } catch {
+        if (!cancelled) {
+          setWeatherConflicts([])
+        }
+      }
+    }
+
+    void loadConflicts()
+    return () => {
+      cancelled = true
+    }
+  }, [itinerary, weatherByCity])
+
+  const handlePreviewWeatherSwaps = useCallback(
+    async (dayIndex: number) => {
+      if (!itinerary) {
+        return
+      }
+      const conflict = weatherConflicts.find(
+        (item) => item.day_index === dayIndex,
+      )
+      setLoadingSwapDayIndex(dayIndex)
+      try {
+        const preview = await replanDayForWeather(itinerary.trip_id, {
+          day_index: dayIndex,
+          current_itinerary: itinerary,
+          weather_summary: conflict?.summary,
+          alert_type: conflict?.alert_type,
+          precip_prob: conflict?.precip_prob,
+        })
+        setReplanPreview(preview)
+        window.requestAnimationFrame(() => {
+          document
+            .getElementById('sec-adjust')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+        })
+      } catch (error) {
+        console.error(error)
+        toast.error(
+          extractApiErrorMessage(
+            error,
+            t('result.weatherReplan.swapsPreviewError', {
+              defaultValue: 'Failed to generate indoor swap suggestions.',
+            }),
+          ),
+        )
+      } finally {
+        setLoadingSwapDayIndex(null)
+      }
+    },
+    [itinerary, t, weatherConflicts],
+  )
+
+  const handleApplyWeatherSwaps = useCallback(
+    async (dayIndex: number, acceptedSwaps: WeatherSwapSuggestion[]) => {
+      if (!itinerary || acceptedSwaps.length === 0) {
+        return
+      }
+      setApplyingSwaps(true)
+      try {
+        const updated = await applyWeatherSwaps(itinerary.trip_id, {
+          day_index: dayIndex,
+          swaps: acceptedSwaps,
+          current_itinerary: itinerary,
+          persist: !isDirty,
+        })
+        setReplanPreview(null)
+        onUpdated(updated)
+        setHighlightedDay({ dayIndex, tick: Date.now() })
+        toast.success(
+          t('result.weatherReplan.swapsAppliedToast', {
+            day: dayIndex,
+            defaultValue: `Applied indoor weather swaps to Day ${dayIndex}.`,
+          }),
+        )
+      } catch (error) {
+        console.error(error)
+        toast.error(
+          extractApiErrorMessage(
+            error,
+            t('result.weatherReplan.swapsApplyError', {
+              defaultValue: 'Failed to apply weather swaps.',
+            }),
+          ),
+        )
+      } finally {
+        setApplyingSwaps(false)
+      }
+    },
+    [isDirty, itinerary, onUpdated, t],
+  )
 
   const mapPoints = useMemo<TripMapPoint[]>(() => {
     if (!itinerary) {
@@ -428,6 +557,11 @@ export default function Result({
           weatherLoading={weatherLoading}
           weatherError={weatherError}
           onSelectCity={setSelectedWeatherCity}
+          conflicts={weatherConflicts}
+          loadingSwapDayIndex={loadingSwapDayIndex}
+          onPreviewWeatherSwaps={(dayIndex) =>
+            void handlePreviewWeatherSwaps(dayIndex)
+          }
         />
 
         {/* 100% Full-Width Daily Itinerary; Route Map opens on demand in a slide-over drawer */}
@@ -463,6 +597,17 @@ export default function Result({
               setHighlightedDay({ dayIndex: editedDayIndex, tick: Date.now() })
             }
           }}
+          weatherConflicts={weatherConflicts}
+          replanPreview={replanPreview}
+          loadingSwapDayIndex={loadingSwapDayIndex}
+          applyingSwaps={applyingSwaps}
+          onPreviewWeatherSwaps={(dayIndex) =>
+            void handlePreviewWeatherSwaps(dayIndex)
+          }
+          onApplyWeatherSwaps={(dayIndex, acceptedSwaps) =>
+            void handleApplyWeatherSwaps(dayIndex, acceptedSwaps)
+          }
+          onDismissWeatherSwaps={() => setReplanPreview(null)}
         />
 
         <DayExpensesCard itinerary={itinerary} />

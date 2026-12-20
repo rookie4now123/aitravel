@@ -6,6 +6,7 @@ import type {
   AgentChatResponse,
   AgentObservabilitySummary,
   AgentRunMetrics,
+  ApplyWeatherSwapsRequest,
   DemoTripListResponse,
   GuestMemoryItem,
   Itinerary,
@@ -19,7 +20,10 @@ import type {
   UserMemoryCreatePayload,
   UserMemoryItem,
   UserMemoryListResponse,
+  WeatherConflictResponse,
   WeatherForecastResponse,
+  WeatherReplanRequest,
+  WeatherReplanResponse,
 } from '../types'
 
 export const API_BASE_URL =
@@ -339,6 +343,45 @@ export async function fetchWeatherForecast(
   const response = await api.get<WeatherForecastResponse>('/weather/forecast', {
     params: { city, lang },
   })
+  return response.data
+}
+
+export async function detectWeatherConflicts(
+  itinerary: Itinerary,
+  weatherByCity: Record<string, WeatherForecastResponse>,
+): Promise<WeatherConflictResponse> {
+  const response = await api.post<WeatherConflictResponse>(
+    '/weather/conflicts',
+    {
+      itinerary,
+      weather_by_city: weatherByCity,
+    },
+  )
+  return response.data
+}
+
+export async function replanDayForWeather(
+  tripId: string,
+  payload: WeatherReplanRequest,
+): Promise<WeatherReplanResponse> {
+  const response = await api.post<WeatherReplanResponse>(
+    `/trip/${encodeURIComponent(tripId)}/replan-weather`,
+    {
+      ...payload,
+      language: payload.language ?? getCurrentLanguage(),
+    },
+  )
+  return response.data
+}
+
+export async function applyWeatherSwaps(
+  tripId: string,
+  payload: ApplyWeatherSwapsRequest,
+): Promise<Itinerary> {
+  const response = await api.post<Itinerary>(
+    `/trip/${encodeURIComponent(tripId)}/apply-weather-swaps`,
+    payload,
+  )
   return response.data
 }
 

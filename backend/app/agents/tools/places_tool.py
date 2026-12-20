@@ -10,6 +10,7 @@ from langchain_core.tools import tool
 from app.core.config import (
     GOOGLE_MAPS_API_KEY,
     GOOGLE_MAPS_TIMEOUT_SECONDS,
+    NOMINATIM_SEARCH_URL,
     REDIS_MAP_TTL_SECONDS,
 )
 from app.services.cache_service import get_cached_json, set_cached_json
@@ -20,11 +21,11 @@ from app.services.intercity_service import (
     qualify_place_query,
 )
 from app.services.map_service import search_places as google_search_places
+from app.services.weather_service import is_primarily_outdoor
 
 
 logger = logging.getLogger(__name__)
 
-NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_USER_AGENT = "TripPlannerAgent/1.0 (https://localhost; travel-planner-backend)"
 
 _VERBOSE_ADDRESS_NOISE = {
@@ -162,22 +163,17 @@ def _search_nominatim_places(query: str, city: str, limit: int = 5) -> list[dict
     return results
 
 
-@tool
-def search_places(query: str, city: str) -> str:
-    """
-    Search and verify real venues (attractions, museums, restaurants, cafes, hotels, viewpoints)
-    in a destination city. Returns verified venue names, addresses, types, GPS coordinates, and
-    ratings (when Google Maps API is configured, or OpenStreetMap Nominatim as free fallback).
-    Use this to verify key venues and restaurants before putting them into the itinerary so you
-    avoid hallucinating non-existent places and can group nearby spots sensibly.
-    """
+def find_verified_places(
+    query: str,
+    city: str,
+    limit: int,
+) -> tuple[str, list[dict[str, Any]]]:
     provider = "google_places" if GOOGLE_MAPS_API_KEY else "openstreetmap_nominatim"
     places: list[dict[str, Any]] = []
 
     if GOOGLE_MAPS_API_KEY:
         try:
-            raw_google = google_search_places(keyword=query, city=city, page_size=5)
-            # Sanitize before returning to LLM: never expose raw photo URLs containing API keys.
+            raw_google = google_search_places(keyword=query, city=city, page_size=limit)
             places = [
                 {
                     "name": item.get("name"),
@@ -203,21 +199,88 @@ def search_places(query: str, city: str) -> str:
             provider = "openstreetmap_nominatim"
 
     if not places and provider == "openstreetmap_nominatim":
+        places = _search_nominatim_places(query=query, city=city, limit=limit)
+
+    return provider, places
+
+
+def find_indoor_alternatives(
+    city: str,
+    exclude_names: set[str],
+    limit: int,
+) -> list[dict[str, Any]]:
+    seen_names = {name.strip().lower() for name in exclude_names if name and name.strip()}
+    selected: list[dict[str, Any]] = []
+
+    def _collect(candidates: list[dict[str, Any]]) -> None:
+        for item in candidates:
+            name = str(item.get("name") or "").strip()
+            key = name.lower()
+            if not name or key in seen_names:
+                continue
+            if is_primarily_outdoor(item):
+                continue
+            seen_names.add(key)
+            selected.append(item)
+            if len(selected) >= limit:
+                return
+
+    if GOOGLE_MAPS_API_KEY:
         try:
-            places = _search_nominatim_places(query=query, city=city, limit=5)
-        except Exception as exc:
-            logger.warning("Nominatim lookup failed for '%s' in '%s': %s", query, city, exc)
-            return json.dumps(
-                {
-                    "query": query,
-                    "city": city,
-                    "provider": provider,
-                    "found": False,
-                    "places": [],
-                    "error": f"Place search failed: {exc}",
-                },
-                ensure_ascii=False,
+            _, google_items = find_verified_places(
+                query="indoor museums art galleries covered markets cafes",
+                city=city,
+                limit=max(limit + len(exclude_names), 8),
             )
+            _collect(google_items)
+        except Exception as exc:
+            logger.warning("Google indoor lookup failed for '%s': %s", city, exc)
+
+    if len(selected) >= limit:
+        return selected[:limit]
+
+    # Why: Nominatim applies AND semantics across multi-word queries, so concise single-category queries return reliable matches.
+    for category_query in ("museum", "art gallery", "covered market", "cafe"):
+        if len(selected) >= limit:
+            break
+        try:
+            nominatim_items = _search_nominatim_places(
+                query=category_query,
+                city=city,
+                limit=max(limit, 5),
+            )
+            _collect(nominatim_items)
+        except Exception as exc:
+            logger.warning("Nominatim indoor lookup failed for '%s' in '%s': %s", category_query, city, exc)
+
+    return selected[:limit]
+
+
+@tool
+def search_places(query: str, city: str) -> str:
+    """
+    Search and verify real venues (attractions, museums, restaurants, cafes, hotels, viewpoints)
+    in a destination city. Returns verified venue names, addresses, types, GPS coordinates, and
+    ratings (when Google Maps API is configured, or OpenStreetMap Nominatim as free fallback).
+    Use this to verify key venues and restaurants before putting them into the itinerary so you
+    avoid hallucinating non-existent places and can group nearby spots sensibly.
+    """
+    provider = "google_places" if GOOGLE_MAPS_API_KEY else "openstreetmap_nominatim"
+    try:
+        provider, places = find_verified_places(query=query, city=city, limit=5)
+    except Exception as exc:
+        logger.warning("Nominatim lookup failed for '%s' in '%s': %s", query, city, exc)
+        return json.dumps(
+            {
+                "query": query,
+                "city": city,
+                "provider": provider,
+                "found": False,
+                "places": [],
+                "error": f"Place search failed: {exc}",
+            },
+            ensure_ascii=False,
+        )
 
     return json.dumps(
         {

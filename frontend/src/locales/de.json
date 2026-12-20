@@ -219,7 +219,30 @@
     "verifiedSchedule": "Verifizierter Flugplan",
     "bookTicket": "Ticket buchen / kaufen ↗",
     "directFlight": "Direktflug",
-    "stopsCount": "{{count}} Zwischenstopp(s)"
+    "stopsCount": "{{count}} Zwischenstopp(s)",
+    "weatherReplan": {
+      "rainAlert": "Regen erwartet ({{prob}}%)",
+      "stormAlert": "Gewitter erwartet",
+      "heatAlert": "Extreme Hitze erwartet ({{temp}}°C)",
+      "coldAlert": "Frosttemperaturen erwartet ({{temp}}°C)",
+      "affectedStopsOne": "1 Außenstopp betroffen",
+      "affectedStopsMany": "{{count}} Außenstopps betroffen",
+      "previewSwaps": "Innen-Alternativen prüfen",
+      "findingSwaps": "Suche Innen-Alternativen...",
+      "aiBannerTitle": "Wetterwarnung für Tag {{day}}",
+      "previewHeading": "Innen-Alternativen — Tag {{day}}",
+      "accepted": "Übernommen",
+      "rejected": "Abgelehnt",
+      "transitMinutes": "~{{minutes}} Min. Fahrt",
+      "applySwapsOne": "1 ausgewählten Tausch anwenden",
+      "applySwapsMany": "{{count}} ausgewählte Täusche anwenden",
+      "applyingSwaps": "Täusche werden angewendet...",
+      "dismiss": "Schließen",
+      "noSwapsNeeded": "Für diesen Tag sind keine Innen-Alternativen nötig.",
+      "swapsAppliedToast": "Wetter-Alternativen für Tag {{day}} übernommen.",
+      "swapsPreviewError": "Innen-Alternativen konnten nicht erstellt werden.",
+      "swapsApplyError": "Wetter-Alternativen konnten nicht angewendet werden."
+    }
   },
   "history": {
     "title": "Gespeicherte Reisen",

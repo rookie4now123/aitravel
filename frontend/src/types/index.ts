@@ -189,15 +189,25 @@ export interface TripDetailResponse {
   updated_at?: string | null
 }
 
+export type WeatherAlertType =
+  | 'rain'
+  | 'extreme_heat'
+  | 'extreme_cold'
+  | 'storm'
+
 export interface WeatherForecastDay {
   date?: string | null
   week?: string | null
+  weather_code?: number | null
   day_weather?: string | null
   night_weather?: string | null
   day_temp?: string | null
   night_temp?: string | null
   day_wind?: string | null
   night_wind?: string | null
+  precip_prob?: number | null
+  temp_max?: number | null
+  temp_min?: number | null
 }
 
 export interface WeatherForecastResponse {
@@ -206,6 +216,74 @@ export interface WeatherForecastResponse {
   adcode?: string | null
   report_time?: string | null
   days: WeatherForecastDay[]
+}
+
+export interface WeatherConflictStop {
+  stop_index: number
+  name: string
+  reason: string
+}
+
+export interface WeatherConflictDay {
+  day_index: number
+  date: string
+  city?: string | null
+  alert_type: WeatherAlertType
+  precip_prob?: number | null
+  temp_max?: number | null
+  temp_min?: number | null
+  summary: string
+  affected_stops: WeatherConflictStop[]
+}
+
+export interface WeatherConflictResponse {
+  conflicts: WeatherConflictDay[]
+}
+
+export interface IndoorStopCandidate {
+  name: string
+  category: string
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  poi_id?: string | null
+  estimated_duration_minutes: number
+  estimated_cost?: number | null
+  description: string
+}
+
+export interface WeatherSwapSuggestion {
+  swap_id: string
+  day_index: number
+  stop_index: number
+  original_stop_name: string
+  suggested_stop: IndoorStopCandidate
+  reason: string
+  updated_transit_minutes?: number | null
+}
+
+export interface WeatherReplanRequest {
+  day_index: number
+  current_itinerary?: Itinerary | null
+  weather_summary?: string | null
+  alert_type?: WeatherAlertType | null
+  precip_prob?: number | null
+  language?: string | null
+}
+
+export interface WeatherReplanResponse {
+  trip_id: string
+  day_index: number
+  weather_summary: string
+  alert_type?: WeatherAlertType | null
+  swaps: WeatherSwapSuggestion[]
+}
+
+export interface ApplyWeatherSwapsRequest {
+  day_index: number
+  swaps: WeatherSwapSuggestion[]
+  current_itinerary?: Itinerary | null
+  persist?: boolean
 }
 
 export interface ChatMessageItem {

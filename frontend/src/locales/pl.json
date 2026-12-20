@@ -224,7 +224,30 @@
     "verifiedSchedule": "Zweryfikowany rozkład",
     "bookTicket": "Zarezerwuj / Kup bilet ↗",
     "directFlight": "Bezpośredni",
-    "stopsCount": "Przesiadki: {{count}}"
+    "stopsCount": "Przesiadki: {{count}}",
+    "weatherReplan": {
+      "rainAlert": "Prognozowany deszcz ({{prob}}%)",
+      "stormAlert": "Prognozowana burza",
+      "heatAlert": "Ekstremalny upał ({{temp}}°C)",
+      "coldAlert": "Mróz ({{temp}}°C)",
+      "affectedStopsOne": "1 atrakcja plenerowa zagrożona",
+      "affectedStopsMany": "{{count}} atrakcje plenerowe zagrożone",
+      "previewSwaps": "Podgląd zamienników pod dachem",
+      "findingSwaps": "Szukam miejsc pod dachem...",
+      "aiBannerTitle": "Alert pogodowy na Dzień {{day}}",
+      "previewHeading": "Propozycje zamian pod dachem — Dzień {{day}}",
+      "accepted": "Zaakceptowano",
+      "rejected": "Odrzucono",
+      "transitMinutes": "~{{minutes}} min dojazdu",
+      "applySwapsOne": "Zastosuj 1 wybraną zamianę",
+      "applySwapsMany": "Zastosuj {{count}} wybranych zamian",
+      "applyingSwaps": "Stosowanie zamian...",
+      "dismiss": "Odrzuć",
+      "noSwapsNeeded": "Ten dzień nie wymaga zamian na atrakcje pod dachem.",
+      "swapsAppliedToast": "Zastosowano zamiany pogodowe dla Dnia {{day}}.",
+      "swapsPreviewError": "Nie udało się wygenerować propozycji zamian.",
+      "swapsApplyError": "Nie udało się zastosować zamian pogodowych."
+    }
   },
   "history": {
     "title": "Zapisane podróże",

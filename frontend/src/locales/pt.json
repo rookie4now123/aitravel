@@ -224,7 +224,30 @@
     "verifiedSchedule": "Horário verificado",
     "bookTicket": "Reservar / Comprar bilhete ↗",
     "directFlight": "Direto",
-    "stopsCount": "{{count}} escala(s)"
+    "stopsCount": "{{count}} escala(s)",
+    "weatherReplan": {
+      "rainAlert": "Chuva prevista ({{prob}}%)",
+      "stormAlert": "Tempestade prevista",
+      "heatAlert": "Calor extremo previsto ({{temp}}°C)",
+      "coldAlert": "Temperaturas negativas ({{temp}}°C)",
+      "affectedStopsOne": "1 parada ao ar livre afetada",
+      "affectedStopsMany": "{{count}} paradas ao ar livre afetadas",
+      "previewSwaps": "Ver alternativas internas",
+      "findingSwaps": "Buscando locais internos...",
+      "aiBannerTitle": "Alerta climático para o Dia {{day}}",
+      "previewHeading": "Sugestões de troca interna — Dia {{day}}",
+      "accepted": "Aceito",
+      "rejected": "Rejeitado",
+      "transitMinutes": "~{{minutes}} min de deslocamento",
+      "applySwapsOne": "Aplicar 1 troca selecionada",
+      "applySwapsMany": "Aplicar {{count}} trocas selecionadas",
+      "applyingSwaps": "Aplicando trocas...",
+      "dismiss": "Dispensar",
+      "noSwapsNeeded": "Nenhuma troca interna é necessária para este dia.",
+      "swapsAppliedToast": "Trocas climáticas aplicadas ao Dia {{day}}.",
+      "swapsPreviewError": "Falha ao gerar sugestões internas.",
+      "swapsApplyError": "Falha ao aplicar trocas climáticas."
+    }
   },
   "history": {
     "title": "Viagens salvas",

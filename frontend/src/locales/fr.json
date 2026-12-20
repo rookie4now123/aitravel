@@ -224,7 +224,30 @@
     "verifiedSchedule": "Horaire vérifié",
     "bookTicket": "Réserver / Acheter un billet ↗",
     "directFlight": "Direct",
-    "stopsCount": "{{count}} escale(s)"
+    "stopsCount": "{{count}} escale(s)",
+    "weatherReplan": {
+      "rainAlert": "Pluie prévue ({{prob}}%)",
+      "stormAlert": "Orage prévu",
+      "heatAlert": "Forte chaleur prévue ({{temp}}°C)",
+      "coldAlert": "Températures négatives prévues ({{temp}}°C)",
+      "affectedStopsOne": "1 étape en extérieur concernée",
+      "affectedStopsMany": "{{count}} étapes en extérieur concernées",
+      "previewSwaps": "Voir les alternatives intérieures",
+      "findingSwaps": "Recherche de lieux intérieurs...",
+      "aiBannerTitle": "Alerte météo pour le Jour {{day}}",
+      "previewHeading": "Suggestions intérieures — Jour {{day}}",
+      "accepted": "Accepté",
+      "rejected": "Refusé",
+      "transitMinutes": "~{{minutes}} min de trajet",
+      "applySwapsOne": "Appliquer 1 remplacement",
+      "applySwapsMany": "Appliquer {{count}} remplacements",
+      "applyingSwaps": "Application en cours...",
+      "dismiss": "Fermer",
+      "noSwapsNeeded": "Aucun remplacement intérieur nécessaire pour ce jour.",
+      "swapsAppliedToast": "Remplacements météo appliqués au Jour {{day}}.",
+      "swapsPreviewError": "Impossible de générer des suggestions intérieures.",
+      "swapsApplyError": "Impossible d'appliquer les remplacements météo."
+    }
   },
   "history": {
     "title": "Voyages enregistrés",

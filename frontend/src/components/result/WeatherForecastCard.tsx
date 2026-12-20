@@ -6,7 +6,7 @@ import {
   SegmentedPillGroup,
   useSegmentedPillItem,
 } from '@/components/ui/SegmentedPillGroup'
-import type { WeatherForecastResponse } from '../../types'
+import type { WeatherConflictDay, WeatherForecastResponse } from '../../types'
 import { runDirectionalPaneTransition } from '../../utils/motion'
 import { formatWeatherDate } from '../../utils/tripFormatters'
 import { getWeatherVisual } from '../../utils/weatherVisuals'
@@ -18,6 +18,9 @@ type Props = {
   weatherLoading: boolean
   weatherError: string
   onSelectCity: (city: string) => void
+  conflicts?: WeatherConflictDay[]
+  loadingSwapDayIndex?: number | null
+  onPreviewWeatherSwaps?: (dayIndex: number) => void
 }
 
 function WeatherCityPill({
@@ -57,6 +60,9 @@ export default function WeatherForecastCard({
   weatherLoading,
   weatherError,
   onSelectCity,
+  conflicts = [],
+  loadingSwapDayIndex = null,
+  onPreviewWeatherSwaps,
 }: Props) {
   const { t } = useTranslation()
   const weatherPaneRef = useRef<HTMLDivElement | null>(null)
@@ -64,6 +70,40 @@ export default function WeatherForecastCard({
   const activeWeather = selectedWeatherCity
     ? weatherByCity[selectedWeatherCity]
     : undefined
+
+  const activeConflicts = conflicts.filter((conflict) => {
+    if (weatherCities.length <= 1 || !conflict.city) {
+      return true
+    }
+    return (
+      conflict.city.trim().toLowerCase() ===
+      selectedWeatherCity.trim().toLowerCase()
+    )
+  })
+
+  function formatAlertLabel(conflict: WeatherConflictDay): string {
+    if (conflict.alert_type === 'storm') {
+      return t('result.weatherReplan.stormAlert', {
+        defaultValue: 'Storm expected',
+      })
+    }
+    if (conflict.alert_type === 'extreme_heat') {
+      return t('result.weatherReplan.heatAlert', {
+        temp: conflict.temp_max != null ? Math.round(conflict.temp_max) : 36,
+        defaultValue: `Extreme heat expected (${conflict.temp_max != null ? Math.round(conflict.temp_max) : 36}°C)`,
+      })
+    }
+    if (conflict.alert_type === 'extreme_cold') {
+      return t('result.weatherReplan.coldAlert', {
+        temp: conflict.temp_min != null ? Math.round(conflict.temp_min) : 0,
+        defaultValue: `Freezing temperatures expected (${conflict.temp_min != null ? Math.round(conflict.temp_min) : 0}°C)`,
+      })
+    }
+    return t('result.weatherReplan.rainAlert', {
+      prob: conflict.precip_prob ?? 60,
+      defaultValue: `Rain expected (${conflict.precip_prob ?? 60}%)`,
+    })
+  }
 
   function handleSelectCity(city: string) {
     if (city === selectedWeatherCity) {
@@ -147,6 +187,11 @@ export default function WeatherForecastCard({
                       <div className="text-[11px] font-medium text-[var(--miro-ink)]/85 mt-1 truncate">
                         {day.day_weather || '-'}
                       </div>
+                      {day.precip_prob != null && (
+                        <div className="text-[11px] text-[var(--miro-blue)] font-medium mt-0.5 tabular-nums">
+                          💧 {day.precip_prob}%
+                        </div>
+                      )}
                       {day.night_weather &&
                         day.night_weather !== day.day_weather && (
                           <div className="text-[11px] text-[var(--miro-slate)] truncate">
@@ -157,6 +202,50 @@ export default function WeatherForecastCard({
                   )
                 })}
               </div>
+              {activeConflicts.length > 0 && onPreviewWeatherSwaps && (
+                <div className="space-y-2 pt-1">
+                  {activeConflicts.map((conflict) => {
+                    const isLoading = loadingSwapDayIndex === conflict.day_index
+                    const stopCount = conflict.affected_stops.length
+                    const affectedLabel =
+                      stopCount === 1
+                        ? t('result.weatherReplan.affectedStopsOne', {
+                            defaultValue: '1 outdoor stop affected',
+                          })
+                        : t('result.weatherReplan.affectedStopsMany', {
+                            count: stopCount,
+                            defaultValue: `${stopCount} outdoor stops affected`,
+                          })
+                    return (
+                      <div
+                        key={`wx-conflict-${conflict.day_index}-${conflict.date}`}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs text-amber-950 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-100"
+                      >
+                        <span>
+                          <strong>Day {conflict.day_index}:</strong>{' '}
+                          {formatAlertLabel(conflict)} — {affectedLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPreviewWeatherSwaps(conflict.day_index)
+                          }
+                          disabled={isLoading}
+                          className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {isLoading
+                            ? t('result.weatherReplan.findingSwaps', {
+                                defaultValue: 'Finding indoor spots...',
+                              })
+                            : t('result.weatherReplan.previewSwaps', {
+                                defaultValue: 'Preview Indoor Swaps',
+                              })}
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-center py-4 text-sm text-[var(--miro-slate)]">

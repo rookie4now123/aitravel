@@ -18,7 +18,14 @@ import {
   formatGuestMemoriesForApi,
   streamChatWithAgent,
 } from '../../services/api'
-import type { GuestMemoryItem, Itinerary } from '../../types'
+import type {
+  GuestMemoryItem,
+  Itinerary,
+  WeatherConflictDay,
+  WeatherReplanResponse,
+  WeatherSwapSuggestion,
+} from '../../types'
+import WeatherSwapPreviewPanel from './WeatherSwapPreviewPanel'
 
 type QaExchange = {
   id: string
@@ -31,6 +38,16 @@ type Props = {
   activeUserId: string | null
   guestMemories: GuestMemoryItem[]
   onUpdated: (itinerary: Itinerary, editedDayIndex?: number | null) => void
+  weatherConflicts?: WeatherConflictDay[]
+  replanPreview?: WeatherReplanResponse | null
+  loadingSwapDayIndex?: number | null
+  applyingSwaps?: boolean
+  onPreviewWeatherSwaps?: (dayIndex: number) => void
+  onApplyWeatherSwaps?: (
+    dayIndex: number,
+    acceptedSwaps: WeatherSwapSuggestion[],
+  ) => void
+  onDismissWeatherSwaps?: () => void
 }
 
 export default function AiAdjustmentCard({
@@ -38,6 +55,13 @@ export default function AiAdjustmentCard({
   activeUserId,
   guestMemories,
   onUpdated,
+  weatherConflicts = [],
+  replanPreview = null,
+  loadingSwapDayIndex = null,
+  applyingSwaps = false,
+  onPreviewWeatherSwaps,
+  onApplyWeatherSwaps,
+  onDismissWeatherSwaps,
 }: Props) {
   const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
@@ -144,6 +168,20 @@ export default function AiAdjustmentCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3.5 pt-5">
+        {(weatherConflicts.length > 0 || replanPreview !== null) &&
+          onPreviewWeatherSwaps &&
+          onApplyWeatherSwaps &&
+          onDismissWeatherSwaps && (
+            <WeatherSwapPreviewPanel
+              conflicts={weatherConflicts}
+              replanPreview={replanPreview}
+              loadingSwapDayIndex={loadingSwapDayIndex}
+              applyingSwaps={applyingSwaps}
+              onPreviewWeatherSwaps={onPreviewWeatherSwaps}
+              onApplyWeatherSwaps={onApplyWeatherSwaps}
+              onDismissWeatherSwaps={onDismissWeatherSwaps}
+            />
+          )}
         <div className="flex flex-wrap gap-3 items-end">
           <div className="flex-1 min-w-[240px]">
             <label className="block text-xs font-medium mb-1.5 text-[var(--miro-slate)]">

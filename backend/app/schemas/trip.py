@@ -329,3 +329,70 @@ class TripListResponse(BaseModel):
 
     total: int = Field(..., ge=0, description="List Sum")
     items: list[TripSummaryItem] = Field(default_factory=list, description="Itinerary Summary List")
+
+
+WeatherAlertType = Literal["rain", "extreme_heat", "extreme_cold", "storm"]
+
+
+class WeatherConflictStop(BaseModel):
+    stop_index: int = Field(..., ge=0)
+    name: str
+    reason: str
+
+
+class WeatherConflictDay(BaseModel):
+    day_index: int = Field(..., ge=1)
+    date: str
+    city: str | None = None
+    alert_type: WeatherAlertType
+    precip_prob: int | None = None
+    temp_max: float | None = None
+    temp_min: float | None = None
+    summary: str
+    affected_stops: list[WeatherConflictStop] = Field(default_factory=list)
+
+
+class IndoorStopCandidate(BaseModel):
+    name: str
+    category: str = "indoor_venue"
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    poi_id: str | None = None
+    estimated_duration_minutes: int = Field(default=90, ge=15, le=480)
+    estimated_cost: float | None = Field(default=None, ge=0)
+    description: str
+
+
+class WeatherSwapSuggestion(BaseModel):
+    swap_id: str
+    day_index: int = Field(..., ge=1)
+    stop_index: int = Field(..., ge=0)
+    original_stop_name: str
+    suggested_stop: IndoorStopCandidate
+    reason: str
+    updated_transit_minutes: int | None = Field(default=None, ge=0)
+
+
+class WeatherReplanRequest(BaseModel):
+    day_index: int = Field(..., ge=1)
+    current_itinerary: Itinerary | None = None
+    weather_summary: str | None = None
+    alert_type: WeatherAlertType | None = None
+    precip_prob: int | None = Field(default=None, ge=0, le=100)
+    language: str | None = None
+
+
+class WeatherReplanResponse(BaseModel):
+    trip_id: str
+    day_index: int = Field(..., ge=1)
+    weather_summary: str
+    alert_type: WeatherAlertType | None = None
+    swaps: list[WeatherSwapSuggestion] = Field(default_factory=list)
+
+
+class ApplyWeatherSwapsRequest(BaseModel):
+    day_index: int = Field(..., ge=1)
+    swaps: list[WeatherSwapSuggestion] = Field(default_factory=list)
+    current_itinerary: Itinerary | None = None
+    persist: bool = True

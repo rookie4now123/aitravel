@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import (
     GOOGLE_MAPS_API_KEY,
+    NOMINATIM_SEARCH_URL,
     REDIS_MAP_TTL_SECONDS,
 )
 from app.services.cache_service import get_cached_json, set_cached_json
@@ -21,7 +22,6 @@ from app.services.flight_schedule_service import (
 
 logger = logging.getLogger(__name__)
 
-NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 NOMINATIM_USER_AGENT = "TripPlannerAgent/1.0 (https://localhost; travel-planner-backend)"
 
 # Coarse landmass groups to detect transoceanic / intercontinental legs deterministically

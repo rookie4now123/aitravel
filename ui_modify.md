@@ -1,274 +1,311 @@
-### ideas
-Calendar & Navigation Deep Links (Fastest Win)
-.ics Calendar Export (backend/app/services/export_service.py & routes/export.py):
+### questions 
+2. Weather-Aware Auto-Replanning
 
-Add an endpoint GET /api/export/{trip_id}/ics that outputs a standard RFC 5545 .ics file (no heavy library needed—a ~40-line formatter handles VCALENDAR / VEVENT blocks cleanly).
+Rain & Outdoor Conflict Detection (weather_service.py):
+Add a lightweight analyzer that flags any trip day where precipitation probability exceeds 50% (or severe heat/cold alerts trigger) and tags stops in that day that are primarily outdoor (parks, viewpoints, beaches, walking tours).
+Targeted Diff Replanning (trip_service.py / travel_agent.py):
+Add POST /api/trips/{trip_id}/replan-weather that sends only the affected day + 4–5 nearby indoor alternatives (museums, galleries, covered markets, cafes from places_tool.py) to the LLM.
+Return a structured diff (old_stop → suggested_indoor_stop, reason, updated transit time) instead of regenerating the entire itinerary.
+One-Click Swap UI (WeatherForecastCard.tsx & AiAdjustmentCard.tsx):
+Show a compact banner on flagged days ("Rain expected on Day 2 — 3 outdoor stops affected") with a "Preview Indoor Swaps" button so users can accept or reject each swap individually.
+### solution
+You handle this with a 3-tier weather horizon—switching automatically from live forecasts to historical climate averages depending on how far away the trip is, and unlocking auto-replanning only when the trip enters the 7-day window.1. The 3-Tier Weather StrategyTrip WindowData SourceConfidenceWhat the App Does0–7 days outLive daily/hourly forecastHighShow exact rain probability & temps. Flag rainy outdoor days and enable one-click indoor swaps.8–14 days outExtended forecast (e.g., Open-Meteo 16-day)LowShow general temperature trends with a "Tentative forecast" badge. Don't push aggressive auto-replanning yet.15+ days out (1 month+)Historical climate normals (multi-year average for those dates)SeasonalShow typical highs/lows, average rainy days, and packing tips. Pre-attach optional "Rainy-Day Plan B" indoor backups without altering the main schedule.
+2. Query the exact trip date window for the past 3–5 years (e.g., if the trip is May 10–14, fetch May 10–14 from the last 5 years) and average the daily highs, lows, and precipitation.Meteostat (Free Python library / API): Provides pre-computed monthly climate normals directly by coordinates.Cache aggressively in Redis (cache_service.py): Climate averages for (city, month) never change—cache them with a 30-day TTL so you rarely hit the external API twice.
+3. Unified Response Shape (weather_service.py)Have weather_service.py return a single normalized structure with a mode flag so the frontend doesn't have to guess:Python{
+    "mode": "climate_average",  # "live_forecast" | "extended_trend" | "climate_average"
+    "can_auto_replan": False,   # True only when mode == "live_forecast"
+    "summary": "Typically mild (16°C–22°C) with ~30% chance of light rain.",
+    "days": [
+        {
+            "date": "2027-01-20",
+            "temp_min": 14,
+            "temp_max": 21,
+            "precip_prob": 30,
+            "condition": "partly_cloudy",
+            "is_rain_risk": False,
+        }
+    ],
+}
+4. How the UX Works Over TimeWhen planning 1 month ahead:WeatherForecastCard.tsx displays a "Typical Weather for [Month]" label instead of pretending it's a live forecast, plus a note: "Live forecast & rain replanning unlock 7 days before departure."Your planner prompt still uses the seasonal average to avoid bad seasonal choices (e.g., outdoor water parks in winter) and to add packing advice.When the trip is ≤ 7 days away ("Pre-Trip Refresh"):When the user reopens their saved trip from History.tsx (or clicks a "Refresh Live Weather" button in WeatherForecastCard.tsx), weather_service.py sees the dates are now within 7 days and switches to mode: "live_forecast".If rain is now detected on a day with outdoor stops, AiAdjustmentCard.tsx lights up with "Rain forecast updated for Day 2 — Preview Indoor Swaps".Here is a concrete, drop-in implementation blueprint for Weather-Aware Auto-Replanning across your backend and frontend.
 
-Map each stop to a VEVENT with DTSTART / DTEND (using the destination's timezone), SUMMARY (stop name), LOCATION (address + coordinates), and DESCRIPTION (notes, transit instructions, and ticket URLs).
-
-One-Tap Day Route Links (DailyItinerarySection.tsx & ResultSidebar.tsx):
-
-Build a pure frontend helper that generates a multi-stop Google Maps URL for any day:
-[https://www.google.com/maps/dir/?api=1&origin=](https://www.google.com/maps/dir/?api=1&origin=){stop1}&destination={stopN}&waypoints={stop2|stop3...}&travelmode=walking
-
-Keep in mind Google Maps caps waypoints at 9 stops per URL; if a day has more, chunk or link the first 9.
-
-Add an Apple Maps equivalent ([https://maps.apple.com/?daddr=](https://maps.apple.com/?daddr=)...) for iOS/Safari users.
-
-
-### Solution
-Calendar & Navigation Deep Links (Fastest Win)
-.ics Calendar Export (backend/app/services/export_service.py & routes/export.py):
-
-Add an endpoint GET /api/export/{trip_id}/ics that outputs a standard RFC 5545 .ics file (no heavy library needed—a ~40-line formatter handles VCALENDAR / VEVENT blocks cleanly).
-
-Map each stop to a VEVENT with DTSTART / DTEND (using the destination's timezone), SUMMARY (stop name), LOCATION (address + coordinates), and DESCRIPTION (notes, transit instructions, and ticket URLs).
-
-One-Tap Day Route Links (DailyItinerarySection.tsx & ResultSidebar.tsx):
-
-Build a pure frontend helper that generates a multi-stop Google Maps URL for any day:
-[https://www.google.com/maps/dir/?api=1&origin=](https://www.google.com/maps/dir/?api=1&origin=){stop1}&destination={stopN}&waypoints={stop2|stop3...}&travelmode=walking
-
-Keep in mind Google Maps caps waypoints at 9 stops per URL; if a day has more, chunk or link the first 9.
-
-Add an Apple Maps equivalent ([https://maps.apple.com/?daddr=](https://maps.apple.com/?daddr=)...) for iOS/Safari users.
-
-## code
-1. Backend: .ics Calendar Export
-A. Add an RFC 5545 formatter to backend/app/services/export_service.py
-No external dependency is required. This handles CRLF line endings, RFC 5545 text escaping, missing end times (defaults to +60 min), and optional geo coordinates.
+1. Schemas (backend/app/schemas/trip.py)
+Define explicit request/response models so the LLM output and frontend diff preview stay strictly typed:
 
 Python
-# backend/app/services/export_service.py
-from datetime import datetime, timedelta
-from typing import Any
+from pydantic import BaseModel
+from typing import Literal, Optional
 
 
-def _escape_ics(text: str) -> str:
-    return (
-        text.replace("\\", "\\\\")
-        .replace(";", "\\;")
-        .replace(",", "\\,")
-        .replace("\r\n", "\\n")
-        .replace("\n", "\\n")
-    )
+class WeatherConflictStop(BaseModel):
+    stop_index: int
+    name: str
+    reason: str  # e.g., "outdoor_park", "viewpoint"
 
 
-def _parse_hhmm(date_str: str, time_str: str | None, fallback_hour: int = 9) -> datetime:
-    base = datetime.strptime(date_str[:10], "%Y-%m-%d")
-    if time_str:
-        try:
-            hh, mm = map(int, time_str.strip()[:5].split(":"))
-            return base.replace(hour=hh, minute=mm)
-        except ValueError:
-            pass
-    return base.replace(hour=fallback_hour, minute=0)
+class WeatherConflictDay(BaseModel):
+    day_index: int
+    date: str
+    alert_type: Literal["rain", "extreme_heat", "extreme_cold", "storm"]
+    precip_prob: Optional[int] = None
+    temp_max: Optional[float] = None
+    temp_min: Optional[float] = None
+    summary: str
+    affected_stops: list[WeatherConflictStop]
 
 
-def generate_trip_ics(trip: dict[str, Any]) -> str:
-    """Build an RFC 5545 .ics calendar string from a trip itinerary dict."""
-    trip_id = str(trip.get("id") or "trip")
-    title = trip.get("title") or trip.get("destination") or "AI Travel Itinerary"
-    now_stamp = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+class IndoorStopCandidate(BaseModel):
+    name: str
+    category: str
+    address: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    estimated_duration_minutes: int = 90
+    description: str
 
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//AITravel//TripPlanner//EN",
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-        f"X-WR-CALNAME:{_escape_ics(title)}",
-    ]
 
-    for day_idx, day in enumerate(trip.get("days", []), start=1):
-        date_str = day.get("date")
-        if not date_str:
+class WeatherSwapSuggestion(BaseModel):
+    swap_id: str
+    day_index: int
+    stop_index: int
+    original_stop_name: str
+    suggested_stop: IndoorStopCandidate
+    reason: str
+    updated_transit_minutes: Optional[int] = None
+
+
+class WeatherReplanRequest(BaseModel):
+    day_index: int
+
+
+class WeatherReplanResponse(BaseModel):
+    trip_id: str
+    day_index: int
+    weather_summary: str
+    swaps: list[WeatherSwapSuggestion]
+2. Rain & Outdoor Conflict Detection (backend/app/services/weather_service.py)
+Keep detection deterministic and fast (no LLM call needed) so it can run automatically whenever a trip's weather is loaded:
+
+Python
+OUTDOOR_KEYWORDS = {
+    "park", "garden", "beach", "viewpoint", "overlook", "trail", "hike",
+    "walking tour", "plaza", "square", "zoo", "botanical", "promenade",
+    "waterfront", "pier", "island", "boat", "ferry", "outdoor", "street market",
+}
+
+INDOOR_OVERRIDE_KEYWORDS = {
+    "museum", "gallery", "mall", "aquarium", "cathedral", "church",
+    "palace", "theater", "theatre", "cafe", "restaurant", "indoor", "covered market",
+}
+
+
+def is_primarily_outdoor(stop: dict) -> bool:
+    text = " ".join([
+        str(stop.get("name", "")),
+        str(stop.get("category", "")),
+        str(stop.get("description", "")),
+    ]).lower()
+
+    if any(k in text for k in INDOOR_OVERRIDE_KEYWORDS):
+        return False
+    return any(k in text for k in OUTDOOR_KEYWORDS)
+
+
+def detect_weather_conflicts(trip: dict, forecast_days: list[dict]) -> list[dict]:
+    """Flag days with >50% rain or extreme temps that contain outdoor stops."""
+    forecast_by_date = {d["date"][:10]: d for d in forecast_days if d.get("date")}
+    conflicts = []
+
+    for day_idx, day in enumerate(trip.get("days", [])):
+        date_key = str(day.get("date", ""))[:10]
+        wx = forecast_by_date.get(date_key)
+        if not wx:
+            continue
+
+        precip = wx.get("precip_prob") or 0
+        t_max = wx.get("temp_max")
+        t_min = wx.get("temp_min")
+
+        alert_type = None
+        if precip > 50:
+            alert_type = "rain"
+        elif t_max is not None and t_max >= 36:
+            alert_type = "extreme_heat"
+        elif t_min is not None and t_min <= 0:
+            alert_type = "extreme_cold"
+
+        if not alert_type:
             continue
 
         stops = day.get("stops") or day.get("activities") or []
-        for stop_idx, stop in enumerate(stops, start=1):
-            start_dt = _parse_hhmm(date_str, stop.get("start_time") or stop.get("time"))
-            duration_min = int(stop.get("duration_minutes") or 60)
-            end_dt = (
-                _parse_hhmm(date_str, stop.get("end_time"))
-                if stop.get("end_time")
-                else start_dt + timedelta(minutes=duration_min)
-            )
-            if end_dt <= start_dt:
-                end_dt = start_dt + timedelta(minutes=60)
+        affected = [
+            {
+                "stop_index": idx,
+                "name": s.get("name") or s.get("title") or f"Stop {idx + 1}",
+                "reason": "outdoor_activity",
+            }
+            for idx, s in enumerate(stops)
+            if is_primarily_outdoor(s)
+        ]
 
-            name = stop.get("name") or stop.get("title") or f"Stop {stop_idx}"
-            address = stop.get("address") or stop.get("location") or ""
-            notes_parts = [
-                stop.get("description") or stop.get("notes") or "",
-                f"Transit: {stop['transit_note']}" if stop.get("transit_note") else "",
-                f"Tickets: {stop['ticket_url']}" if stop.get("ticket_url") else "",
-            ]
-            description = "\n".join(p for p in notes_parts if p)
+        if affected:
+            conflicts.append({
+                "day_index": day_idx,
+                "date": date_key,
+                "alert_type": alert_type,
+                "precip_prob": precip,
+                "temp_max": t_max,
+                "temp_min": t_min,
+                "summary": wx.get("summary") or f"{alert_type.replace('_', ' ').title()} expected",
+                "affected_stops": affected,
+            })
 
-            lines.extend([
-                "BEGIN:VEVENT",
-                f"UID:{trip_id}-d{day_idx}-s{stop_idx}@aitravel",
-                f"DTSTAMP:{now_stamp}",
-                f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%S')}",
-                f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
-                f"SUMMARY:{_escape_ics(name)}",
-            ])
-            if address:
-                lines.append(f"LOCATION:{_escape_ics(address)}")
-            if description:
-                lines.append(f"DESCRIPTION:{_escape_ics(description)}")
-            if stop.get("lat") is not None and stop.get("lng") is not None:
-                lines.append(f"GEO:{stop['lat']};{stop['lng']}")
-            lines.append("END:VEVENT")
+    return conflicts
+3. Targeted Diff Replanning (trip_service.py + routes/trip.py)
+Instead of regenerating the whole itinerary, fetch 4–5 nearby indoor places from places_tool.py and ask the LLM for a structured swap list for only that day.
 
-    lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
-B. Expose the endpoint in backend/app/api/routes/export.py
+A. Service method in backend/app/services/trip_service.py
 Python
-# backend/app/api/routes/export.py
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
-from app.services.export_service import generate_trip_ics
-# Import your existing trip loader (e.g., storage_service.get_trip)
-
-@router.get("/{trip_id}/ics")
-async def export_trip_ics(trip_id: str):
+async def replan_day_for_weather(trip_id: str, day_index: int) -> WeatherReplanResponse:
     trip = storage_service.get_trip(trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    if not trip or day_index >= len(trip.get("days", [])):
+        raise ValueError("Trip or day not found")
 
-    ics_content = generate_trip_ics(trip)
-    filename = f"itinerary-{trip_id}.ics"
-    return Response(
-        content=ics_content,
-        media_type="text/calendar; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    day = trip["days"][day_index]
+    stops = day.get("stops") or day.get("activities") or []
+    outdoor_stops = [
+        {"stop_index": i, **s}
+        for i, s in enumerate(stops)
+        if is_primarily_outdoor(s)
+    ]
+
+    if not outdoor_stops:
+        return WeatherReplanResponse(
+            trip_id=trip_id, day_index=day_index, weather_summary="", swaps=[]
+        )
+
+    # 1. Fetch 4-5 nearby indoor candidates using existing places_tool
+    city = day.get("city") or trip.get("destination")
+    indoor_candidates = await places_tool.search_places(
+        query=f"best indoor museums art galleries covered markets cafes in {city}",
+        limit=5,
     )
-2. Frontend: Navigation Deep Links Utility
-Create frontend/src/utils/navigationLinks.ts. This handles both Google Maps (respecting the 9-waypoint limit) and Apple Maps, falling back to name + address if coordinates are missing.
+
+    # 2. Ask LLM to return ONLY a structured diff (JSON matching list[WeatherSwapSuggestion])
+    prompt = f"""
+    Weather alert on Day {day_index + 1} in {city}.
+    Replace ONLY the outdoor stops below with suitable indoor alternatives from the candidates list.
+    Keep indoor stops untouched. Minimize transit time between adjacent stops.
+
+    Full Day Schedule: {stops}
+    Outdoor Stops to Replace: {outdoor_stops}
+    Nearby Indoor Candidates: {indoor_candidates}
+
+    Return valid JSON matching: {{ "swaps": [WeatherSwapSuggestion, ...] }}
+    """
+
+    swaps = await travel_agent.generate_structured_weather_swaps(prompt, day_index=day_index)
+
+    return WeatherReplanResponse(
+        trip_id=trip_id,
+        day_index=day_index,
+        weather_summary=day.get("weather_summary", "Rain expected"),
+        swaps=swaps,
+    )
+B. Route in backend/app/api/routes/trip.py
+Python
+@router.post("/{trip_id}/replan-weather", response_model=WeatherReplanResponse)
+async def replan_weather(trip_id: str, payload: WeatherReplanRequest):
+    try:
+        return await trip_service.replan_day_for_weather(trip_id, payload.day_index)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+(When the user clicks Apply Selected Swaps on the frontend, either send the accepted swaps to a small POST /api/trips/{trip_id}/apply-weather-swaps endpoint or update the day via your existing trip update endpoint.)
+
+4. One-Click Swap UI (WeatherForecastCard.tsx & AiAdjustmentCard.tsx)
+A. Compact Banner in WeatherForecastCard.tsx
+When conflicts contains an entry for a day, render an inline alert strip directly inside the forecast card:
 
 TypeScript
-// frontend/src/utils/navigationLinks.ts
-export interface RouteStop {
-  name: string;
-  address?: string;
-  lat?: number;
-  lng?: number;
-}
+{conflict && (
+  <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs dark:border-amber-700/50 dark:bg-amber-950/30">
+    <span>
+      <strong>Day {conflict.day_index + 1}:</strong> Rain expected ({conflict.precip_prob}%) —{' '}
+      {conflict.affected_stops.length} outdoor{' '}
+      {conflict.affected_stops.length === 1 ? 'stop' : 'stops'} affected
+    </span>
+    <button
+      type="button"
+      onClick={() => onPreviewWeatherSwaps(conflict.day_index)}
+      disabled={isLoadingSwaps}
+      className="shrink-0 rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+    >
+      {isLoadingSwaps ? 'Finding indoor spots...' : 'Preview Indoor Swaps'}
+    </button>
+  </div>
+)}
+B. Individual Accept / Reject Diff in AiAdjustmentCard.tsx
+Display each WeatherSwapSuggestion as a side-by-side diff card with per-item toggles so the user stays in full control:
 
-function formatStopQuery(stop: RouteStop): string {
-  if (typeof stop.lat === 'number' && typeof stop.lng === 'number') {
-    return `${stop.lat},${stop.lng}`;
-  }
-  return [stop.name, stop.address].filter(Boolean).join(', ');
-}
+TypeScript
+// Track accepted swap_ids in state: default all selected
+const [acceptedIds, setAcceptedIds] = useState<Set<string>>(
+  () => new Set(swaps.map((s) => s.swap_id)),
+);
 
-/**
- * Builds a multi-stop Google Maps directions URL for a single day.
- * Google Maps supports up to 9 intermediate waypoints (11 total stops).
- */
-export function buildGoogleMapsDayUrl(
-  stops: RouteStop[],
-  travelMode: 'walking' | 'transit' | 'driving' = 'walking',
-): string | null {
-  if (stops.length === 0) return null;
-
-  if (stops.length === 1) {
-    const query = encodeURIComponent(formatStopQuery(stops[0]));
-    return `https://www.google.com/maps/search/?api=1&query=${query}`;
-  }
-
-  const capped = stops.slice(0, 11);
-  const origin = encodeURIComponent(formatStopQuery(capped[0]));
-  const destination = encodeURIComponent(formatStopQuery(capped[capped.length - 1]));
-  const waypoints = capped
-    .slice(1, -1)
-    .map((s) => encodeURIComponent(formatStopQuery(s)))
-    .join('|');
-
-  const params = new URLSearchParams({
-    api: '1',
-    origin,
-    destination,
-    travelmode: travelMode,
+const toggleSwap = (id: string) => {
+  setAcceptedIds((prev) => {
+    const next = new Set(prev);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
   });
+};
 
-  // Append waypoints raw so '|' stays unencoded or cleanly encoded as %7C
-  const wpParam = waypoints ? `&waypoints=${waypoints}` : '';
-  return `https://www.google.com/maps/dir/?${params.toString()}${wpParam}`;
-}
+// Render each swap row:
+{swaps.map((swap) => {
+  const accepted = acceptedIds.has(swap.swap_id);
+  return (
+    <div key={swap.swap_id} className="rounded-lg border p-3 text-sm">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-muted-foreground line-through">{swap.original_stop_name}</div>
+          <div className="font-semibold text-foreground">→ {swap.suggested_stop.name}</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {swap.reason}
+            {swap.updated_transit_minutes != null && ` · ~${swap.updated_transit_minutes} min transit`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => toggleSwap(swap.swap_id)}
+          className={`rounded-md px-2.5 py-1 text-xs font-medium ${
+            accepted ? 'bg-emerald-600 text-white' : 'bg-muted text-muted-foreground'
+          }`}
+        >
+          {accepted ? 'Accepted' : 'Rejected'}
+        </button>
+      </div>
+    </div>
+  );
+})}
 
-/**
- * Builds an Apple Maps directions URL (best on iOS / macOS).
- * Apple Maps supports multi-stop via repeated `+to:` segments in `daddr`.
- */
-export function buildAppleMapsDayUrl(
-  stops: RouteStop[],
-  dirflg: 'w' | 'r' | 'd' = 'w', // w=walking, r=transit, d=driving
-): string | null {
-  if (stops.length === 0) return null;
-
-  if (stops.length === 1) {
-    const q = encodeURIComponent(formatStopQuery(stops[0]));
-    return `https://maps.apple.com/?q=${q}`;
-  }
-
-  const saddr = encodeURIComponent(formatStopQuery(stops[0]));
-  const daddr = stops
-    .slice(1)
-    .map((s) => encodeURIComponent(formatStopQuery(s)))
-    .join('+to:');
-
-  return `https://maps.apple.com/?saddr=${saddr}&daddr=${daddr}&dirflg=${dirflg}`;
-}
-3. Frontend: Wire into UI
-Calendar Export Button (ResultSidebar.tsx + services/api.ts):
-Add a helper in frontend/src/services/api.ts:
-
-TypeScript
-export function getTripIcsUrl(tripId: string): string {
-  return `${API_BASE_URL}/api/export/${encodeURIComponent(tripId)}/ics`;
-}
-Then render a download link/button in ResultSidebar.tsx alongside your existing export actions:
-
-TypeScript
-<a
-  href={getTripIcsUrl(trip.id)}
-  download={`itinerary-${trip.id}.ics`}
-  className="inline-flex items-center gap-2 ..."
+<button
+  type="button"
+  disabled={acceptedIds.size === 0}
+  onClick={() => onApplySwaps(swaps.filter((s) => acceptedIds.has(s.swap_id)))}
 >
-  <Calendar className="h-4 w-4" />
-  {t('export.calendarIcs', 'Add to Calendar (.ics)')}
-</a>
-Day Route Buttons (DailyItinerarySection.tsx):
-In each day's header, render one-tap links using buildGoogleMapsDayUrl(day.stops) and buildAppleMapsDayUrl(day.stops):
+  Apply {acceptedIds.size} Selected {acceptedIds.size === 1 ? 'Swap' : 'Swaps'}
+</button>
+5. Quick Tests to Add
+Backend (backend/tests/test_weather_replan.py):
 
-TypeScript
-const googleUrl = buildGoogleMapsDayUrl(dayStops);
-const appleUrl = buildAppleMapsDayUrl(dayStops);
+is_primarily_outdoor returns True for "Central Park" / "Sunset Viewpoint" and False for "National Museum" / "Covered Market".
 
-{googleUrl && (
-  <a href={googleUrl} target="_blank" rel="noopener noreferrer">
-    Google Maps
-  </a>
-)}
-{appleUrl && (
-  <a href={appleUrl} target="_blank" rel="noopener noreferrer">
-    Apple Maps
-  </a>
-)}
-4. Quick Tests to Add
-Backend (backend/tests/test_export_ics.py):
+detect_weather_conflicts triggers when precip_prob == 60 and ignores days with precip_prob == 30 or days with only indoor stops.
 
-Assert BEGIN:VCALENDAR / END:VCALENDAR and \r\n line endings.
+POST /api/trips/{trip_id}/replan-weather returns structured swaps (with places_tool and LLM mocked) and does not mutate the saved trip until swaps are applied.
 
-Test escaping of commas/semicolons/newlines in stop descriptions.
+Frontend:
 
-Test missing end_time defaults to +60 minutes.
+Banner renders only for flagged days.
 
-Frontend (frontend/src/utils/navigationLinks.test.ts):
-
-0 stops returns null; 1 stop returns a search/pin URL; 15 stops caps waypoints at 9 for Google Maps.
-
-Stops with lat/lng use coordinates; stops without coordinates fall back to name, address.
+Toggling a swap off excludes it from the onApplySwaps payload.

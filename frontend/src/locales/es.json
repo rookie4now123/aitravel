@@ -224,7 +224,30 @@
     "verifiedSchedule": "Horario verificado",
     "bookTicket": "Reservar / Comprar billete ↗",
     "directFlight": "Directo",
-    "stopsCount": "{{count}} escala(s)"
+    "stopsCount": "{{count}} escala(s)",
+    "weatherReplan": {
+      "rainAlert": "Se espera lluvia ({{prob}}%)",
+      "stormAlert": "Se espera tormenta",
+      "heatAlert": "Calor extremo esperado ({{temp}}°C)",
+      "coldAlert": "Temperaturas bajo cero ({{temp}}°C)",
+      "affectedStopsOne": "1 parada al aire libre afectada",
+      "affectedStopsMany": "{{count}} paradas al aire libre afectadas",
+      "previewSwaps": "Ver alternativas interiores",
+      "findingSwaps": "Buscando opciones interiores...",
+      "aiBannerTitle": "Alerta meteorológica para el Día {{day}}",
+      "previewHeading": "Sugerencias de cambio interior — Día {{day}}",
+      "accepted": "Aceptado",
+      "rejected": "Rechazado",
+      "transitMinutes": "~{{minutes}} min de traslado",
+      "applySwapsOne": "Aplicar 1 cambio seleccionado",
+      "applySwapsMany": "Aplicar {{count}} cambios seleccionados",
+      "applyingSwaps": "Aplicando cambios...",
+      "dismiss": "Descartar",
+      "noSwapsNeeded": "No se necesitan cambios a interiores para este día.",
+      "swapsAppliedToast": "Cambios por clima aplicados al Día {{day}}.",
+      "swapsPreviewError": "No se pudieron generar sugerencias de interior.",
+      "swapsApplyError": "No se pudieron aplicar los cambios por clima."
+    }
   },
   "history": {
     "title": "Viajes guardados",

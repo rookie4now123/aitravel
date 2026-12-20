@@ -219,7 +219,30 @@
     "verifiedSchedule": "確定スケジュール",
     "bookTicket": "チケットを予約・購入 ↗",
     "directFlight": "直行便",
-    "stopsCount": "乗継 {{count}}回"
+    "stopsCount": "乗継 {{count}}回",
+    "weatherReplan": {
+      "rainAlert": "雨の予報（{{prob}}%）",
+      "stormAlert": "雷雨の予報",
+      "heatAlert": "猛暑の予報（{{temp}}°C）",
+      "coldAlert": "氷点下の予報（{{temp}}°C）",
+      "affectedStopsOne": "屋外スポット1件に影響",
+      "affectedStopsMany": "屋外スポット{{count}}件に影響",
+      "previewSwaps": "屋内代替案を見る",
+      "findingSwaps": "屋内スポットを検索中...",
+      "aiBannerTitle": "{{day}}日目の天気アラート",
+      "previewHeading": "屋内スポット変更案 — {{day}}日目",
+      "accepted": "採用",
+      "rejected": "除外",
+      "transitMinutes": "移動 約{{minutes}}分",
+      "applySwapsOne": "選択した1件の変更を適用",
+      "applySwapsMany": "選択した{{count}}件の変更を適用",
+      "applyingSwaps": "変更を適用中...",
+      "dismiss": "閉じる",
+      "noSwapsNeeded": "この日は屋内スポットへの変更は不要です。",
+      "swapsAppliedToast": "{{day}}日目に天気対応の変更を適用しました。",
+      "swapsPreviewError": "屋内代替案の作成に失敗しました。",
+      "swapsApplyError": "天気対応の変更の適用に失敗しました。"
+    }
   },
   "history": {
     "title": "保存済みの旅行",

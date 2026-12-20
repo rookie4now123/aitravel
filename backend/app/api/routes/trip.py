@@ -7,12 +7,15 @@ from app.core.i18n import resolve_language
 from app.schemas.auth import AuthUserProfile
 from app.schemas.chat import AgentChatRequest, AgentChatResponse
 from app.schemas.trip import (
+    ApplyWeatherSwapsRequest,
     Itinerary,
     TripDetailResponse,
     TripEditRequest,
     TripListResponse,
     TripRequest,
     TripSaveRequest,
+    WeatherReplanRequest,
+    WeatherReplanResponse,
 )
 from app.services.auth import get_current_user_optional
 from app.services.chat_service import get_agent_chat_session, handle_agent_chat
@@ -32,9 +35,11 @@ from app.services.storage_service import (
 )
 from app.services.stream_service import create_sse_response
 from app.services.trip_service import (
+    apply_weather_swaps,
     edit_trip_itinerary,
     generate_agent_trip_itinerary,
     generate_trip_itinerary,
+    replan_day_for_weather,
 )
 
 router = APIRouter(prefix="/trip", tags=["trip"])
@@ -240,6 +245,47 @@ def get_trip_detail(
             detail="Authenticated user cannot access another user's trip.",
         )
     return trip_detail
+
+
+@router.post("/{trip_id}/replan-weather", response_model=WeatherReplanResponse)
+def replan_weather(
+    trip_id: str,
+    request: WeatherReplanRequest,
+    http_request: Request,
+    current_user: AuthUserProfile | None = Depends(get_current_user_optional),
+) -> WeatherReplanResponse:
+    enforce_and_consume_chat_quota(_quota_subject(http_request, current_user))
+    resolved_lang = resolve_language(
+        request.language,
+        http_request.headers.get("accept-language"),
+    )
+    localized_req = request.model_copy(update={"language": resolved_lang})
+    owner_user_id = current_user.user_id if current_user is not None else None
+    try:
+        return replan_day_for_weather(trip_id, localized_req, owner_user_id=owner_user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{trip_id}/apply-weather-swaps", response_model=Itinerary)
+def apply_trip_weather_swaps(
+    trip_id: str,
+    request: ApplyWeatherSwapsRequest,
+    current_user: AuthUserProfile | None = Depends(get_current_user_optional),
+) -> Itinerary:
+    owner_user_id = current_user.user_id if current_user is not None else None
+    try:
+        return apply_weather_swaps(trip_id, request, owner_user_id=owner_user_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.delete("/{trip_id}")

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from langchain_core.messages import BaseMessage
-from pydantic import BaseModel
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic import BaseModel, Field
 
 from app.agents.orchestrator import (
     AGENT_TOOLS,
@@ -43,8 +44,13 @@ from app.core.config import (
     LLM_TIMEOUT_SECONDS,
     LLM_USE_VERTEXAI,
 )
-from app.schemas.trip import TripRequest
+from app.core.i18n import get_language_name, resolve_language
+from app.schemas.trip import TripRequest, WeatherSwapSuggestion
 from app.services.observability_service import AgentRunTracker
+
+
+class WeatherSwapsDraft(BaseModel):
+    swaps: list[WeatherSwapSuggestion] = Field(default_factory=list)
 
 
 def _build_chat_llm():
@@ -138,6 +144,47 @@ def run_travel_planner_agent(
     )
 
 
+def generate_structured_weather_swaps(
+    city: str,
+    day_index: int,
+    weather_summary: str,
+    full_day_stops: list[dict[str, Any]],
+    outdoor_stops: list[dict[str, Any]],
+    indoor_candidates: list[dict[str, Any]],
+    language: str,
+) -> list[WeatherSwapSuggestion] | None:
+    llm = _build_chat_llm()
+    if llm is None:
+        return None
+
+    target_lang = resolve_language(language)
+    target_lang_name = get_language_name(target_lang)
+    system_prompt = (
+        "You produce targeted indoor swap diffs for a single travel day impacted by weather. "
+        "Replace ONLY the listed outdoor stops using venues from the provided indoor candidates list. "
+        "Keep all other stops untouched, minimize transit between adjacent stops, and preserve stop_index values. "
+        f"Write `reason` and `suggested_stop.description` in {target_lang_name} ({target_lang}) while keeping "
+        "verified venue names and JSON keys unchanged."
+    )
+    human_prompt = (
+        f"Day: {day_index}\n"
+        f"City: {city}\n"
+        f"Weather Alert: {weather_summary}\n"
+        f"Full Day Schedule: {json.dumps(full_day_stops, ensure_ascii=False)}\n"
+        f"Outdoor Stops To Replace: {json.dumps(outdoor_stops, ensure_ascii=False)}\n"
+        f"Verified Indoor Candidates: {json.dumps(indoor_candidates, ensure_ascii=False)}\n"
+        "Return a valid WeatherSwapsDraft object with one swap per outdoor stop when suitable candidates exist."
+    )
+    messages: list[BaseMessage] = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=human_prompt),
+    ]
+    draft = _invoke_structured(llm, WeatherSwapsDraft, messages, step_name="weather_replan")
+    if draft is None:
+        return None
+    return list(draft.swaps)
+
+
 __all__ = [
     "AGENT_TOOLS",
     "AgentDayDraft",
@@ -151,6 +198,7 @@ __all__ = [
     "MAX_TOOL_ITERATIONS",
     "TOOLS_BY_NAME",
     "TOOL_PROGRESS_LABELS",
+    "WeatherSwapsDraft",
     "_build_chat_llm",
     "_compute_draft_group_cost",
     "_critique_planner_draft",
@@ -162,5 +210,6 @@ __all__ = [
     "_invoke_structured",
     "_is_non_retryable_llm_error",
     "_repair_empty_days_if_needed",
+    "generate_structured_weather_swaps",
     "run_travel_planner_agent",
 ]

@@ -6,7 +6,13 @@ import re
 import unicodedata
 from uuid import uuid4
 
-from app.agents.travel_agent import AgentPlannerDraft, EventCallback, run_travel_planner_agent
+from app.agents.tools.places_tool import find_indoor_alternatives
+from app.agents.travel_agent import (
+    AgentPlannerDraft,
+    EventCallback,
+    generate_structured_weather_swaps,
+    run_travel_planner_agent,
+)
 from app.agents.trip_planner_agent import (
     PlannerDraft,
     collect_trip_context,
@@ -21,9 +27,11 @@ from app.core.config import (
 )
 from app.core.i18n import get_language_name, resolve_language
 from app.schemas.trip import (
+    ApplyWeatherSwapsRequest,
     BudgetBreakdown,
     DayPlan,
     HotelItem,
+    IndoorStopCandidate,
     Itinerary,
     MealItem,
     SpotItem,
@@ -31,7 +39,11 @@ from app.schemas.trip import (
     TravelLeg,
     TripEditRequest,
     TripRequest,
+    WeatherReplanRequest,
+    WeatherReplanResponse,
+    WeatherSwapSuggestion,
 )
+from app.services.intercity_service import haversine_km
 from app.services.itinerary_enrichment import (
     TECHNICAL_TIP_PHRASES,
     apply_route_based_transport_costs as _apply_route_based_transport_costs,
@@ -55,6 +67,12 @@ from app.services.memory_service import (
     retrieve_relevant_memories,
 )
 from app.services.observability_service import AgentRunTracker, record_run
+from app.services.storage_service import get_itinerary_by_trip_id, save_itinerary
+from app.services.weather_service import (
+    classify_outdoor_stop,
+    evaluate_day_weather_alert,
+    get_weather_forecast,
+)
 
 
 def _build_trip_id(destination: str, start_date: DateType) -> str:
@@ -867,3 +885,349 @@ def edit_trip_itinerary(
         updated_itinerary,
         city=None if len(updated_itinerary.destinations) > 1 else updated_itinerary.destination,
     )
+
+
+def _resolve_itinerary_for_trip(
+    trip_id: str,
+    current_itinerary: Itinerary | None,
+    owner_user_id: str | None,
+) -> tuple[Itinerary, bool]:
+    existing = get_itinerary_by_trip_id(trip_id)
+    if existing is not None and owner_user_id is not None and existing.user_id is not None:
+        if existing.user_id != owner_user_id:
+            raise PermissionError("Authenticated user cannot modify another user's trip.")
+
+    if current_itinerary is not None:
+        resolved = current_itinerary.model_copy(deep=True)
+        resolved.trip_id = trip_id
+        return resolved, existing is not None
+
+    if existing is None:
+        raise LookupError("Trip not found.")
+    return existing.itinerary.model_copy(deep=True), True
+
+
+def _find_anchor_coords(
+    day: DayPlan,
+    stop_index: int,
+) -> tuple[float | None, float | None]:
+    if stop_index > 0:
+        prev_spot = day.spots[stop_index - 1]
+        if prev_spot.latitude is not None and prev_spot.longitude is not None:
+            return prev_spot.latitude, prev_spot.longitude
+    if stop_index + 1 < len(day.spots):
+        next_spot = day.spots[stop_index + 1]
+        if next_spot.latitude is not None and next_spot.longitude is not None:
+            return next_spot.latitude, next_spot.longitude
+    if day.hotel is not None and day.hotel.latitude is not None and day.hotel.longitude is not None:
+        return day.hotel.latitude, day.hotel.longitude
+    return None, None
+
+
+def _estimate_transit_minutes_to_neighbor(
+    day: DayPlan,
+    stop_index: int,
+    cand_lat: float | None,
+    cand_lng: float | None,
+) -> int | None:
+    anchor_lat, anchor_lng = _find_anchor_coords(day, stop_index)
+    if None in (anchor_lat, anchor_lng, cand_lat, cand_lng):
+        return None
+    distance_km = haversine_km(anchor_lat, anchor_lng, cand_lat, cand_lng)
+    if distance_km <= 1.2:
+        return max(3, int(round((distance_km / 4.5) * 60)))
+    return max(5, int(round((distance_km / 18.0) * 60)))
+
+
+def _resolve_replan_weather_summary(
+    request: WeatherReplanRequest,
+    day: DayPlan,
+    day_city: str,
+) -> str:
+    if request.weather_summary and request.weather_summary.strip():
+        return request.weather_summary.strip()
+    if request.alert_type == "rain" and request.precip_prob is not None:
+        return f"Rain expected ({request.precip_prob}%)"
+    if request.alert_type is not None:
+        return f"{request.alert_type.replace('_', ' ').title()} expected"
+    if day.date is not None:
+        try:
+            forecast = get_weather_forecast(day_city)
+            date_key = day.date.isoformat()
+            matched = next((item for item in forecast.get("days", []) if item.get("date") == date_key), None)
+            if matched is not None:
+                _, _, _, _, summary = evaluate_day_weather_alert(matched)
+                if summary:
+                    return summary
+        except Exception:
+            pass
+    return "Rain expected"
+
+
+def _build_deterministic_weather_swaps(
+    day: DayPlan,
+    day_city: str,
+    outdoor_stops: list[tuple[int, SpotItem, str]],
+    indoor_candidates: list[dict[str, object]],
+    weather_summary: str,
+) -> list[WeatherSwapSuggestion]:
+    remaining = list(indoor_candidates)
+    swaps: list[WeatherSwapSuggestion] = []
+
+    for stop_index, spot, outdoor_reason in outdoor_stops:
+        anchor_lat, anchor_lng = _find_anchor_coords(day, stop_index)
+        if remaining:
+            if anchor_lat is not None and anchor_lng is not None:
+                remaining.sort(
+                    key=lambda item: haversine_km(
+                        anchor_lat,
+                        anchor_lng,
+                        float(item["latitude"]),
+                        float(item["longitude"]),
+                    )
+                    if item.get("latitude") is not None and item.get("longitude") is not None
+                    else float("inf")
+                )
+            chosen = remaining.pop(0)
+            cand_name = str(chosen.get("name") or "").strip()
+            cand_category = str(chosen.get("type") or "indoor_venue").strip() or "indoor_venue"
+            cand_lat = float(chosen["latitude"]) if chosen.get("latitude") is not None else None
+            cand_lng = float(chosen["longitude"]) if chosen.get("longitude") is not None else None
+            cand_address = str(chosen.get("address")) if chosen.get("address") else None
+            cand_poi_id = str(chosen.get("poi_id")) if chosen.get("poi_id") else None
+        else:
+            cand_name = f"{day_city} Indoor Museum & Cafe Alternative"
+            cand_category = "museum"
+            cand_lat = None
+            cand_lng = None
+            cand_address = None
+            cand_poi_id = None
+
+        transit_minutes = _estimate_transit_minutes_to_neighbor(day, stop_index, cand_lat, cand_lng)
+        suggested = IndoorStopCandidate(
+            name=cand_name,
+            category=cand_category,
+            address=cand_address,
+            latitude=cand_lat,
+            longitude=cand_lng,
+            poi_id=cand_poi_id,
+            estimated_duration_minutes=90,
+            estimated_cost=_estimate_ticket_cost_per_person(cand_name, cand_category),
+            description=f"Sheltered indoor {cand_category.replace('_', ' ')} option in {day_city} for inclement weather.",
+        )
+        swaps.append(
+            WeatherSwapSuggestion(
+                swap_id=f"swap_d{day.day_index}_s{stop_index}",
+                day_index=day.day_index,
+                stop_index=stop_index,
+                original_stop_name=spot.name,
+                suggested_stop=suggested,
+                reason=f"Replaces {outdoor_reason.replace('_', ' ')} during {weather_summary.lower()}.",
+                updated_transit_minutes=transit_minutes,
+            )
+        )
+
+    return swaps
+
+
+def _normalize_and_validate_swaps(
+    raw_swaps: list[WeatherSwapSuggestion],
+    day: DayPlan,
+    allowed_indices: set[int],
+    indoor_candidates: list[dict[str, object]],
+) -> list[WeatherSwapSuggestion]:
+    candidates_by_name = {
+        str(item.get("name") or "").strip().lower(): item
+        for item in indoor_candidates
+        if item.get("name")
+    }
+    used_indices: set[int] = set()
+    validated: list[WeatherSwapSuggestion] = []
+
+    for swap in raw_swaps:
+        if swap.stop_index not in allowed_indices or swap.stop_index in used_indices:
+            continue
+        used_indices.add(swap.stop_index)
+        spot = day.spots[swap.stop_index]
+        matched = candidates_by_name.get(swap.suggested_stop.name.strip().lower())
+        suggested = swap.suggested_stop
+        if matched is not None:
+            suggested = suggested.model_copy(
+                update={
+                    "address": suggested.address or matched.get("address"),
+                    "latitude": suggested.latitude if suggested.latitude is not None else matched.get("latitude"),
+                    "longitude": suggested.longitude if suggested.longitude is not None else matched.get("longitude"),
+                    "poi_id": suggested.poi_id or matched.get("poi_id"),
+                }
+            )
+        transit_minutes = swap.updated_transit_minutes
+        if transit_minutes is None:
+            transit_minutes = _estimate_transit_minutes_to_neighbor(
+                day,
+                swap.stop_index,
+                suggested.latitude,
+                suggested.longitude,
+            )
+        validated.append(
+            WeatherSwapSuggestion(
+                swap_id=swap.swap_id.strip() if swap.swap_id and swap.swap_id.strip() else f"swap_d{day.day_index}_s{swap.stop_index}",
+                day_index=day.day_index,
+                stop_index=swap.stop_index,
+                original_stop_name=spot.name,
+                suggested_stop=suggested,
+                reason=swap.reason,
+                updated_transit_minutes=transit_minutes,
+            )
+        )
+
+    return validated
+
+
+def replan_day_for_weather(
+    trip_id: str,
+    request: WeatherReplanRequest,
+    owner_user_id: str | None,
+) -> WeatherReplanResponse:
+    itinerary, _ = _resolve_itinerary_for_trip(
+        trip_id=trip_id,
+        current_itinerary=request.current_itinerary,
+        owner_user_id=owner_user_id,
+    )
+    target_day = next((day for day in itinerary.days if day.day_index == request.day_index), None)
+    if target_day is None:
+        raise LookupError(f"Day {request.day_index} not found in itinerary.")
+
+    outdoor_stops: list[tuple[int, SpotItem, str]] = []
+    for stop_index, spot in enumerate(target_day.spots):
+        reason = classify_outdoor_stop(spot)
+        if reason is not None:
+            outdoor_stops.append((stop_index, spot, reason))
+
+    day_city = (target_day.city or itinerary.destination.split("→")[0]).strip()
+    weather_summary = _resolve_replan_weather_summary(request, target_day, day_city)
+
+    if not outdoor_stops:
+        return WeatherReplanResponse(
+            trip_id=trip_id,
+            day_index=request.day_index,
+            weather_summary=weather_summary,
+            alert_type=request.alert_type,
+            swaps=[],
+        )
+
+    exclude_names = {spot.name.strip().lower() for spot in target_day.spots}
+    indoor_candidates = find_indoor_alternatives(day_city, exclude_names=exclude_names, limit=5)
+
+    full_day_stops = [
+        {
+            "stop_index": idx,
+            "name": spot.name,
+            "start_time": spot.start_time,
+            "end_time": spot.end_time,
+            "kind": spot.kind,
+            "latitude": spot.latitude,
+            "longitude": spot.longitude,
+        }
+        for idx, spot in enumerate(target_day.spots)
+    ]
+    outdoor_payload = [
+        {
+            "stop_index": idx,
+            "name": spot.name,
+            "reason": reason,
+            "start_time": spot.start_time,
+            "end_time": spot.end_time,
+        }
+        for idx, spot, reason in outdoor_stops
+    ]
+
+    target_lang = resolve_language(request.language, itinerary.language)
+    raw_llm_swaps = generate_structured_weather_swaps(
+        city=day_city,
+        day_index=request.day_index,
+        weather_summary=weather_summary,
+        full_day_stops=full_day_stops,
+        outdoor_stops=outdoor_payload,
+        indoor_candidates=indoor_candidates,
+        language=target_lang,
+    )
+    allowed_indices = {idx for idx, _, _ in outdoor_stops}
+    swaps = (
+        _normalize_and_validate_swaps(raw_llm_swaps, target_day, allowed_indices, indoor_candidates)
+        if raw_llm_swaps
+        else []
+    )
+    if not swaps:
+        swaps = _build_deterministic_weather_swaps(
+            day=target_day,
+            day_city=day_city,
+            outdoor_stops=outdoor_stops,
+            indoor_candidates=indoor_candidates,
+            weather_summary=weather_summary,
+        )
+
+    return WeatherReplanResponse(
+        trip_id=trip_id,
+        day_index=request.day_index,
+        weather_summary=weather_summary,
+        alert_type=request.alert_type,
+        swaps=swaps,
+    )
+
+
+def apply_weather_swaps(
+    trip_id: str,
+    request: ApplyWeatherSwapsRequest,
+    owner_user_id: str | None,
+) -> Itinerary:
+    itinerary, exists_in_db = _resolve_itinerary_for_trip(
+        trip_id=trip_id,
+        current_itinerary=request.current_itinerary,
+        owner_user_id=owner_user_id,
+    )
+    target_day = next((day for day in itinerary.days if day.day_index == request.day_index), None)
+    if target_day is None:
+        raise LookupError(f"Day {request.day_index} not found in itinerary.")
+
+    applied_labels: list[str] = []
+    for swap in request.swaps:
+        if swap.stop_index < 0 or swap.stop_index >= len(target_day.spots):
+            raise ValueError(f"Invalid stop_index {swap.stop_index} for Day {request.day_index}.")
+        spot = target_day.spots[swap.stop_index]
+        if spot.kind != "sightseeing":
+            raise ValueError(f"Stop {swap.stop_index} on Day {request.day_index} cannot be replaced (kind={spot.kind}).")
+
+        previous_name = spot.name
+        suggested = swap.suggested_stop
+        spot.name = suggested.name
+        spot.description = suggested.description
+        spot.address = suggested.address
+        spot.latitude = suggested.latitude
+        spot.longitude = suggested.longitude
+        spot.poi_id = suggested.poi_id
+        spot.image_url = None
+        spot.estimated_cost = (
+            round(float(suggested.estimated_cost), 2)
+            if suggested.estimated_cost is not None
+            else _estimate_ticket_cost_per_person(suggested.name, suggested.description)
+        )
+
+        if swap.stop_index == 0 and target_day.transport:
+            target_day.transport[0].to_place = spot.name
+            target_day.transport[0].distance_km = None
+            target_day.transport[0].estimated_minutes = swap.updated_transit_minutes
+
+        applied_labels.append(f"{previous_name} → {suggested.name}")
+
+    if applied_labels:
+        summary_text = "; ".join(applied_labels)
+        target_day.notes.append(f"Weather swaps applied: {summary_text}.")
+        itinerary.source_notes.append(f"Weather swaps applied on Day {request.day_index}: {summary_text}")
+
+    updated = _maybe_enrich_itinerary_with_map_data(
+        itinerary,
+        city=None if len(itinerary.destinations) > 1 else itinerary.destination,
+    )
+    if request.persist and exists_in_db:
+        save_itinerary(updated, user_id=owner_user_id)
+    return updated
