@@ -46,7 +46,9 @@ describe('LandingPromptBox guidance and hybrid suggestion actions', () => {
     }
 
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(screen.queryByRole('region', { name: 'Suggested prompts' })).toBeNull()
+    expect(
+      screen.queryByRole('region', { name: 'Suggested prompts' }),
+    ).toBeNull()
     expect(submitted).toEqual([])
   })
 
@@ -68,7 +70,9 @@ describe('LandingPromptBox guidance and hybrid suggestion actions', () => {
     expect(submitted).toEqual([])
     expect((input as HTMLInputElement).value).toBe(PRAGUE_TIP)
     expect(document.activeElement).toBe(input)
-    expect(screen.queryByRole('region', { name: 'Suggested prompts' })).toBeNull()
+    expect(
+      screen.queryByRole('region', { name: 'Suggested prompts' }),
+    ).toBeNull()
 
     const edited = `${PRAGUE_TIP}, vegetarian`
     fireEvent.change(input, { target: { value: edited } })
@@ -98,7 +102,9 @@ describe('LandingPromptBox guidance and hybrid suggestion actions', () => {
 
     expect(submitted).toEqual([ATHENS_TIP])
     expect((input as HTMLInputElement).value).toBe('')
-    expect(screen.queryByRole('region', { name: 'Suggested prompts' })).toBeNull()
+    expect(
+      screen.queryByRole('region', { name: 'Suggested prompts' }),
+    ).toBeNull()
   })
 
   it('renders localized guidance chips, optional hint, tips, and send labels for pl and ja', async () => {

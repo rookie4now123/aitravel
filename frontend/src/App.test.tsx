@@ -89,9 +89,7 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
     ).toBeNull()
 
     // 2. Click input -> suggestions appear -> click compact send button -> dialogue opens right inside the landing page
-    const input = screen.getByPlaceholderText(
-      /Lisbon, May 10–14, 2 people/i,
-    )
+    const input = screen.getByPlaceholderText(/Lisbon, May 10–14, 2 people/i)
     fireEvent.click(input)
     fireEvent.click(
       screen.getByRole('button', { name: /Send prompt:.*Lisbon/i }),

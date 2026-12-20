@@ -56,12 +56,7 @@
     "replyAria": "AIに返信",
     "suggestedPromptsLabel": "おすすめの入力例",
     "promptGuideLabel": "必須",
-    "promptGuideRequired": [
-      "目的地",
-      "正確な日程",
-      "人数",
-      "予算"
-    ],
+    "promptGuideRequired": ["目的地", "正確な日程", "人数", "予算"],
     "promptGuideOptionalBadge": "任意",
     "promptGuideOptionalHint": "朝日を見る、晴れた日を楽しむ、現地グルメ、ゆったりペースなどの特別な希望を追加できます。",
     "fillSuggestionHint": "入力欄に入れて編集",

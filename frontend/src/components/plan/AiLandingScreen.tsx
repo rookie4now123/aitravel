@@ -342,7 +342,9 @@ export default function AiLandingScreen({
 
         <div
           className={`relative z-10 w-full flex flex-col items-center text-center transition-all duration-300 ${
-            isDialogueOpen ? 'pt-6 sm:pt-10 pb-8' : 'my-auto pt-6 pb-16 sm:pt-4 sm:pb-28'
+            isDialogueOpen
+              ? 'pt-6 sm:pt-10 pb-8'
+              : 'my-auto pt-6 pb-16 sm:pt-4 sm:pb-28'
           }`}
         >
           <LandingHero />

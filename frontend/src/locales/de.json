@@ -56,12 +56,7 @@
     "replyAria": "Der KI antworten",
     "suggestedPromptsLabel": "Vorschläge",
     "promptGuideLabel": "Erforderlich",
-    "promptGuideRequired": [
-      "Reiseziel",
-      "Genaue Daten",
-      "Reisende",
-      "Budget"
-    ],
+    "promptGuideRequired": ["Reiseziel", "Genaue Daten", "Reisende", "Budget"],
     "promptGuideOptionalBadge": "Optional",
     "promptGuideOptionalHint": "Füge besondere Wünsche hinzu, z. B. Sonnenaufgang sehen, Sonne tanken, lokale Küche oder entspanntes Tempo.",
     "fillSuggestionHint": "Zum Bearbeiten einfügen",

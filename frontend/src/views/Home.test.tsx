@@ -37,9 +37,7 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
-    const input = screen.getByPlaceholderText(
-      /Lisbon, May 10–14, 2 people/i,
-    )
+    const input = screen.getByPlaceholderText(/Lisbon, May 10–14, 2 people/i)
 
     // Top bar and search form must share the same max-w-[920px] container
     expect(container.querySelector('.max-w-\\[680px\\]')).toBeNull()
@@ -120,9 +118,7 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
     fireEvent.click(screen.getByRole('button', { name: /From: Anywhere/i }))
     fireEvent.click(screen.getByRole('option', { name: 'Ostrava' }))
 
-    const input = screen.getByPlaceholderText(
-      /Lisbon, May 10–14, 2 people/i,
-    )
+    const input = screen.getByPlaceholderText(/Lisbon, May 10–14, 2 people/i)
     fireEvent.click(input)
     fireEvent.click(
       screen.getByRole('button', { name: /Send prompt:.*Lisbon/i }),
