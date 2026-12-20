@@ -145,6 +145,13 @@
     "preparingPdf": "PDFを準備中...",
     "exportMarkdown": "Markdownを書き出す",
     "preparingGeneric": "準備中...",
+    "exportIcs": "カレンダーに追加 (.ics)",
+    "preparingIcs": ".icsを準備中...",
+    "dayRouteLabel": "1日のルート",
+    "googleMapsRoute": "Google マップで開く ↗",
+    "routeStopsCount": "{{count}}か所",
+    "routePart": "パート {{part}}/{{total}}",
+    "fullDayRoute": "1日全体 ↗",
     "returnToWorkspace": "← ワークスペースに戻る",
     "sections": {
       "overviewTrust": "概要と信頼性",

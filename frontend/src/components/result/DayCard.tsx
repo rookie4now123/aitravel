@@ -3,6 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import type { DayPlan, TravelLeg, WeatherForecastDay } from '../../types'
 import {
+  buildGoogleMapsDayChunks,
+  extractDayRouteStops,
+  inferDayTravelMode,
+} from '../../utils/navigationLinks'
+import {
   MODE_BADGE,
   formatShortDate,
   googleMapsLink,
@@ -98,6 +103,9 @@ const DayCard = memo(function DayCard({
   const weatherVisual = dayWeather
     ? getWeatherVisual(dayWeather.day_weather)
     : null
+  const routeStops = extractDayRouteStops(day, fallbackCity)
+  const travelMode = inferDayTravelMode(day)
+  const routeChunks = buildGoogleMapsDayChunks(routeStops, travelMode)
 
   return (
     <div
@@ -226,6 +234,34 @@ const DayCard = memo(function DayCard({
           data-day-body={day.day_index}
           className="px-4 pb-4 pt-3 border-t border-[var(--miro-hairline-soft)] space-y-3 text-sm"
         >
+          {routeChunks.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--miro-hairline)] bg-[var(--miro-surface-soft)] px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[var(--miro-ink-deep)]">
+                  🧭 {t('result.dayRouteLabel')}
+                </span>
+                <span className="rounded-full bg-[var(--miro-canvas)] border border-[var(--miro-hairline)] px-2 py-0.5 text-[11px] font-medium text-[var(--miro-slate)] tabular-nums">
+                  {t('result.routeStopsCount', { count: routeStops.length })}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {routeChunks.map((chunk) => (
+                  <a
+                    key={`route-part-${chunk.partIndex}`}
+                    href={chunk.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--miro-blue)]/30 bg-[var(--miro-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--miro-blue)] hover:bg-[var(--miro-surface-featured)] transition-colors"
+                  >
+                    {chunk.totalParts > 1
+                      ? `${t('result.googleMapsRoute')} (${t('result.routePart', { part: chunk.partIndex, total: chunk.totalParts })})`
+                      : t('result.googleMapsRoute')}
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
           {arrivingLegs.map((leg, legIdx) => {
             const modeMeta =
               (leg.mode ? MODE_BADGE[leg.mode.toLowerCase()] : undefined) ??

@@ -81,6 +81,10 @@ def test_all_seven_languages_have_chat_export_and_weather_translations() -> None
         assert labels["budget_breakdown"]
         assert labels["origin"]
         assert labels["transport_local"]
+        assert labels["estimated_cost"]
+        assert labels["booking_link"]
+        assert labels["hotel_stay"]
+        assert labels["local_transit"]
         assert translate_weather_code(0, lang)
 
 
@@ -121,6 +125,12 @@ def test_generate_trip_persists_resolved_language_and_localizes_exports(client: 
     pdf_ja = client.get(f"/export/{itinerary['trip_id']}/pdf?lang=ja")
     assert pdf_ja.status_code == 200
     assert pdf_ja.content.startswith(b"%PDF-")
+
+    ics_ja = client.get(f"/export/{itinerary['trip_id']}/ics?lang=ja")
+    assert ics_ja.status_code == 200
+    assert ics_ja.headers["content-type"].startswith("text/calendar")
+    assert "BEGIN:VCALENDAR\r\n" in ics_ja.text
+    assert "X-WR-CALNAME:Kraków 旅程" in ics_ja.text.replace("\r\n ", "")
 
 
 def test_generate_trip_uses_accept_language_when_body_language_omitted(client: TestClient) -> None:

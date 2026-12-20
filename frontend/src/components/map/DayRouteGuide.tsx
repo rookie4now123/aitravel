@@ -1,4 +1,6 @@
+import { useTranslation } from 'react-i18next'
 import type { DayWaypoint } from '../../utils/mapGeometry'
+import { buildGoogleMapsDayUrl } from '../../utils/navigationLinks'
 import {
   formatDistance,
   formatDuration,
@@ -31,6 +33,16 @@ export default function DayRouteGuide({
   onSelectLeg,
   onToggleExpand,
 }: Props) {
+  const { t } = useTranslation()
+  const fullDayGoogleUrl = buildGoogleMapsDayUrl(
+    waypoints.map((wp) => ({
+      name: wp.name,
+      latitude: wp.coord[0],
+      longitude: wp.coord[1],
+    })),
+    effectiveLandMode === 'car' ? 'driving' : 'walking',
+  )
+
   const iconFor = (wp: DayWaypoint) =>
     wp.kind === 'hotel'
       ? '🏨'
@@ -48,9 +60,23 @@ export default function DayRouteGuide({
         <span>
           🧭 Day {activeDay} Guide ({waypoints.length - 1} hops)
         </span>
-        {routingLoading && (
-          <span className="font-normal text-[var(--miro-slate)]">Routing…</span>
-        )}
+        <div className="flex items-center gap-2">
+          {routingLoading && (
+            <span className="font-normal text-[var(--miro-slate)]">
+              Routing…
+            </span>
+          )}
+          {fullDayGoogleUrl && (
+            <a
+              href={fullDayGoogleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-[var(--miro-hairline)] bg-[var(--miro-canvas)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-blue)] hover:bg-[var(--miro-surface-featured)]"
+            >
+              {t('result.fullDayRoute', 'Full Day ↗')}
+            </a>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto divide-y divide-[var(--miro-hairline-soft)]">

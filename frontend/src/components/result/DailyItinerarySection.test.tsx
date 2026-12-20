@@ -338,6 +338,14 @@ describe('DailyItinerarySection enhanced cards & map trigger', () => {
       screen.getByText('📍 5 Avenue Anatole France, Paris, 75007, France'),
     ).toBeTruthy()
 
+    const dayRouteLinks = screen.getAllByRole('link', {
+      name: 'Open in Google Maps ↗',
+    })
+    expect(dayRouteLinks.length).toBeGreaterThan(0)
+    expect(dayRouteLinks[0].getAttribute('href')).toContain(
+      'https://www.google.com/maps/dir/',
+    )
+
     const img = screen.getByRole('img', { name: 'Eiffel Tower' })
     const spotCard = img.closest('[data-itinerary-block="true"]')
     expect(spotCard?.className).toContain('md:grid-cols-[220px_1fr]')

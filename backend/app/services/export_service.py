@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date as DateType, datetime, timedelta, timezone
 from io import BytesIO
 import ipaddress
 from pathlib import Path
@@ -686,3 +687,335 @@ def itinerary_to_pdf_bytes(trip_detail: TripDetailResponse, lang: str | None = N
         onLaterPages=draw_footer,
     )
     return buffer.getvalue()
+
+
+def _escape_ics_text(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace(";", "\\;")
+        .replace(",", "\\,")
+        .replace("\r\n", "\\n")
+        .replace("\n", "\\n")
+        .replace("\r", "\\n")
+    )
+
+
+def _fold_ics_line(line: str, max_octets: int = 75) -> str:
+    encoded_full = line.encode("utf-8")
+    if len(encoded_full) <= max_octets:
+        return line
+
+    chunks: list[str] = []
+    current = ""
+    current_octets = 0
+    limit = max_octets
+
+    for ch in line:
+        ch_octets = len(ch.encode("utf-8"))
+        if current and current_octets + ch_octets > limit:
+            chunks.append(current)
+            current = ch
+            current_octets = ch_octets
+            # Continuation lines start with a single leading space octet.
+            limit = max_octets - 1
+        else:
+            current += ch
+            current_octets += ch_octets
+
+    if current:
+        chunks.append(current)
+    return "\r\n ".join(chunks)
+
+
+def _parse_hhmm(day_date: DateType, time_str: str | None) -> datetime | None:
+    if not time_str:
+        return None
+    raw = time_str.strip()[:5]
+    parts = raw.split(":")
+    if len(parts) != 2:
+        return None
+    try:
+        hour = int(parts[0])
+        minute = int(parts[1])
+    except ValueError:
+        return None
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        return None
+    return datetime(day_date.year, day_date.month, day_date.day, hour, minute)
+
+
+def _meal_time_window(day_date: DateType, meal_type: str) -> tuple[datetime, datetime]:
+    label = (meal_type or "").strip().lower()
+    if "breakfast" in label:
+        start = datetime(day_date.year, day_date.month, day_date.day, 8, 0)
+        return start, start + timedelta(minutes=60)
+    if "brunch" in label:
+        start = datetime(day_date.year, day_date.month, day_date.day, 10, 0)
+        return start, start + timedelta(minutes=90)
+    if "lunch" in label:
+        start = datetime(day_date.year, day_date.month, day_date.day, 12, 30)
+        return start, start + timedelta(minutes=60)
+    if "dinner" in label or "supper" in label:
+        start = datetime(day_date.year, day_date.month, day_date.day, 19, 0)
+        return start, start + timedelta(minutes=90)
+    start = datetime(day_date.year, day_date.month, day_date.day, 13, 0)
+    return start, start + timedelta(minutes=60)
+
+
+def _format_transport_instruction(item) -> str:
+    route_part = ""
+    if item.from_place and item.to_place:
+        route_part = f" ({item.from_place} -> {item.to_place})"
+    elif item.to_place:
+        route_part = f" (-> {item.to_place})"
+    detail_part = ""
+    if item.duration:
+        detail_part = f" · {item.duration}"
+    elif item.estimated_minutes is not None:
+        detail_part = f" · {item.estimated_minutes} min"
+    return f"{item.mode}{route_part}{detail_part}"
+
+
+def itinerary_to_ics(trip_detail: TripDetailResponse, lang: str | None = None) -> str:
+    """Build an RFC 5545 .ics calendar string using floating destination wall-clock times."""
+    itinerary = trip_detail.itinerary
+    resolved_lang = resolve_language(lang or itinerary.language)
+    labels = get_export_labels(resolved_lang)
+    now_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    calendar_name = f"{itinerary.destination} {labels['itinerary_suffix']}"
+
+    lines: list[str] = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//AITravel//TripPlanner//EN",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        f"X-WR-CALNAME:{_escape_ics_text(calendar_name)}",
+    ]
+
+    legs_by_day: dict[int, list[tuple[int, TravelLeg]]] = {}
+    for leg_idx, leg in enumerate(itinerary.intercity_legs):
+        if leg.departure_day is not None:
+            legs_by_day.setdefault(leg.departure_day, []).append((leg_idx, leg))
+
+    day_date_by_index: dict[int, DateType] = {}
+    covered_leg_indexes: set[int] = set()
+
+    for day in itinerary.days:
+        if day.date is None:
+            continue
+        day_date_by_index[day.day_index] = day.date
+        cursor = datetime(day.date.year, day.date.month, day.date.day, 9, 0)
+        day_legs = legs_by_day.get(day.day_index, [])
+        first_sightseeing_idx = next(
+            (i for i, s in enumerate(day.spots) if (s.kind or "sightseeing") == "sightseeing"),
+            None,
+        )
+        cleaned_notes = _clean_export_tips(day.notes)
+
+        for spot_idx, spot in enumerate(day.spots, start=1):
+            parsed_start = _parse_hhmm(day.date, spot.start_time)
+            start_dt = parsed_start or cursor
+            parsed_end = _parse_hhmm(day.date, spot.end_time)
+
+            if parsed_end is not None:
+                end_dt = parsed_end
+                if end_dt <= start_dt:
+                    if spot.kind in ("transit", "rest"):
+                        candidate = end_dt + timedelta(days=1)
+                        end_dt = (
+                            candidate
+                            if (candidate - start_dt) <= timedelta(hours=20)
+                            else start_dt + timedelta(minutes=60)
+                        )
+                    else:
+                        end_dt = start_dt + timedelta(minutes=60)
+            else:
+                end_dt = start_dt + timedelta(minutes=60)
+
+            # Advance untimed cursor only when the block ends on the same calendar day.
+            if end_dt.date() == day.date:
+                next_cursor = end_dt + timedelta(minutes=30)
+                if next_cursor.date() == day.date:
+                    cursor = max(cursor, next_cursor)
+
+            location = next(
+                (val.strip() for val in (spot.address, spot.location, day.city, itinerary.destination) if val and val.strip()),
+                "",
+            )
+            desc_parts: list[str] = []
+            if spot.description and spot.description.strip():
+                desc_parts.append(spot.description.strip())
+            if spot.estimated_cost > 0:
+                desc_parts.append(f"{labels['estimated_cost']}: ${spot.estimated_cost:.2f}")
+
+            spot_name_lower = spot.name.strip().lower()
+            matching_transit = [
+                _format_transport_instruction(tr)
+                for tr in day.transport
+                if (tr.from_place and tr.from_place.strip().lower() in spot_name_lower)
+                or (tr.to_place and tr.to_place.strip().lower() in spot_name_lower)
+            ]
+            if not matching_transit and first_sightseeing_idx == spot_idx - 1 and day.transport:
+                matching_transit = [_format_transport_instruction(tr) for tr in day.transport]
+            if matching_transit:
+                desc_parts.append(f"{labels['local_transit']}: {'; '.join(matching_transit)}")
+
+            if spot.kind == "transit":
+                for leg_idx, leg in day_legs:
+                    if leg_idx in covered_leg_indexes:
+                        continue
+                    covered_leg_indexes.add(leg_idx)
+                    if leg.booking_url:
+                        desc_parts.append(f"{labels['booking_link']}: {leg.booking_url}")
+                    break
+
+            if spot_idx == 1 and cleaned_notes:
+                desc_parts.append(f"{labels['notes']}: {' | '.join(cleaned_notes)}")
+
+            lines.extend(
+                [
+                    "BEGIN:VEVENT",
+                    f"UID:{trip_detail.trip_id}-d{day.day_index}-s{spot_idx}@aitravel",
+                    f"DTSTAMP:{now_stamp}",
+                    f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%S')}",
+                    f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
+                    f"SUMMARY:{_escape_ics_text(spot.name)}",
+                ]
+            )
+            if location:
+                lines.append(f"LOCATION:{_escape_ics_text(location)}")
+            if desc_parts:
+                description = "\n".join(desc_parts)
+                lines.append(f"DESCRIPTION:{_escape_ics_text(description)}")
+            if spot.latitude is not None and spot.longitude is not None:
+                lines.append(f"GEO:{spot.latitude};{spot.longitude}")
+            lines.append("END:VEVENT")
+
+        for meal_idx, meal in enumerate(day.meals, start=1):
+            start_dt, end_dt = _meal_time_window(day.date, meal.meal_type)
+            meal_prefix = meal.meal_type.strip().title() if meal.meal_type.strip() else labels["meal"]
+            summary = f"{meal_prefix}: {meal.name}"
+            location = next(
+                (val.strip() for val in (meal.address, day.city, itinerary.destination) if val and val.strip()),
+                "",
+            )
+            desc_parts = []
+            if meal.notes and meal.notes.strip():
+                desc_parts.append(meal.notes.strip())
+            if meal.estimated_cost > 0:
+                desc_parts.append(f"{labels['estimated_cost']}: ${meal.estimated_cost:.2f}")
+
+            lines.extend(
+                [
+                    "BEGIN:VEVENT",
+                    f"UID:{trip_detail.trip_id}-d{day.day_index}-m{meal_idx}@aitravel",
+                    f"DTSTAMP:{now_stamp}",
+                    f"DTSTART:{start_dt.strftime('%Y%m%dT%H%M%S')}",
+                    f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
+                    f"SUMMARY:{_escape_ics_text(summary)}",
+                ]
+            )
+            if location:
+                lines.append(f"LOCATION:{_escape_ics_text(location)}")
+            if desc_parts:
+                description = "\n".join(desc_parts)
+                lines.append(f"DESCRIPTION:{_escape_ics_text(description)}")
+            if meal.latitude is not None and meal.longitude is not None:
+                lines.append(f"GEO:{meal.latitude};{meal.longitude}")
+            lines.append("END:VEVENT")
+
+        if day.hotel is not None:
+            hotel = day.hotel
+            location = next(
+                (val.strip() for val in (hotel.address, hotel.location, day.city, itinerary.destination) if val and val.strip()),
+                "",
+            )
+            desc_parts = []
+            if hotel.level and hotel.level.strip():
+                desc_parts.append(hotel.level.strip())
+            if hotel.estimated_cost > 0:
+                desc_parts.append(f"{labels['estimated_cost']}: ${hotel.estimated_cost:.2f}")
+
+            hotel_summary = f"{labels['hotel_stay']}: {hotel.name}"
+            lines.extend(
+                [
+                    "BEGIN:VEVENT",
+                    f"UID:{trip_detail.trip_id}-d{day.day_index}-hotel@aitravel",
+                    f"DTSTAMP:{now_stamp}",
+                    f"DTSTART;VALUE=DATE:{day.date.strftime('%Y%m%d')}",
+                    f"DTEND;VALUE=DATE:{(day.date + timedelta(days=1)).strftime('%Y%m%d')}",
+                    f"SUMMARY:{_escape_ics_text(hotel_summary)}",
+                ]
+            )
+            if location:
+                lines.append(f"LOCATION:{_escape_ics_text(location)}")
+            if desc_parts:
+                description = "\n".join(desc_parts)
+                lines.append(f"DESCRIPTION:{_escape_ics_text(description)}")
+            if hotel.latitude is not None and hotel.longitude is not None:
+                lines.append(f"GEO:{hotel.latitude};{hotel.longitude}")
+            lines.append("END:VEVENT")
+
+    for leg_idx, leg in enumerate(itinerary.intercity_legs):
+        if leg_idx in covered_leg_indexes:
+            continue
+        leg_date = leg.departure_date or (
+            day_date_by_index.get(leg.departure_day) if leg.departure_day is not None else None
+        )
+        if leg_date is None:
+            continue
+
+        codes = " / ".join(code for code in leg.flight_numbers if code) or (leg.service_number or "")
+        summary = f"{leg.from_city} -> {leg.to_city} ({codes or leg.mode})"
+        location = (
+            f"{leg.departure_hub} -> {leg.arrival_hub}"
+            if leg.departure_hub and leg.arrival_hub
+            else f"{leg.from_city} -> {leg.to_city}"
+        )
+        desc_parts = [_format_leg_schedule_suffix(leg)]
+        if leg.notes and leg.notes.strip():
+            desc_parts.append(leg.notes.strip())
+        if leg.booking_url:
+            desc_parts.append(f"{labels['booking_link']}: {leg.booking_url}")
+
+        lines.extend(
+            [
+                "BEGIN:VEVENT",
+                f"UID:{trip_detail.trip_id}-leg-{leg_idx}@aitravel",
+                f"DTSTAMP:{now_stamp}",
+            ]
+        )
+        parsed_dep = _parse_hhmm(leg_date, leg.departure_time)
+        if parsed_dep is not None:
+            parsed_arr = _parse_hhmm(leg_date, leg.arrival_time)
+            if parsed_arr is not None:
+                end_dt = parsed_arr + timedelta(days=leg.arrival_day_offset)
+                if end_dt <= parsed_dep:
+                    end_dt = parsed_arr + timedelta(days=max(leg.arrival_day_offset, 1))
+            else:
+                duration_minutes = int(round((leg.estimated_duration_hours or 2.0) * 60))
+                end_dt = parsed_dep + timedelta(minutes=max(duration_minutes, 30))
+            lines.extend(
+                [
+                    f"DTSTART:{parsed_dep.strftime('%Y%m%dT%H%M%S')}",
+                    f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    f"DTSTART;VALUE=DATE:{leg_date.strftime('%Y%m%d')}",
+                    f"DTEND;VALUE=DATE:{(leg_date + timedelta(days=1)).strftime('%Y%m%d')}",
+                ]
+            )
+
+        leg_description = "\n".join(desc_parts)
+        lines.append(f"SUMMARY:{_escape_ics_text(summary)}")
+        lines.append(f"LOCATION:{_escape_ics_text(location)}")
+        lines.append(f"DESCRIPTION:{_escape_ics_text(leg_description)}")
+        lines.append("END:VEVENT")
+
+    lines.append("END:VCALENDAR")
+    folded = [_fold_ics_line(line) for line in lines]
+    return "\r\n".join(folded) + "\r\n"

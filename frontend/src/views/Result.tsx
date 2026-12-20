@@ -18,6 +18,7 @@ import { RouteMapDrawer } from '../components/result/RouteMapDrawer'
 import WeatherForecastCard from '../components/result/WeatherForecastCard'
 import {
   fetchWeatherForecast,
+  getIcsExportUrl,
   getMarkdownExportUrl,
   getPdfExportUrl,
   saveTrip,
@@ -58,6 +59,7 @@ export default function Result({
   const [saving, setSaving] = useState(false)
   const [exportingPdf, setExportingPdf] = useState(false)
   const [exportingMarkdown, setExportingMarkdown] = useState(false)
+  const [exportingIcs, setExportingIcs] = useState(false)
   const [selectedMapDay, setSelectedMapDay] = useState<number | 'all'>('all')
   const [mapDrawerOpen, setMapDrawerOpen] = useState(false)
 
@@ -282,11 +284,37 @@ export default function Result({
     return set
   }, [itinerary])
 
-  async function openExport(kind: 'pdf' | 'markdown') {
+  async function openExport(kind: 'pdf' | 'markdown' | 'ics') {
     if (!itinerary) {
       return
     }
-    const setBusy = kind === 'pdf' ? setExportingPdf : setExportingMarkdown
+    const setBusy =
+      kind === 'pdf'
+        ? setExportingPdf
+        : kind === 'markdown'
+          ? setExportingMarkdown
+          : setExportingIcs
+
+    if (kind === 'ics') {
+      setBusy(true)
+      try {
+        await saveTrip(itinerary, activeUserId)
+        onSaved()
+        const link = document.createElement('a')
+        link.href = getIcsExportUrl(itinerary.trip_id)
+        link.download = `${itinerary.trip_id}.ics`
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+      } catch (error) {
+        console.error(error)
+        toast.error('Failed to synchronize itinerary before exporting ICS.')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
     const exportWindow = window.open('about:blank', '_blank')
     setBusy(true)
     try {
@@ -373,9 +401,11 @@ export default function Result({
         isDirty={isDirty}
         exportingPdf={exportingPdf}
         exportingMarkdown={exportingMarkdown}
+        exportingIcs={exportingIcs}
         onSave={handleSave}
         onExportPdf={() => void openExport('pdf')}
         onExportMarkdown={() => void openExport('markdown')}
+        onExportIcs={() => void openExport('ics')}
         onBackHome={onBackHome}
         onViewHistory={onViewHistory}
       />

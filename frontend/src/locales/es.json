@@ -150,6 +150,13 @@
     "preparingPdf": "Preparando PDF...",
     "exportMarkdown": "Exportar Markdown",
     "preparingGeneric": "Preparando...",
+    "exportIcs": "Añadir al calendario (.ics)",
+    "preparingIcs": "Preparando .ics...",
+    "dayRouteLabel": "Ruta del día",
+    "googleMapsRoute": "Abrir en Google Maps ↗",
+    "routeStopsCount": "{{count}} paradas",
+    "routePart": "Parte {{part}}/{{total}}",
+    "fullDayRoute": "Día completo ↗",
     "returnToWorkspace": "← Volver al espacio de trabajo",
     "sections": {
       "overviewTrust": "Resumen y verificación",

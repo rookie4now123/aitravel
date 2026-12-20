@@ -10,6 +10,7 @@ import LanguageSwitcher from './components/layout/LanguageSwitcher'
 import {
   extractDetailMessage,
   fetchWeatherForecast,
+  getIcsExportUrl,
   getMarkdownExportUrl,
   getPdfExportUrl,
   streamChatWithAgent,
@@ -70,6 +71,8 @@ describe('Frontend i18n configuration & language switcher', () => {
     await i18n.changeLanguage('pl')
     expect(getMarkdownExportUrl('trip_1')).toContain('lang=pl')
     expect(getPdfExportUrl('trip_1')).toContain('lang=pl')
+    expect(getIcsExportUrl('trip_1')).toContain('/export/trip_1/ics')
+    expect(getIcsExportUrl('trip_1')).toContain('lang=pl')
 
     const fetchSpy = vi
       .fn()

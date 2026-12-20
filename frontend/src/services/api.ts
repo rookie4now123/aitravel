@@ -356,6 +356,13 @@ export function getPdfExportUrl(
   return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/pdf?lang=${encodeURIComponent(lang)}`
 }
 
+export function getIcsExportUrl(
+  tripId: string,
+  lang = getCurrentLanguage(),
+): string {
+  return `${API_BASE_URL}/export/${encodeURIComponent(tripId)}/ics?lang=${encodeURIComponent(lang)}`
+}
+
 // -------------------- Real-Time POST SSE Streaming Helpers --------------------
 
 export interface StreamHandlers<TResult> {

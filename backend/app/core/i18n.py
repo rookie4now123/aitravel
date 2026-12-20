@@ -270,6 +270,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "Packing & Preparation Tips",
         "references": "References",
         "page": "Page {n}",
+        "estimated_cost": "Estimated Cost",
+        "booking_link": "Booking",
+        "hotel_stay": "Stay",
+        "local_transit": "Local Transit",
     },
     "pl": {
         "itinerary_suffix": "Plan podróży",
@@ -312,6 +316,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "Co spakować",
         "references": "Źródła",
         "page": "Strona {n}",
+        "estimated_cost": "Szacowany koszt",
+        "booking_link": "Rezerwacja",
+        "hotel_stay": "Nocleg",
+        "local_transit": "Transport lokalny",
     },
     "es": {
         "itinerary_suffix": "Itinerario",
@@ -354,6 +362,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "Qué llevar",
         "references": "Referencias",
         "page": "Página {n}",
+        "estimated_cost": "Coste estimado",
+        "booking_link": "Reserva",
+        "hotel_stay": "Alojamiento",
+        "local_transit": "Transporte local",
     },
     "pt": {
         "itinerary_suffix": "Roteiro",
@@ -396,6 +408,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "O que levar",
         "references": "Referências",
         "page": "Página {n}",
+        "estimated_cost": "Custo estimado",
+        "booking_link": "Reserva",
+        "hotel_stay": "Hospedagem",
+        "local_transit": "Transporte local",
     },
     "de": {
         "itinerary_suffix": "Reiseplan",
@@ -438,6 +454,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "Packtipps",
         "references": "Quellen",
         "page": "Seite {n}",
+        "estimated_cost": "Geschätzte Kosten",
+        "booking_link": "Buchung",
+        "hotel_stay": "Unterkunft",
+        "local_transit": "Nahverkehr",
     },
     "fr": {
         "itinerary_suffix": "Itinéraire",
@@ -480,6 +500,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "Conseils bagages",
         "references": "Références",
         "page": "Page {n}",
+        "estimated_cost": "Coût estimé",
+        "booking_link": "Réservation",
+        "hotel_stay": "Hébergement",
+        "local_transit": "Transport local",
     },
     "ja": {
         "itinerary_suffix": "旅程",
@@ -522,6 +546,10 @@ EXPORT_LABELS: dict[str, dict[str, str]] = {
         "packing_tips": "持ち物・準備アドバイス",
         "references": "参考情報",
         "page": "{n} ページ",
+        "estimated_cost": "目安費用",
+        "booking_link": "予約リンク",
+        "hotel_stay": "宿泊",
+        "local_transit": "現地移動",
     },
 }
 
