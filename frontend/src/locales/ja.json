@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "AIトラベルアシスタント",
     "headline": "AIで検索",
-    "subtitle": "次の旅のインスピレーションをお届けします—雰囲気、時期、行きたい場所を教えてください。",
+    "subtitle": "目的地・正確な日程・人数・予算に加え、朝日を見たい・晴れた日を楽しみたいなどの特別なご希望も入力できます。",
     "fromPrefix": "出発地: {{origin}}",
     "anywhere": "指定なし",
     "anywhereOption": "指定なし（出発都市なし）",
     "departureCityLabel": "出発都市",
     "typeDepartureCity": "出発都市を入力...",
     "setOrigin": "設定",
-    "inputPlaceholder": "ご希望の旅の内容を入力してください...",
-    "replyPlaceholder": "AIに返信（例: '5月10日〜5月15日、予算$2000'）...",
+    "inputPlaceholder": "例: リスボン、5月10日〜14日、2名、予算$1800、朝日鑑賞...",
+    "replyPlaceholder": "AIに返信（例: '5月10日〜14日、2名、予算$1800'）...",
     "searchAria": "AIで検索",
     "replyAria": "AIに返信",
     "suggestedPromptsLabel": "おすすめの入力例",
+    "promptGuideLabel": "必須",
+    "promptGuideRequired": [
+      "目的地",
+      "正確な日程",
+      "人数",
+      "予算"
+    ],
+    "promptGuideOptionalBadge": "任意",
+    "promptGuideOptionalHint": "朝日を見る、晴れた日を楽しむ、現地グルメ、ゆったりペースなどの特別な希望を追加できます。",
+    "fillSuggestionHint": "入力欄に入れて編集",
+    "sendNow": "今すぐ送信",
+    "sendSuggestionAria": "提案を送信: {{suggestion}}",
     "suggestions": [
-      "5月のリスボン行き航空券",
-      "プラハで2人の週末旅行",
-      "アテネで1週間の休暇"
+      "リスボン旅行、5月10日〜14日、2名、予算$1800 — 朝日を眺めて晴れた海沿いの景色を楽しむ",
+      "プラハ週末旅行、6月12日〜14日、3名、予算$1200 — ゆったりペース、川沿いの夕日と落ち着いたカフェ巡り",
+      "アテネ休暇、7月5日〜11日、4名、予算$4200 — 太陽を満喫、アクロポリスの夕日と現地ストリートフード"
     ],
     "newTrip": "新しい旅行",
     "openTripBoard": "旅行ボードを開く →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}}名",
     "budget": "予算: ${{amount}}",
     "pace": "ペース: {{pace}}",
-    "missing": "未入力: {{field}}"
+    "missing": "未入力: {{field}}",
+    "fields": {
+      "destination": "目的地",
+      "dates": "日程",
+      "travelers": "人数",
+      "budget": "予算"
+    }
   },
   "generating": {
     "titleFallback": "あなた専用の旅行ボードを作成中",

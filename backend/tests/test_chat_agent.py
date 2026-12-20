@@ -232,16 +232,16 @@ def test_agent_generate_stream_emits_sse_events(client: TestClient) -> None:
 
 
 def test_multi_turn_agent_chat_stream_and_session_reload(client: TestClient, monkeypatch) -> None:
-    # Turn 1: Missing dates
+    # Turn 1: Missing dates, travelers, and budget
     r1 = client.post("/trip/agent/chat", json={"message": "I want to visit Gdansk", "user_id": "alex"})
     assert r1.status_code == 200
     d1 = r1.json()
     assert d1["status"] == "needs_clarification"
-    assert "dates" in d1["missing_mandatory"]
+    assert d1["missing_mandatory"] == ["dates", "travelers", "budget"]
     assert d1["extracted_slots"]["destination"] == "Gdansk"
     sid = d1["session_id"]
 
-    # Turn 2: Dates provided -> asks once for optional preferences
+    # Turn 2: Dates provided -> travelers and budget are still mandatory
     r2 = client.post(
         "/trip/agent/chat",
         json={"session_id": sid, "message": "From 2026-11-27 to 2026-11-28", "user_id": "alex"},
@@ -249,10 +249,10 @@ def test_multi_turn_agent_chat_stream_and_session_reload(client: TestClient, mon
     assert r2.status_code == 200
     d2 = r2.json()
     assert d2["status"] == "needs_clarification"
-    assert d2["awaiting_optional_preferences"] is True
-    assert d2["missing_mandatory"] == []
+    assert d2["awaiting_optional_preferences"] is False
+    assert d2["missing_mandatory"] == ["travelers", "budget"]
 
-    # Turn 3: Preferences provided -> itinerary_ready
+    # Turn 3: Travelers, budget, and preferences provided -> itinerary_ready
     r3 = client.post(
         "/trip/agent/chat",
         json={
@@ -264,6 +264,7 @@ def test_multi_turn_agent_chat_stream_and_session_reload(client: TestClient, mon
     assert r3.status_code == 200
     d3 = r3.json()
     assert d3["status"] == "itinerary_ready"
+    assert d3["missing_mandatory"] == []
     assert len(d3["itinerary"]["days"]) == 2
 
     # Turn 4: Edit itinerary via SSE stream & verify tracker captures day_edit LLM call
@@ -521,7 +522,7 @@ def test_guest_memories_never_persist_to_db_and_forward_via_chat(
     r1 = client.post(
         "/trip/agent/chat",
         json={
-            "message": "Visit Gdansk from 2026-12-10 to 2026-12-11, no preferences",
+            "message": "Visit Gdansk from 2026-12-10 to 2026-12-11 for 2 people, budget $800, no preferences",
             "guest_memories": ["Vegan", "Window seat"],
         },
     )
@@ -876,3 +877,97 @@ def test_fallback_intake_extracts_flight_code_and_times() -> None:
     assert parsed.origin == "Warsaw"
     assert parsed.destination == "Beijing"
     assert parsed.outbound_transit_hint == "CA998 19:00 -> 01:00+1"
+
+
+def test_mandatory_travelers_and_budget_clarification_flow(client: TestClient) -> None:
+    r1 = client.post(
+        "/trip/agent/chat",
+        json={"message": "Trip to Lisbon from 2027-05-10 to 2027-05-14, no preferences"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["status"] == "needs_clarification"
+    assert d1["missing_mandatory"] == ["travelers", "budget"]
+    assert d1["awaiting_optional_preferences"] is False
+    assert "travelers" in d1["assistant_message"].lower()
+    assert "budget" in d1["assistant_message"].lower()
+    sid = d1["session_id"]
+
+    r2 = client.post(
+        "/trip/agent/chat",
+        json={"session_id": sid, "message": "2 people"},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["status"] == "needs_clarification"
+    assert d2["missing_mandatory"] == ["budget"]
+    assert d2["awaiting_optional_preferences"] is False
+    assert "budget" in d2["assistant_message"].lower()
+
+    r3 = client.post(
+        "/trip/agent/chat",
+        json={"session_id": sid, "message": "budget $1800"},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["status"] == "needs_clarification"
+    assert d3["missing_mandatory"] == []
+    assert d3["awaiting_optional_preferences"] is True
+
+    r4 = client.post(
+        "/trip/agent/chat",
+        json={"session_id": sid, "message": "no preferences"},
+    )
+    assert r4.status_code == 200
+    d4 = r4.json()
+    assert d4["status"] == "itinerary_ready"
+    assert d4["extracted_slots"]["travelers"] == 2
+    assert d4["extracted_slots"]["budget"] == 1800.0
+
+
+def test_new_landing_suggestions_parse_and_generate_directly(client: TestClient) -> None:
+    suggestions = [
+        (
+            "Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views",
+            "Lisbon",
+            2,
+            1800.0,
+        ),
+        (
+            "Weekend in Prague, Jun 12–14, 3 people, budget $1200 — relaxed pace, riverside sunset & cozy cafés",
+            "Prague",
+            3,
+            1200.0,
+        ),
+        (
+            "Holiday in Athens, Jul 5–11, 4 people, budget $4200 — chase the sunshine, Acropolis sunset & local street food",
+            "Athens",
+            4,
+            4200.0,
+        ),
+    ]
+    for prompt, expected_dest, expected_travelers, expected_budget in suggestions:
+        parsed = _fallback_parse_chat_turn(prompt, has_itinerary=False)
+        assert parsed.destination == expected_dest
+        assert parsed.start_date is not None
+        assert parsed.end_date is not None
+        assert parsed.travelers == expected_travelers
+        assert parsed.budget == expected_budget
+        assert parsed.preferences or parsed.special_notes
+
+    prefixed = _fallback_parse_chat_turn(
+        f"From Ostrava: {suggestions[0][0]}",
+        has_itinerary=False,
+    )
+    assert prefixed.origin == "Ostrava"
+    assert prefixed.destination == "Lisbon"
+    assert prefixed.travelers == 2
+    assert prefixed.budget == 1800.0
+
+    resp = client.post("/trip/agent/chat", json={"message": suggestions[0][0]})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "itinerary_ready"
+    assert data["missing_mandatory"] == []
+    assert data["extracted_slots"]["travelers"] == 2
+    assert data["extracted_slots"]["budget"] == 1800.0

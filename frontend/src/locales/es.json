@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "Asistente de viajes IA",
     "headline": "Buscar con IA",
-    "subtitle": "Déjanos inspirar tu próximo viaje: dinos el estilo, cuándo y adónde quieres ir.",
+    "subtitle": "Indícanos destino, fechas exactas, número de viajeros y presupuesto, además de deseos especiales como ver el amanecer o buen sol.",
     "fromPrefix": "Desde: {{origin}}",
     "anywhere": "Cualquier lugar",
     "anywhereOption": "Cualquier lugar (sin ciudad de origen)",
     "departureCityLabel": "Ciudad de salida",
     "typeDepartureCity": "Escribe la ciudad de salida...",
     "setOrigin": "Fijar",
-    "inputPlaceholder": "Cuéntanos qué estás buscando...",
-    "replyPlaceholder": "Responde a la IA (ej., '10 al 15 de mayo, presupuesto $2000')...",
+    "inputPlaceholder": "ej., Lisboa, 10–14 may, 2 personas, $1800, amanecer...",
+    "replyPlaceholder": "Responde a la IA (ej., '10–14 de mayo, 2 personas, presupuesto $1800')...",
     "searchAria": "Buscar con IA",
     "replyAria": "Responder a la IA",
     "suggestedPromptsLabel": "Sugerencias",
+    "promptGuideLabel": "Obligatorio",
+    "promptGuideRequired": [
+      "Destino",
+      "Fechas exactas",
+      "Viajeros",
+      "Presupuesto"
+    ],
+    "promptGuideOptionalBadge": "Opcional",
+    "promptGuideOptionalHint": "Añade preferencias especiales como ver el amanecer, buscar el sol, comida local o un ritmo relajado.",
+    "fillSuggestionHint": "Rellenar para editar",
+    "sendNow": "Enviar ahora",
+    "sendSuggestionAria": "Enviar sugerencia: {{suggestion}}",
     "suggestions": [
-      "Vuelos a Lisboa en mayo",
-      "Fin de semana en Praga para 2 personas",
-      "Vacaciones en Atenas durante una semana"
+      "Viaje a Lisboa, 10–14 de mayo, 2 personas, presupuesto $1800 — ver el amanecer y disfrutar vistas soleadas de la costa",
+      "Fin de semana en Praga, 12–14 de junio, 3 personas, presupuesto $1200 — ritmo relajado, atardecer junto al río y cafés acogedores",
+      "Vacaciones en Atenas, 5–11 de julio, 4 personas, presupuesto $4200 — buscar el sol, atardecer en la Acrópolis y comida callejera local"
     ],
     "newTrip": "Nuevo viaje",
     "openTripBoard": "Abrir tablero del viaje →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} viajeros",
     "budget": "Presupuesto: ${{amount}}",
     "pace": "Ritmo: {{pace}}",
-    "missing": "Falta: {{field}}"
+    "missing": "Falta: {{field}}",
+    "fields": {
+      "destination": "destino",
+      "dates": "fechas",
+      "travelers": "viajeros",
+      "budget": "presupuesto"
+    }
   },
   "generating": {
     "titleFallback": "Creando tu tablero de viaje personalizado",

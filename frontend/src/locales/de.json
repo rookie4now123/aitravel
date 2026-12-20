@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "KI-Reiseassistent",
     "headline": "Mit KI suchen",
-    "subtitle": "Lass dich für deine nächste Reise inspirieren—sag uns einfach Stil, Zeitraum und Ziel.",
+    "subtitle": "Nenne uns Reiseziel, genaue Reisedaten, Personenanzahl und Budget — plus besondere Wünsche wie Sonnenaufgänge oder sonniges Wetter.",
     "fromPrefix": "Ab: {{origin}}",
     "anywhere": "Überall",
     "anywhereOption": "Überall (kein Abflugort)",
     "departureCityLabel": "Abflugstadt",
     "typeDepartureCity": "Abflugstadt eingeben...",
     "setOrigin": "Übernehmen",
-    "inputPlaceholder": "Sag uns, wonach du suchst...",
-    "replyPlaceholder": "Antworte der KI (z. B. '10.–15. Mai, Budget $2000')...",
+    "inputPlaceholder": "z. B. Lissabon, 10.–14. Mai, 2 Personen, $1800, Sonnenaufgang...",
+    "replyPlaceholder": "Antworte der KI (z. B. '10.–14. Mai, 2 Personen, Budget $1800')...",
     "searchAria": "Mit KI suchen",
     "replyAria": "Der KI antworten",
     "suggestedPromptsLabel": "Vorschläge",
+    "promptGuideLabel": "Erforderlich",
+    "promptGuideRequired": [
+      "Reiseziel",
+      "Genaue Daten",
+      "Reisende",
+      "Budget"
+    ],
+    "promptGuideOptionalBadge": "Optional",
+    "promptGuideOptionalHint": "Füge besondere Wünsche hinzu, z. B. Sonnenaufgang sehen, Sonne tanken, lokale Küche oder entspanntes Tempo.",
+    "fillSuggestionHint": "Zum Bearbeiten einfügen",
+    "sendNow": "Sofort senden",
+    "sendSuggestionAria": "Vorschlag senden: {{suggestion}}",
     "suggestions": [
-      "Flüge nach Lissabon im Mai",
-      "Wochenende in Prag für 2 Personen",
-      "Eine Woche Urlaub in Athen"
+      "Reise nach Lissabon, 10.–14. Mai, 2 Personen, Budget $1800 — Sonnenaufgang erleben & sonnige Küstenblicke genießen",
+      "Wochenende in Prag, 12.–14. Jun., 3 Personen, Budget $1200 — entspanntes Tempo, Sonnenuntergang am Fluss & gemütliche Cafés",
+      "Urlaub in Athen, 5.–11. Jul., 4 Personen, Budget $4200 — Sonne genießen, Sonnenuntergang an der Akropolis & lokales Streetfood"
     ],
     "newTrip": "Neue Reise",
     "openTripBoard": "Reise-Board öffnen →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} Reisende",
     "budget": "Budget: ${{amount}}",
     "pace": "Tempo: {{pace}}",
-    "missing": "Fehlt: {{field}}"
+    "missing": "Fehlt: {{field}}",
+    "fields": {
+      "destination": "Reiseziel",
+      "dates": "Daten",
+      "travelers": "Reisende",
+      "budget": "Budget"
+    }
   },
   "generating": {
     "titleFallback": "Dein persönliches Reise-Board wird erstellt",

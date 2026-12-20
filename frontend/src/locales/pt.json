@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "Assistente de viagens IA",
     "headline": "Pesquisar com IA",
-    "subtitle": "Deixe-nos inspirar sua próxima viagem—diga o clima, quando e para onde quer ir.",
+    "subtitle": "Informe destino, datas exatas, viajantes e orçamento — além de desejos especiais como ver o nascer do sol ou dias ensolarados.",
     "fromPrefix": "De: {{origin}}",
     "anywhere": "Qualquer lugar",
     "anywhereOption": "Qualquer lugar (sem cidade de partida)",
     "departureCityLabel": "Cidade de partida",
     "typeDepartureCity": "Digite a cidade de partida...",
     "setOrigin": "Definir",
-    "inputPlaceholder": "Diga o que você está procurando...",
-    "replyPlaceholder": "Responda à IA (ex.: '10 a 15 de maio, orçamento $2000')...",
+    "inputPlaceholder": "ex.: Lisboa, 10–14 mai, 2 pessoas, $1800, nascer do sol...",
+    "replyPlaceholder": "Responda à IA (ex.: '10–14 de maio, 2 pessoas, orçamento $1800')...",
     "searchAria": "Pesquisar com IA",
     "replyAria": "Responder à IA",
     "suggestedPromptsLabel": "Sugestões",
+    "promptGuideLabel": "Obrigatório",
+    "promptGuideRequired": [
+      "Destino",
+      "Datas exatas",
+      "Viajantes",
+      "Orçamento"
+    ],
+    "promptGuideOptionalBadge": "Opcional",
+    "promptGuideOptionalHint": "Adicione preferências especiais como ver o nascer do sol, aproveitar o sol, comida local ou ritmo tranquilo.",
+    "fillSuggestionHint": "Preencher para editar",
+    "sendNow": "Enviar agora",
+    "sendSuggestionAria": "Enviar sugestão: {{suggestion}}",
     "suggestions": [
-      "Voos para Lisboa em maio",
-      "Fim de semana em Praga para 2 pessoas",
-      "Férias em Atenas por uma semana"
+      "Viagem para Lisboa, 10–14 de maio, 2 pessoas, orçamento $1800 — ver o nascer do sol e curtir vistas ensolaradas do litoral",
+      "Fim de semana em Praga, 12–14 de junho, 3 pessoas, orçamento $1200 — ritmo tranquilo, pôr do sol à beira do rio e cafés aconchegantes",
+      "Férias em Atenas, 5–11 de julho, 4 pessoas, orçamento $4200 — aproveitar o sol, pôr do sol na Acrópole e comida de rua local"
     ],
     "newTrip": "Nova viagem",
     "openTripBoard": "Abrir quadro da viagem →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} viajantes",
     "budget": "Orçamento: ${{amount}}",
     "pace": "Ritmo: {{pace}}",
-    "missing": "Falta: {{field}}"
+    "missing": "Falta: {{field}}",
+    "fields": {
+      "destination": "destino",
+      "dates": "datas",
+      "travelers": "viajantes",
+      "budget": "orçamento"
+    }
   },
   "generating": {
     "titleFallback": "Montando seu quadro de viagem personalizado",

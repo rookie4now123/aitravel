@@ -44,6 +44,39 @@ def test_all_seven_languages_have_chat_export_and_weather_translations() -> None
             travelers=2,
         )
         assert "Kraków" in msg
+        assert get_chat_message(lang, "missing_all")
+        missing_travelers = get_chat_message(lang, "missing_field_travelers")
+        missing_budget = get_chat_message(lang, "missing_field_budget")
+        assert get_chat_message(lang, "missing_field_destination")
+        assert get_chat_message(lang, "missing_field_dates")
+        assert missing_travelers
+        assert missing_budget
+        assert get_chat_message(
+            lang,
+            "missing_fields",
+            missing_fields=f"{missing_travelers}, {missing_budget}",
+        )
+        assert get_chat_message(
+            lang,
+            "missing_fields_with_destination",
+            destination="Kraków",
+            duration_hint=" (3)",
+            missing_fields=missing_travelers,
+        )
+        assert get_chat_message(
+            lang,
+            "missing_fields_with_trip",
+            destination="Kraków",
+            start_date="2026-12-10",
+            end_date="2026-12-12",
+            missing_fields=missing_budget,
+        )
+        assert get_chat_message(
+            lang,
+            "date_error_with_missing",
+            date_error="Invalid dates.",
+            missing_fields=missing_budget,
+        )
         labels = get_export_labels(lang)
         assert labels["budget_breakdown"]
         assert labels["origin"]
@@ -115,13 +148,14 @@ def test_agent_chat_localizes_clarification_and_ready_messages(client: TestClien
     d1 = r1.json()
     assert d1["language"] == "pl"
     assert d1["status"] == "needs_clarification"
+    assert d1["missing_mandatory"] == ["destination", "dates", "travelers", "budget"]
     assert "podróż" in d1["assistant_message"].lower()
 
     r2 = client.post(
         "/trip/agent/chat",
         json={
             "session_id": d1["session_id"],
-            "message": "Visit Krakow from 2026-12-10 to 2026-12-11, brak preferencji",
+            "message": "Visit Krakow from 2026-12-10 to 2026-12-11, 2 osoby, budżet $900, brak preferencji",
             "language": "pl",
         },
     )
@@ -129,6 +163,8 @@ def test_agent_chat_localizes_clarification_and_ready_messages(client: TestClien
     d2 = r2.json()
     assert d2["language"] == "pl"
     assert d2["status"] == "itinerary_ready"
+    assert d2["extracted_slots"]["travelers"] == 2
+    assert d2["extracted_slots"]["budget"] == 900.0
     assert d2["itinerary"]["language"] == "pl"
     assert "gotowy" in d2["assistant_message"].lower()
 

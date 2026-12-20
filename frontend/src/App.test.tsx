@@ -82,14 +82,20 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
     expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     expect(screen.queryByRole('navigation')).toBeNull()
     expect(screen.queryByText(/Visual Multi-City Trip Workspace/i)).toBeNull()
-    expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
+    expect(
+      screen.queryByText(
+        'Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views',
+      ),
+    ).toBeNull()
 
-    // 2. Click input -> suggestions appear -> pick one -> dialogue opens right inside the landing page
+    // 2. Click input -> suggestions appear -> click compact send button -> dialogue opens right inside the landing page
     const input = screen.getByPlaceholderText(
-      /Tell us what you’re looking for/i,
+      /Lisbon, May 10–14, 2 people/i,
     )
     fireEvent.click(input)
-    fireEvent.click(screen.getByText('Flights to Lisbon in May'))
+    fireEvent.click(
+      screen.getByRole('button', { name: /Send prompt:.*Lisbon/i }),
+    )
 
     await waitFor(() => {
       expect(capturedHandlers).not.toBeNull()
@@ -156,7 +162,8 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
         history: [
           {
             role: 'user',
-            content: 'Flights to Lisbon in May',
+            content:
+              'Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views',
             created_at: '2026-12-06T10:00:00Z',
           },
           {

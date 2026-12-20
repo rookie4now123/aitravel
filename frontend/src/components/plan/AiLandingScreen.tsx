@@ -327,48 +327,50 @@ export default function AiLandingScreen({
     >
       <LandingAmbientGlows />
 
-      <LandingTopBar
-        themeMode={themeMode}
-        onChangeThemeMode={onChangeThemeMode}
-        onShowHistory={onShowHistory}
-        onShowMemory={onShowMemory}
-        hasLatestItinerary={Boolean(latestItinerary)}
-        isDialogueOpen={isDialogueOpen}
-        isChatStreaming={isChatStreaming}
-        onOpenTripBoard={handleOpenTripBoard}
-        onResetSession={handleResetSession}
-      />
-
-      <div
-        className={`relative z-10 w-full max-w-[680px] mx-auto flex flex-col items-center text-center transition-all duration-300 ${
-          isDialogueOpen ? 'pt-6 sm:pt-10 pb-8' : 'my-auto py-12'
-        }`}
-      >
-        <LandingHero />
-
-        <OriginSelector
-          selectedOrigin={selectedOrigin}
-          onSelectOrigin={setSelectedOrigin}
-        />
-
-        <LandingPromptBox
+      <div className="relative z-10 w-full max-w-[920px] mx-auto flex-1 flex flex-col">
+        <LandingTopBar
+          themeMode={themeMode}
+          onChangeThemeMode={onChangeThemeMode}
+          onShowHistory={onShowHistory}
+          onShowMemory={onShowMemory}
+          hasLatestItinerary={Boolean(latestItinerary)}
           isDialogueOpen={isDialogueOpen}
           isChatStreaming={isChatStreaming}
-          resetSignal={resetSignal}
-          onSubmitPrompt={submitPrompt}
+          onOpenTripBoard={handleOpenTripBoard}
+          onResetSession={handleResetSession}
         />
 
-        {isDialogueOpen && (
-          <LandingDialogueFeed
-            chatSlots={chatSlots}
-            missingMandatory={missingMandatory}
-            chatHistory={chatHistory}
-            isChatStreaming={isChatStreaming}
-            chatItineraryReady={chatItineraryReady}
-            latestItinerary={latestItinerary}
-            onOpenResult={onOpenResult}
+        <div
+          className={`relative z-10 w-full flex flex-col items-center text-center transition-all duration-300 ${
+            isDialogueOpen ? 'pt-6 sm:pt-10 pb-8' : 'my-auto pt-6 pb-16 sm:pt-4 sm:pb-28'
+          }`}
+        >
+          <LandingHero />
+
+          <OriginSelector
+            selectedOrigin={selectedOrigin}
+            onSelectOrigin={setSelectedOrigin}
           />
-        )}
+
+          <LandingPromptBox
+            isDialogueOpen={isDialogueOpen}
+            isChatStreaming={isChatStreaming}
+            resetSignal={resetSignal}
+            onSubmitPrompt={submitPrompt}
+          />
+
+          {isDialogueOpen && (
+            <LandingDialogueFeed
+              chatSlots={chatSlots}
+              missingMandatory={missingMandatory}
+              chatHistory={chatHistory}
+              isChatStreaming={isChatStreaming}
+              chatItineraryReady={chatItineraryReady}
+              latestItinerary={latestItinerary}
+              onOpenResult={onOpenResult}
+            />
+          )}
+        </div>
       </div>
     </section>
   )

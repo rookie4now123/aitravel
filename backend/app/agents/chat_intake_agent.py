@@ -315,11 +315,30 @@ def _fallback_parse_chat_turn(
     duration_match = re.search(r"\b(\d{1,2})\s*days?\b", msg_l)
     duration_days = int(duration_match.group(1)) if duration_match else None
 
-    budget_match = re.search(r"(?:\$|usd\s*|budget\s*(?:of|is|around)?\s*\$?)(\d+(?:\.\d+)?)", msg_l)
-    budget = float(budget_match.group(1)) if budget_match else None
+    budget_match = re.search(
+        r"(?:(?:\$|€|£|usd\s*|eur\s*|gbp\s*|"
+        r"(?:budget|budżet|budzet|presupuesto|orçamento|orcamento|予算)\s*(?:of|is|around|:)?\s*(?:\$|€|£|usd\s*|eur\s*|gbp\s*)?)"
+        r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?))"
+        r"|(?:(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(?:(?:usd|eur|gbp)\b|\$|€|£))",
+        msg_l,
+    )
+    raw_budget = (budget_match.group(1) or budget_match.group(2)) if budget_match else None
+    budget = float(raw_budget.replace(",", "")) if raw_budget else None
 
-    travelers_match = re.search(r"\b(\d{1,2})\s*(?:people|persons|travelers|adults|guests)\b", msg_l)
-    travelers = int(travelers_match.group(1)) if travelers_match else None
+    travelers_match = re.search(
+        r"(?:(?<!\d)(\d{1,2})\s*(?:people|persons?|travelers?|travellers?|adults?|guests?|pax|"
+        r"osób|osoby|osoba|podróżnych|personas?|viajeros?|pessoas?|viajantes?|personen|reisende|personnes?|voyageurs?)\b)"
+        r"|(?:(?<!\d)(\d{1,2})\s*(?:人|名))",
+        msg_l,
+    )
+    if travelers_match:
+        travelers = int(travelers_match.group(1) or travelers_match.group(2))
+    elif re.search(r"\b(?:solo|alone|just me|by myself)\b", msg_l):
+        travelers = 1
+    elif re.search(r"\b(?:couple|two of us)\b", msg_l):
+        travelers = 2
+    else:
+        travelers = None
 
     declined = any(
     phrase in msg_l
@@ -374,7 +393,12 @@ def _fallback_parse_chat_turn(
             break
 
     origin = None
-    origin_match = re.search(
+    origin_prefix_match = re.search(
+        r"^\s*from\s+([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*(?:\s+[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*){0,2})\s*:",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    origin_match = origin_prefix_match or re.search(
         r"\bfrom\s+([a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*(?:\s+[a-zA-Z\u00C0-\u024F][a-zA-Z\u00C0-\u024F'\u2019-]*){0,2})\s+to\b",
         msg,
         flags=re.IGNORECASE,
@@ -383,6 +407,27 @@ def _fallback_parse_chat_turn(
         raw_origin = origin_match.group(1).strip()
         if raw_origin and raw_origin.lower() not in _NON_CITY_WORDS and not any(ch.isdigit() for ch in raw_origin):
             origin = raw_origin.title() if raw_origin.islower() else raw_origin
+
+    preferences: list[str] = []
+    special_notes: str | None = None
+    if "—" in msg:
+        right_side = msg.split("—", 1)[1].strip()
+        if right_side:
+            special_notes = right_side
+            for part in re.split(r"[,&;]+", right_side):
+                cleaned = part.strip()
+                if cleaned:
+                    preferences.append(cleaned)
+    else:
+        for kw in (
+            "sunrise", "sunset", "sunshine", "sunny", "old town",
+            "local food", "street food", "views", "view", "food",
+            "cafés", "cafes", "café", "cafe", "restaurants", "restaurant",
+            "museums", "museum", "beach", "coastal", "hiking", "nature",
+            "nightlife", "shopping", "art", "history", "photography",
+        ):
+            if re.search(rf"\b{re.escape(kw)}\b", msg_l) and kw not in preferences:
+                preferences.append(kw)
 
     intercity_transport: IntercityTransportMode | None = None
     if re.search(r"\b(?:ferry|cruise|boat|ship|vessel)\b", msg_l):
@@ -429,8 +474,10 @@ def _fallback_parse_chat_turn(
         duration_days=duration_days,
         travelers=travelers,
         budget=budget,
+        preferences=preferences,
         pace=pace,
         hotel_level=hotel_level,
+        special_notes=special_notes,
         return_to_origin=return_to_origin,
         intercity_transport=intercity_transport,
         outbound_transit_hint=outbound_transit_hint,
@@ -496,11 +543,12 @@ def analyze_chat_turn(
         "RULES:\n"
         "1. Extract ONLY fields stated or clearly implied by the user's latest message.\n"
         "   Leave unmentioned fields as null / empty list so previously collected slots are preserved.\n"
+        "   NEVER guess or default travelers (do not assume 1 or 2) or budget (do not output 0) if the user did not state them; leave them null.\n"
         "2. Resolve relative dates accurately using today's date:\n"
         "   - Example: if today is Sunday 2026-11-22, 'tomorrow' = 2026-11-23, 'next Friday to Sunday' = 2026-11-27 to 2026-11-29.\n"
         "   - If the user says '3 days starting Dec 5', set start_date='2026-12-05', end_date='2026-12-07', duration_days=3.\n"
         "   - If the user ONLY says '3 days' with NO start/end date, set duration_days=3 and leave start_date=null, end_date=null.\n"
-        "3. Capture views, landmarks, restaurants, cuisines, and food interests inside `preferences` and/or `special_notes`.\n"
+        "3. Capture special wishes such as sunrise/sunset views, chasing sunshine/sunny weather, landmarks, restaurants, cuisines, and food interests inside `preferences` and/or `special_notes`.\n"
         "4. If the assistant previously asked for optional preferences (`asked_optional_preferences=True`) and the user says "
         "'no', 'none', 'nothing specific', 'surprise me', or 'go ahead', set `user_declined_optional_preferences=True`.\n"
         "5. Intent routing when an itinerary ALREADY exists:\n"

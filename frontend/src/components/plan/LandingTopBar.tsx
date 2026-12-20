@@ -55,7 +55,7 @@ export const LandingHero = memo(function LandingHero() {
         {t('landing.headline')}
       </h1>
 
-      <p className="mt-3 text-sm sm:text-base text-[var(--miro-slate)] max-w-xl leading-relaxed">
+      <p className="mt-3 text-sm sm:text-base text-[var(--miro-slate)] max-w-2xl leading-relaxed">
         {t('landing.subtitle')}
       </p>
     </>
@@ -88,19 +88,19 @@ const LandingTopBar = memo(function LandingTopBar({
   const { t } = useTranslation()
 
   return (
-    <div className="relative z-20 w-full max-w-[920px] mx-auto flex items-center justify-between gap-3">
-      <div className="flex items-center gap-2.5">
+    <div className="relative z-20 w-full max-w-[920px] mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
+      <div className="flex shrink-0 items-center gap-2.5">
         <BrandMark />
-        <span className="text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
+        <span className="whitespace-nowrap text-lg font-semibold tracking-tight text-[var(--miro-ink-deep)] leading-none">
           {t('common.brandName')}
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--miro-surface-yellow)] border border-[var(--miro-yellow-deep)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
+        <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full bg-[var(--miro-surface-yellow)] border border-[var(--miro-yellow-deep)]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--miro-yellow-dark)]">
           <Sparkles className="h-3 w-3" />
           {t('common.beta')}
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2">
         {onShowHistory && (
           <Button
             type="button"

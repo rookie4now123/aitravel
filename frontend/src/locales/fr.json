@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "Assistant de voyage IA",
     "headline": "Rechercher avec l'IA",
-    "subtitle": "Laissez-nous inspirer votre prochain voyage : indiquez simplement l'ambiance, quand et où vous voulez partir.",
+    "subtitle": "Indiquez votre destination, vos dates exactes, le nombre de voyageurs et votre budget — ainsi que vos envies spéciales comme voir le lever du soleil ou le plein soleil.",
     "fromPrefix": "Depuis : {{origin}}",
     "anywhere": "N'importe où",
     "anywhereOption": "N'importe où (sans ville de départ)",
     "departureCityLabel": "Ville de départ",
     "typeDepartureCity": "Saisissez une ville de départ...",
     "setOrigin": "Définir",
-    "inputPlaceholder": "Dites-nous ce que vous recherchez...",
-    "replyPlaceholder": "Répondez à l'IA (ex. : '10 au 15 mai, budget $2000')...",
+    "inputPlaceholder": "ex. : Lisbonne, 10–14 mai, 2 personnes, $1800, lever du soleil...",
+    "replyPlaceholder": "Répondez à l'IA (ex. : '10–14 mai, 2 personnes, budget $1800')...",
     "searchAria": "Rechercher avec l'IA",
     "replyAria": "Répondre à l'IA",
     "suggestedPromptsLabel": "Suggestions",
+    "promptGuideLabel": "Obligatoire",
+    "promptGuideRequired": [
+      "Destination",
+      "Dates exactes",
+      "Voyageurs",
+      "Budget"
+    ],
+    "promptGuideOptionalBadge": "Optionnel",
+    "promptGuideOptionalHint": "Ajoutez des envies spéciales comme voir le lever du soleil, chercher le soleil, la cuisine locale ou un rythme détendu.",
+    "fillSuggestionHint": "Insérer pour modifier",
+    "sendNow": "Envoyer",
+    "sendSuggestionAria": "Envoyer la suggestion : {{suggestion}}",
     "suggestions": [
-      "Vols vers Lisbonne en mai",
-      "Week-end à Prague pour 2 personnes",
-      "Vacances à Athènes pour une semaine"
+      "Voyage à Lisbonne, 10–14 mai, 2 personnes, budget $1800 — admirer le lever du soleil et profiter des vues côtières ensoleillées",
+      "Week-end à Prague, 12–14 juin, 3 personnes, budget $1200 — rythme détendu, coucher de soleil au bord de la rivière et cafés chaleureux",
+      "Vacances à Athènes, 5–11 juillet, 4 personnes, budget $4200 — profiter du soleil, coucher de soleil à l'Acropole et street food locale"
     ],
     "newTrip": "Nouveau voyage",
     "openTripBoard": "Ouvrir le tableau du voyage →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} voyageurs",
     "budget": "Budget : ${{amount}}",
     "pace": "Rythme : {{pace}}",
-    "missing": "Manquant : {{field}}"
+    "missing": "Manquant : {{field}}",
+    "fields": {
+      "destination": "destination",
+      "dates": "dates",
+      "travelers": "voyageurs",
+      "budget": "budget"
+    }
   },
   "generating": {
     "titleFallback": "Création de votre tableau de voyage personnalisé",

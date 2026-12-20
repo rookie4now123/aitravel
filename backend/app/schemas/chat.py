@@ -94,7 +94,7 @@ class AgentChatResponse(BaseModel):
     assistant_message: str = Field(..., description="Message to display in the chatbox")
     missing_mandatory: list[str] = Field(
         default_factory=list,
-        description="Missing required fields ('destination', 'dates')",
+        description="Missing required fields ('destination', 'dates', 'travelers', 'budget')",
     )
     awaiting_optional_preferences: bool = Field(
         default=False,

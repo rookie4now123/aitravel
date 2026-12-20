@@ -121,9 +121,10 @@ export function buildSlotChips(
   }
 
   for (const field of missingMandatory) {
+    const localizedField = t(`slots.fields.${field}`, { defaultValue: field })
     chips.push({
       key: `missing:${field}`,
-      label: t('slots.missing', { field }),
+      label: t('slots.missing', { field: localizedField }),
       className:
         'rounded-full bg-[var(--miro-surface-yellow)] px-3 py-1 text-xs font-semibold text-[var(--miro-yellow-dark)]',
     })

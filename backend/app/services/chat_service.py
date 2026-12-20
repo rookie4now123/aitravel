@@ -111,9 +111,9 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
             except ValueError:
                 pass
 
-    if analysis.travelers is not None:
+    if analysis.travelers is not None and analysis.travelers >= 1:
         updated.travelers = analysis.travelers
-    if analysis.budget is not None:
+    if analysis.budget is not None and analysis.budget > 0:
         updated.budget = analysis.budget
     if analysis.preferences:
         updated.preferences = _append_unique(updated.preferences, analysis.preferences)
@@ -142,40 +142,44 @@ def _merge_slots(slots: TripSlots, analysis: ChatTurnAnalysis) -> TripSlots:
 
 def _validate_mandatory_slots(slots: TripSlots) -> tuple[list[str], str | None]:
     """
-    Validate mandatory fields: destination and dates (start_date + end_date).
+    Validate mandatory fields: destination, dates (start_date + end_date), travelers, and budget.
     Returns (missing_mandatory_list, date_error_message_or_none).
     """
     missing: list[str] = []
+    date_error: str | None = None
+
     if not slots.destinations and (not slots.destination or not slots.destination.strip()):
         missing.append("destination")
 
     if not slots.start_date or not slots.end_date:
         missing.append("dates")
-        return missing, None
+    else:
+        try:
+            start_dt = DateType.fromisoformat(slots.start_date)
+            end_dt = DateType.fromisoformat(slots.end_date)
+        except ValueError:
+            missing.append("dates")
+            date_error = "I couldn't recognize the exact travel dates."
+        else:
+            if end_dt < start_dt:
+                missing.append("dates")
+                date_error = (
+                    f"The end date ({end_dt.isoformat()}) is earlier than the start date ({start_dt.isoformat()})."
+                )
+            elif (end_dt - start_dt).days + 1 > MAX_TRIP_DAYS:
+                day_count = (end_dt - start_dt).days + 1
+                missing.append("dates")
+                date_error = (
+                    f"Trips currently support up to {MAX_TRIP_DAYS} days (requested {day_count} days)."
+                )
 
-    try:
-        start_dt = DateType.fromisoformat(slots.start_date)
-        end_dt = DateType.fromisoformat(slots.end_date)
-    except ValueError:
-        missing.append("dates")
-        return missing, "I couldn't recognize the exact travel dates."
+    if slots.travelers is None or slots.travelers < 1:
+        missing.append("travelers")
 
-    if end_dt < start_dt:
-        missing.append("dates")
-        return (
-            missing,
-            f"The end date ({end_dt.isoformat()}) is earlier than the start date ({start_dt.isoformat()}).",
-        )
+    if slots.budget is None or slots.budget <= 0:
+        missing.append("budget")
 
-    day_count = (end_dt - start_dt).days + 1
-    if day_count > MAX_TRIP_DAYS:
-        missing.append("dates")
-        return (
-            missing,
-            f"Trips currently support up to {MAX_TRIP_DAYS} days (requested {day_count} days).",
-        )
-
-    return missing, None
+    return missing, date_error
 
 
 def _build_missing_mandatory_message(
@@ -184,39 +188,57 @@ def _build_missing_mandatory_message(
     date_error: str | None = None,
     lang: str = "en",
 ) -> str:
+    sep = "、" if lang == "ja" else ", "
     if date_error:
+        other_missing = [f for f in missing if f != "dates"]
+        if other_missing:
+            missing_text = sep.join(
+                get_chat_message(lang, f"missing_field_{field}")
+                for field in other_missing
+            )
+            return get_chat_message(
+                lang,
+                "date_error_with_missing",
+                date_error=date_error,
+                missing_fields=missing_text,
+            )
         return get_chat_message(lang, "date_error", date_error=date_error)
 
-    if "destination" in missing and "dates" in missing:
-        return get_chat_message(lang, "missing_both")
+    if set(missing) >= {"destination", "dates", "travelers", "budget"}:
+        return get_chat_message(lang, "missing_all")
 
-    if "destination" in missing:
+    missing_text = sep.join(
+        get_chat_message(lang, f"missing_field_{field}") for field in missing
+    )
+    dest_label = slots.destination or " → ".join(s.city for s in slots.destinations)
+    if dest_label and slots.start_date and slots.end_date and "dates" not in missing:
         return get_chat_message(
             lang,
-            "missing_destination",
+            "missing_fields_with_trip",
+            destination=dest_label,
             start_date=slots.start_date,
             end_date=slots.end_date,
+            missing_fields=missing_text,
         )
 
-    dest_label = slots.destination or " → ".join(s.city for s in slots.destinations)
-    duration_hint = f" ({slots.duration_days})" if slots.duration_days else ""
-    return get_chat_message(
-        lang,
-        "missing_dates",
-        destination=dest_label,
-        duration_hint=duration_hint,
-    )
+    if dest_label:
+        duration_hint = f" ({slots.duration_days})" if slots.duration_days else ""
+        return get_chat_message(
+            lang,
+            "missing_fields_with_destination",
+            destination=dest_label,
+            duration_hint=duration_hint,
+            missing_fields=missing_text,
+        )
+
+    return get_chat_message(lang, "missing_fields", missing_fields=missing_text)
 
 
 def _build_optional_preferences_question(slots: TripSlots, lang: str = "en") -> str:
-    """Ask once about missing optional details (budget, spot views, restaurants/food, etc.)."""
+    """Ask once about missing optional style details (views/sunshine/food, pace)."""
     missing_hints: list[str] = []
-    if slots.budget is None:
-        missing_hints.append(get_chat_message(lang, "hint_budget"))
     if not slots.preferences and not slots.special_notes and not slots.dietary_preferences:
         missing_hints.append(get_chat_message(lang, "hint_views_food"))
-    if slots.travelers is None:
-        missing_hints.append(get_chat_message(lang, "hint_travelers"))
     if not slots.pace:
         missing_hints.append(get_chat_message(lang, "hint_pace"))
 
@@ -488,15 +510,15 @@ def handle_agent_chat(
             )
         )
 
-    # Rule 2: Ask once for optional preferences if budget or views/food are missing
-    has_budget = state.slots.budget is not None
+    # Rule 2: Ask once for optional style preferences if none are provided
     has_style_prefs = bool(
         state.slots.preferences
         or state.slots.dietary_preferences
         or state.slots.special_notes
+        or state.slots.pace
     )
     if (
-        (not has_budget or not has_style_prefs)
+        not has_style_prefs
         and not state.asked_optional_preferences
         and not analysis.user_declined_optional_preferences
     ):

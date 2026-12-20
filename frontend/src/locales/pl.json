@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "Asystent podróży AI",
     "headline": "Szukaj z AI",
-    "subtitle": "Pozwól nam zainspirować Twoją kolejną podróż — podaj klimat, termin i kierunek.",
+    "subtitle": "Podaj kierunek, dokładne daty, liczbę osób i budżet — oraz specjalne życzenia, np. wschód słońca czy słoneczną pogodę.",
     "fromPrefix": "Z: {{origin}}",
     "anywhere": "Skądkolwiek",
     "anywhereOption": "Skądkolwiek (bez miasta wylotu)",
     "departureCityLabel": "Miasto wylotu",
     "typeDepartureCity": "Wpisz miasto wylotu...",
     "setOrigin": "Ustaw",
-    "inputPlaceholder": "Napisz, czego szukasz...",
-    "replyPlaceholder": "Odpowiedz AI (np. '10–15 maja, budżet $2000')...",
+    "inputPlaceholder": "np. Lizbona, 10–14 maja, 2 osoby, $1800, wschód słońca...",
+    "replyPlaceholder": "Odpowiedz AI (np. '10–14 maja, 2 osoby, budżet $1800')...",
     "searchAria": "Szukaj z AI",
     "replyAria": "Odpowiedz AI",
     "suggestedPromptsLabel": "Sugerowane zapytania",
+    "promptGuideLabel": "Wymagane",
+    "promptGuideRequired": [
+      "Kierunek",
+      "Dokładne daty",
+      "Liczba osób",
+      "Budżet"
+    ],
+    "promptGuideOptionalBadge": "Opcjonalne",
+    "promptGuideOptionalHint": "Dodaj specjalne preferencje, np. wschód słońca, słoneczną pogodę, lokalną kuchnię lub spokojne tempo.",
+    "fillSuggestionHint": "Wstaw do edycji",
+    "sendNow": "Wyślij teraz",
+    "sendSuggestionAria": "Wyślij propozycję: {{suggestion}}",
     "suggestions": [
-      "Loty do Lizbony w maju",
-      "Weekend w Pradze dla 2 osób",
-      "Wakacje w Atenach na tydzień"
+      "Podróż do Lizbony, 10–14 maja, 2 osoby, budżet $1800 — obejrzeć wschód słońca i słoneczne widoki nad wybrzeżem",
+      "Weekend w Pradze, 12–14 czerwca, 3 osoby, budżet $1200 — spokojne tempo, zachód słońca nad rzeką i przytulne kawiarnie",
+      "Wakacje w Atenach, 5–11 lipca, 4 osoby, budżet $4200 — złapać słońce, zachód słońca na Akropolu i lokalny street food"
     ],
     "newTrip": "Nowa podróż",
     "openTripBoard": "Otwórz tablicę podróży →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} podróżnych",
     "budget": "Budżet: ${{amount}}",
     "pace": "Tempo: {{pace}}",
-    "missing": "Brak: {{field}}"
+    "missing": "Brak: {{field}}",
+    "fields": {
+      "destination": "kierunek",
+      "dates": "daty",
+      "travelers": "liczba osób",
+      "budget": "budżet"
+    }
   },
   "generating": {
     "titleFallback": "Tworzenie spersonalizowanej tablicy podróży",

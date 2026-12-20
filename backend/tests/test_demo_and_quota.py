@@ -99,7 +99,9 @@ def test_per_ip_daily_plan_quota_and_proxy_ip_isolation(
     # Mid-stream chat->plan generation from IP A emits structured SSE error event
     chat_stream_resp = client.post(
         "/trip/agent/chat/stream",
-        json={"message": "Visit Krakow from 2026-12-10 to 2026-12-11, no preferences"},
+        json={
+            "message": "Visit Krakow from 2026-12-10 to 2026-12-11, 2 people, budget $800, no preferences"
+        },
         headers=ip_a_headers,
     )
     assert chat_stream_resp.status_code == 200
@@ -219,7 +221,9 @@ def test_global_daily_total_usage_limit_across_ips(
     # 2. Chat-to-plan from IP 2 consumes 1 global use (not double-counted)
     r2 = client.post(
         "/trip/agent/chat",
-        json={"message": "Visit Krakow from 2026-12-10 to 2026-12-11, no preferences"},
+        json={
+            "message": "Visit Krakow from 2026-12-10 to 2026-12-11, 2 people, budget $800, no preferences"
+        },
         headers={"cf-connecting-ip": "203.0.113.2"},
     )
     assert r2.status_code == 200

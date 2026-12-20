@@ -15,9 +15,16 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const LISBON_TIP =
+  'Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views'
+const PRAGUE_TIP =
+  'Weekend in Prague, Jun 12–14, 3 people, budget $1200 — relaxed pace, riverside sunset & cozy cafés'
+const ATHENS_TIP =
+  'Holiday in Athens, Jul 5–11, 4 people, budget $4200 — chase the sunshine, Acropolis sunset & local street food'
+
 describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
   it('hides suggestions until the user clicks/focuses the text input field', () => {
-    render(
+    const { container } = render(
       <Home
         activeUserId={null}
         guestMemories={[]}
@@ -31,24 +38,41 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
 
     expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
     const input = screen.getByPlaceholderText(
-      /Tell us what you’re looking for/i,
+      /Lisbon, May 10–14, 2 people/i,
     )
 
-    // Suggestions must NOT be rendered before clicking/focusing the text input
-    expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
-    expect(screen.queryByText('Weekend in Prague for 2 people')).toBeNull()
-    expect(screen.queryByText('Holiday in Athens for a week')).toBeNull()
+    // Top bar and search form must share the same max-w-[920px] container
+    expect(container.querySelector('.max-w-\\[680px\\]')).toBeNull()
+    const searchForm = input.closest('form')
+    const sharedRail = searchForm?.closest('.max-w-\\[920px\\]')
+    const brandText = screen.getByText('ai.travel')
+    expect(sharedRail).toBeTruthy()
+    expect(sharedRail?.contains(brandText)).toBe(true)
 
-    // Clicking/focusing the text input reveals the 3 suggestions
+    // Suggestions must NOT be rendered before clicking/focusing the text input
+    expect(screen.queryByText(LISBON_TIP)).toBeNull()
+    expect(screen.queryByText(PRAGUE_TIP)).toBeNull()
+    expect(screen.queryByText(ATHENS_TIP)).toBeNull()
+
+    // Clicking/focusing the text input reveals the guidance header and 3 suggestions
     fireEvent.focus(input)
     fireEvent.click(input)
-    expect(screen.getByText('Flights to Lisbon in May')).toBeTruthy()
-    expect(screen.getByText('Weekend in Prague for 2 people')).toBeTruthy()
-    expect(screen.getByText('Holiday in Athens for a week')).toBeTruthy()
+    expect(screen.getByText('Required')).toBeTruthy()
+    expect(screen.getByText('Destination')).toBeTruthy()
+    expect(screen.getByText('Exact dates')).toBeTruthy()
+    expect(screen.getByText('Travelers')).toBeTruthy()
+    expect(screen.getByText('Budget')).toBeTruthy()
+    expect(screen.getByText('Optional')).toBeTruthy()
+    expect(screen.getByText(/seeing the sunrise/i)).toBeTruthy()
+    expect(screen.getByText(/chasing sunshine/i)).toBeTruthy()
+    expect(screen.getByText(LISBON_TIP)).toBeTruthy()
+    expect(screen.getByText(PRAGUE_TIP)).toBeTruthy()
+    expect(screen.getByText(ATHENS_TIP)).toBeTruthy()
 
     // Clicking outside closes the suggestions again
     fireEvent.pointerDown(document.body)
-    expect(screen.queryByText('Flights to Lisbon in May')).toBeNull()
+    expect(screen.queryByText(LISBON_TIP)).toBeNull()
+    expect(screen.queryByText('Required')).toBeNull()
   })
 
   it('runs the AI dialogue directly in the landing page without switching to the old workspace page', async () => {
@@ -70,7 +94,7 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
       history: [
         {
           role: 'user',
-          content: 'From Ostrava: Flights to Lisbon in May',
+          content: `From Ostrava: ${LISBON_TIP}`,
           created_at: '2026-12-06T10:00:00Z',
         },
         {
@@ -97,13 +121,18 @@ describe('Home Miro-aligned AI Landing & In-Page Dialogue', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Ostrava' }))
 
     const input = screen.getByPlaceholderText(
-      /Tell us what you’re looking for/i,
+      /Lisbon, May 10–14, 2 people/i,
     )
     fireEvent.click(input)
-    fireEvent.click(screen.getByText('Flights to Lisbon in May'))
+    fireEvent.click(
+      screen.getByRole('button', { name: /Send prompt:.*Lisbon/i }),
+    )
 
     await waitFor(() => {
       expect(streamSpy).toHaveBeenCalledTimes(1)
+      expect(streamSpy.mock.calls[0]?.[0].message).toBe(
+        `From Ostrava: ${LISBON_TIP}`,
+      )
       expect(
         screen.getByText('What dates would you like to travel?'),
       ).toBeTruthy()

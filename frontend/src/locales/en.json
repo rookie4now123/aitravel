@@ -43,22 +43,34 @@
   "landing": {
     "assistantBadge": "AI Travel Assistant",
     "headline": "Search with AI",
-    "subtitle": "Let us inspire your next trip—just tell us the vibe, when, and where you want to go.",
+    "subtitle": "Tell us where you're going, exact dates, travelers, and budget—plus any special wishes like sunrise views or sunny weather.",
     "fromPrefix": "From: {{origin}}",
     "anywhere": "Anywhere",
     "anywhereOption": "Anywhere (No departure city)",
     "departureCityLabel": "Departure city",
     "typeDepartureCity": "Type departure city...",
     "setOrigin": "Set",
-    "inputPlaceholder": "Tell us what you’re looking for...",
-    "replyPlaceholder": "Reply to AI (e.g., 'May 10 to May 15, budget $2000')...",
+    "inputPlaceholder": "e.g., Lisbon, May 10–14, 2 people, $1800, sunrise views...",
+    "replyPlaceholder": "Reply to AI (e.g., 'May 10–14, 2 people, budget $1800')...",
     "searchAria": "Search with AI",
     "replyAria": "Reply to AI",
     "suggestedPromptsLabel": "Suggested prompts",
+    "promptGuideLabel": "Required",
+    "promptGuideRequired": [
+      "Destination",
+      "Exact dates",
+      "Travelers",
+      "Budget"
+    ],
+    "promptGuideOptionalBadge": "Optional",
+    "promptGuideOptionalHint": "Add special preferences like seeing the sunrise, chasing sunshine, local food, or a relaxed pace.",
+    "fillSuggestionHint": "Fill input to edit",
+    "sendNow": "Send now",
+    "sendSuggestionAria": "Send prompt: {{suggestion}}",
     "suggestions": [
-      "Flights to Lisbon in May",
-      "Weekend in Prague for 2 people",
-      "Holiday in Athens for a week"
+      "Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views",
+      "Weekend in Prague, Jun 12–14, 3 people, budget $1200 — relaxed pace, riverside sunset & cozy cafés",
+      "Holiday in Athens, Jul 5–11, 4 people, budget $4200 — chase the sunshine, Acropolis sunset & local street food"
     ],
     "newTrip": "New Trip",
     "openTripBoard": "Open Trip Board →",
@@ -82,7 +94,13 @@
     "travelers": "{{count}} Travelers",
     "budget": "Budget: ${{amount}}",
     "pace": "Pace: {{pace}}",
-    "missing": "Missing: {{field}}"
+    "missing": "Missing: {{field}}",
+    "fields": {
+      "destination": "destination",
+      "dates": "dates",
+      "travelers": "travelers",
+      "budget": "budget"
+    }
   },
   "generating": {
     "titleFallback": "Building Your Personalized Trip Board",
