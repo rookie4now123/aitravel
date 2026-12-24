@@ -18,6 +18,7 @@ type Props = {
   guestMemories: GuestMemoryItem[]
   chatSessionId: string | null
   latestItinerary: Itinerary | null
+  homeResetSignal?: number
   themeMode?: ThemeMode
   onChangeThemeMode?: (mode: ThemeMode) => void
   onShowHistory?: () => void
@@ -35,6 +36,7 @@ type Props = {
   onGenerationError?: (msg: string) => void
   onSessionStateChange?: (active: boolean) => void
   onChatSessionChange: (sessionId: string | null) => void
+  onResetTrip?: () => void
   onGenerated: (
     itinerary: Itinerary,
     metrics?: AgentRunMetrics | null,
@@ -48,6 +50,7 @@ export default function Home({
   guestMemories,
   chatSessionId,
   latestItinerary,
+  homeResetSignal,
   themeMode,
   onChangeThemeMode,
   onShowHistory,
@@ -62,6 +65,7 @@ export default function Home({
   onGenerationError,
   onSessionStateChange,
   onChatSessionChange,
+  onResetTrip,
   onGenerated,
   onOpenResult,
 }: Props) {
@@ -124,11 +128,13 @@ export default function Home({
       guestMemoryStrings={guestMemoryStrings}
       chatSessionId={chatSessionId}
       latestItinerary={latestItinerary}
+      homeResetSignal={homeResetSignal}
       themeMode={themeMode}
       onChangeThemeMode={onChangeThemeMode}
       onShowHistory={onShowHistory}
       onShowMemory={onShowMemory}
       onChatSessionChange={onChatSessionChange}
+      onResetTrip={onResetTrip}
       onGenerated={onGenerated}
       onOpenResult={onOpenResult}
       onResetProgress={resetProgress}

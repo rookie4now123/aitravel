@@ -27,11 +27,13 @@ type Props = {
   guestMemoryStrings: string[]
   chatSessionId: string | null
   latestItinerary: Itinerary | null
+  homeResetSignal?: number
   themeMode?: ThemeMode
   onChangeThemeMode?: (mode: ThemeMode) => void
   onShowHistory?: () => void
   onShowMemory?: () => void
   onChatSessionChange: (sessionId: string | null) => void
+  onResetTrip?: () => void
   onGenerated: (
     itinerary: Itinerary,
     metrics?: AgentRunMetrics | null,
@@ -57,11 +59,13 @@ export default function AiLandingScreen({
   guestMemoryStrings,
   chatSessionId,
   latestItinerary,
+  homeResetSignal = 0,
   themeMode,
   onChangeThemeMode,
   onShowHistory,
   onShowMemory,
   onChatSessionChange,
+  onResetTrip,
   onGenerated,
   onOpenResult,
   onResetProgress,
@@ -102,6 +106,7 @@ export default function AiLandingScreen({
     chatSessionId,
     latestItinerary,
     onChatSessionChange,
+    onResetTrip,
     onGenerated,
     onResetProgress,
     onProgressEvent,
@@ -117,6 +122,7 @@ export default function AiLandingScreen({
     chatSessionId,
     latestItinerary,
     onChatSessionChange,
+    onResetTrip,
     onGenerated,
     onResetProgress,
     onProgressEvent,
@@ -301,6 +307,8 @@ export default function AiLandingScreen({
       abortControllerRef.current?.abort()
     }
     latestPropsRef.current.onChatSessionChange(null)
+    latestPropsRef.current.onResetTrip?.()
+    setSelectedOrigin('')
     setChatHistory([])
     setChatSlots(null)
     setMissingMandatory([])
@@ -308,6 +316,23 @@ export default function AiLandingScreen({
     setResetSignal((n) => n + 1)
     latestPropsRef.current.onResetProgress()
   }, [])
+
+  const prevHomeResetRef = useRef(homeResetSignal)
+  useEffect(() => {
+    if (prevHomeResetRef.current === homeResetSignal) {
+      return
+    }
+    prevHomeResetRef.current = homeResetSignal
+    if (isChatStreamingRef.current) {
+      abortControllerRef.current?.abort()
+    }
+    setSelectedOrigin('')
+    setChatHistory([])
+    setChatSlots(null)
+    setMissingMandatory([])
+    setChatItineraryReady(false)
+    setResetSignal((n) => n + 1)
+  }, [homeResetSignal])
 
   const handleOpenTripBoard = useCallback(() => {
     onOpenResult()

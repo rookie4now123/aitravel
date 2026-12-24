@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   act,
@@ -190,7 +191,120 @@ describe('App Miro-aligned AI landing -> in-page dialogue -> single-line generat
 
     // 6. Automatically jumped to Trip Board (Result page)
     expect(screen.queryByRole('progressbar')).toBeNull()
-    expect(await screen.findByText(/Ostrava → Lisbon, Portugal/i)).toBeTruthy()
+    expect(
+      await screen.findByText(
+        /Ostrava → Lisbon, Portugal/i,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy()
     expect(screen.getAllByText(/Alfama & Tram 28/i).length).toBeGreaterThan(0)
-  })
+
+    // 7. Clicking "Plan new trip" must stay on a clean landing page without restoring the old chat session
+    const getChatSpy = vi.spyOn(api, 'getChatSession').mockResolvedValue({
+      session_id: 'sess-e2e-1',
+      status: 'itinerary_ready',
+      assistant_message: 'Your 4-day Lisbon itinerary is ready!',
+      missing_mandatory: [],
+      awaiting_optional_preferences: false,
+      extracted_slots: {
+        origin: 'Ostrava',
+        destination: 'Lisbon, Portugal',
+        destinations: [{ city: 'Lisbon', days: 4 }],
+        return_to_origin: true,
+        intercity_transport: 'flight',
+        start_date: '2027-05-10',
+        end_date: '2027-05-13',
+        preferences: [],
+        dietary_preferences: [],
+      },
+      itinerary: GENERATED_ITINERARY,
+      history: [
+        {
+          role: 'user',
+          content:
+            'Trip to Lisbon, May 10–14, 2 people, budget $1800 — watch the sunrise & enjoy sunny coastal views',
+          created_at: '2026-12-06T10:00:00Z',
+        },
+        {
+          role: 'assistant',
+          content: 'Your 4-day Lisbon itinerary is ready!',
+          created_at: '2026-12-06T10:00:10Z',
+        },
+      ],
+    })
+
+    const planNewButtons = screen.getAllByRole('button', {
+      name: 'Plan new trip',
+    })
+    fireEvent.click(planNewButtons[0])
+
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(getChatSpy).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText('Your 4-day Lisbon itinerary is ready!'),
+    ).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: /Open Trip Board/i }),
+    ).toBeNull()
+    expect(sessionStorage.getItem('ai_travel_chat_session_id')).toBeNull()
+  }, 15000)
+
+  it('stays on clean home page when clicking Plan new trip with an async external router', async () => {
+    sessionStorage.setItem('ai_travel_chat_session_id', 'sess-stale-1')
+    vi.spyOn(api, 'getTripDetail').mockResolvedValue({
+      trip_id: 'trip-e2e-1',
+      user_id: null,
+      itinerary: GENERATED_ITINERARY,
+      created_at: null,
+      updated_at: null,
+    })
+    vi.spyOn(api, 'fetchWeatherForecast').mockResolvedValue({
+      city: 'Lisbon',
+      days: [],
+    })
+    const getChatSpy = vi.spyOn(api, 'getChatSession')
+
+    function Harness() {
+      const [route, setRoute] = useState<{
+        view: 'home' | 'result' | 'history' | 'memory'
+        tripId: string | null
+      }>({ view: 'result', tripId: 'trip-e2e-1' })
+
+      return (
+        <App
+          initialView={route.view}
+          initialTripId={route.tripId}
+          onRouteChange={(nextView, nextTripId) => {
+            window.setTimeout(() => {
+              setRoute({ view: nextView, tripId: nextTripId ?? null })
+            }, 15)
+          }}
+        />
+      )
+    }
+
+    render(<Harness />)
+
+    expect(
+      await screen.findByText(
+        /Ostrava → Lisbon, Portugal/i,
+        {},
+        { timeout: 5000 },
+      ),
+    ).toBeTruthy()
+    const planNewButtons = screen.getAllByRole('button', {
+      name: 'Plan new trip',
+    })
+    fireEvent.click(planNewButtons[0])
+
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
+    await new Promise((resolve) => setTimeout(resolve, 40))
+
+    expect(screen.getByRole('heading', { name: 'Search with AI' })).toBeTruthy()
+    expect(screen.queryByText(/Ostrava → Lisbon, Portugal/i)).toBeNull()
+    expect(getChatSpy).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('ai_travel_chat_session_id')).toBeNull()
+  }, 15000)
 })

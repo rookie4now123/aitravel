@@ -30,6 +30,7 @@ type Props = {
   themeMode: ThemeMode
   onChangeThemeMode: (mode: ThemeMode) => void
   onShowHome: () => void
+  onPlanNewTrip?: () => void
   onShowResult: () => void
   onShowHistory: () => void
   onShowMemory: () => void
@@ -125,6 +126,7 @@ export default function AppHeader({
   themeMode,
   onChangeThemeMode,
   onShowHome,
+  onPlanNewTrip,
   onShowResult,
   onShowHistory,
   onShowMemory,
@@ -493,7 +495,7 @@ export default function AppHeader({
             {currentView !== 'home' && (
               <Button
                 size="sm"
-                onClick={onShowHome}
+                onClick={onPlanNewTrip ?? onShowHome}
                 className="hidden md:inline-flex lg:hidden xl:inline-flex"
               >
                 {t('nav.planNewTrip')}

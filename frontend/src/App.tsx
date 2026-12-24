@@ -189,6 +189,7 @@ function App({
     metrics?: AgentRunMetrics | null
   } | null>(null)
   const [generationError, setGenerationError] = useState<string | null>(null)
+  const [homeResetSignal, setHomeResetSignal] = useState(0)
   const [routeLoading, setRouteLoading] = useState(false)
   const [routeError, setRouteError] = useState('')
 
@@ -353,6 +354,29 @@ function App({
       setRouteError('')
       commitRoute('home')
     })
+  }
+
+  function clearActiveTripState() {
+    if (cancelGenerationRef.current) {
+      cancelGenerationRef.current()
+    }
+    setIsGeneratingPage(false)
+    setCompletedGeneration(null)
+    setGenerationError(null)
+    setSseSteps([])
+    setSseStatusText('')
+    setLastMetrics(null)
+    handleChatSessionChange(null)
+    setLatestItinerary(null)
+    setIsItineraryDirty(false)
+    setLatestRunMetrics(null)
+    setResultAccentClass(null)
+  }
+
+  function startNewTrip() {
+    clearActiveTripState()
+    setHomeResetSignal((n) => n + 1)
+    showHome()
   }
 
   function showHistory() {
@@ -572,6 +596,7 @@ function App({
           themeMode={themeMode}
           onChangeThemeMode={handleChangeThemeMode}
           onShowHome={showHome}
+          onPlanNewTrip={startNewTrip}
           onShowResult={() => {
             if (latestItinerary) {
               showResult(latestItinerary)
@@ -626,6 +651,7 @@ function App({
                 guestMemories={guestMemories}
                 chatSessionId={chatSessionId}
                 latestItinerary={latestItinerary}
+                homeResetSignal={homeResetSignal}
                 themeMode={themeMode}
                 onChangeThemeMode={handleChangeThemeMode}
                 onShowHistory={showHistory}
@@ -639,6 +665,7 @@ function App({
                 onLastMetricsChange={setLastMetrics}
                 onGenerationError={handleGenerationError}
                 onChatSessionChange={handleChatSessionChange}
+                onResetTrip={clearActiveTripState}
                 onGenerated={handleGenerated}
                 onOpenResult={(transitionOrigin) => {
                   if (latestItinerary) {
@@ -750,7 +777,7 @@ function App({
                   <li>
                     <button
                       type="button"
-                      onClick={showHome}
+                      onClick={startNewTrip}
                       className="hover:text-white transition cursor-pointer"
                     >
                       {t('nav.planNewTrip')}
